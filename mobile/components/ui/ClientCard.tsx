@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import type { CoachClient } from "@compound/shared";
 import { formatDate, parseApiDate } from "@compound/shared";
 import { Card } from "./Card";
-import { Badge } from "./Badge";
+import { Badge, type BadgeVariant } from "./Badge";
 import { ClientMethodSummary } from "./ClientMethodSummary";
 import { colors } from "../../constants/colors";
 
@@ -47,9 +47,33 @@ export function clientInitials(fullName: string | null): string {
   return `${parts[0]![0] ?? ""}${parts.length > 1 ? (parts[parts.length - 1]![0] ?? "") : ""}`.toUpperCase();
 }
 
-/** A connected client on the coach dashboard / client list. */
+interface StatusBadge {
+  key: string;
+  label: string;
+  variant: BadgeVariant;
+}
+
+/** Highest-priority-first: reauth is the most actionable, household is the
+ *  least. `compact` shows only badges[0]; `expanded` shows all of them. */
+function statusBadges(client: CoachClient, needsReauth: boolean): StatusBadge[] {
+  const badges: StatusBadge[] = [];
+  if (needsReauth) badges.push({ key: "reauth", label: "Reauth Needed", variant: "danger" });
+  if (client.methodChangedAt) badges.push({ key: "method", label: "Method Changed", variant: "warning" });
+  if (client.subscriptionEndedAt) badges.push({ key: "sub", label: "Subscription Ended", variant: "default" });
+  if (client.household?.hasPartner) badges.push({ key: "household", label: "Household", variant: "info" });
+  return badges;
+}
+
+/** A connected client on the coach dashboard / client list.
+ *  `compact` (dashboard "Needs attention" rows): name + health dot + at most
+ *  ONE highest-priority status badge + last-session subline — no method
+ *  summary, so rows stay scannable in a short list.
+ *  `expanded` (full Clients tab roster): everything — all status badges,
+ *  the method-aware budget rollup, plan tier, and connected-since date. */
 export function ClientCard({ client, variant = "compact", onPress }: ClientCardProps) {
   const needsReauth = client.plaidStatus === "needs_reauth";
+  const badges = statusBadges(client, needsReauth);
+  const topBadge = badges[0];
 
   return (
     <Card onPress={onPress} style={{ marginBottom: 10 }}>
@@ -77,29 +101,28 @@ export function ClientCard({ client, variant = "compact", onPress }: ClientCardP
             >
               {client.fullName ?? "Client"}
             </Text>
-            {client.household?.hasPartner ? <Badge label="Household" variant="info" /> : null}
-            {client.methodChangedAt ? <Badge label="Method Changed" variant="warning" /> : null}
-            {client.subscriptionEndedAt ? <Badge label="Subscription Ended" variant="default" /> : null}
-            {needsReauth ? (
-              <Text accessibilityLabel="Bank connection needs attention" className="text-base">
-                ⚠️
-              </Text>
-            ) : null}
+            {variant === "expanded"
+              ? badges.map((b) => <Badge key={b.key} label={b.label} variant={b.variant} />)
+              : topBadge
+                ? <Badge label={topBadge.label} variant={topBadge.variant} />
+                : null}
           </View>
           <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
             {lastSessionLabel(client.lastSessionAt)}
           </Text>
-          {/* Method-aware budget rollup — absent on pre-deploy servers. */}
-          {client.budgetSummary ? <ClientMethodSummary summary={client.budgetSummary} /> : null}
           {variant === "expanded" ? (
-            <View className="mt-1.5 flex-row items-center gap-2">
-              {client.planTier ? (
-                <Badge label={PLAN_LABEL[client.planTier] ?? client.planTier} variant="info" />
-              ) : null}
-              <Text className="font-sans text-xs text-muted-foreground">
-                Connected since {formatDate(client.connectedAt)}
-              </Text>
-            </View>
+            <>
+              {/* Method-aware budget rollup — absent on pre-deploy servers. */}
+              {client.budgetSummary ? <ClientMethodSummary summary={client.budgetSummary} /> : null}
+              <View className="mt-1.5 flex-row items-center gap-2">
+                {client.planTier ? (
+                  <Badge label={PLAN_LABEL[client.planTier] ?? client.planTier} variant="info" />
+                ) : null}
+                <Text className="font-sans text-xs text-muted-foreground">
+                  Connected since {formatDate(client.connectedAt)}
+                </Text>
+              </View>
+            </>
           ) : null}
         </View>
 

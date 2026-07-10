@@ -22,6 +22,7 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { getHomeValueProvider, isHomeValueEnabled, HomeValueError } from "@/lib/home-value";
+import { estimateByAddressCached } from "@/lib/home-value/cached-estimate";
 import {
   dbCreateAccount,
   dbGetHomeValueLink,
@@ -84,7 +85,9 @@ export async function previewHomeValue(input: HomeValueAddressInput) {
 
   const provider = getHomeValueProvider();
   try {
-    const est = await provider.estimateByAddress(parsed.data);
+    // Cached — this is the "preview" half of preview→add/link; a same-address
+    // commit within the TTL reuses this lookup instead of paying for another.
+    const est = await estimateByAddressCached(env, parsed.data);
     return {
       estimate: {
         valueCents: est.valueCents,
@@ -118,11 +121,12 @@ export async function addHomeWithValue(input: { name: string } & HomeValueAddres
   if (!(await isPlusTier(user.id, env))) return { error: HOME_VALUE_PLUS_MSG, plusRequired: true };
 
   // Estimate FIRST — if the address can't be valued we create nothing (no
-  // orphan account to clean up).
+  // orphan account to clean up). Cached: this is almost always the same
+  // address `previewHomeValue` just estimated seconds ago.
   const provider = getHomeValueProvider();
   let estimate;
   try {
-    estimate = await provider.estimateByAddress(parsed.data);
+    estimate = await estimateByAddressCached(env, parsed.data);
   } catch (err) {
     return { error: providerErrorMessage(err) };
   }
@@ -179,10 +183,12 @@ export async function linkHomeValue(accountId: string, input: HomeValueAddressIn
     return { error: "Property account not found." };
   }
 
+  // Cached: "Change address" / first-time link is almost always preceded by a
+  // previewHomeValue call for this same address seconds ago.
   const provider = getHomeValueProvider();
   let estimate;
   try {
-    estimate = await provider.estimateByAddress(parsed.data);
+    estimate = await estimateByAddressCached(env, parsed.data);
   } catch (err) {
     return { error: providerErrorMessage(err) };
   }

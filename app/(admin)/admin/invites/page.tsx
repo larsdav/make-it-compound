@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
 import InviteForm from "./InviteForm";
 import InviteTable from "./InviteTable";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Admin · Invites",
@@ -35,18 +35,12 @@ export default async function AdminInvitesPage() {
     .all<Invite>();
 
   return (
-    <div className="max-w-4xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
-          Admin
-        </p>
-        <Heading level={1}>
-          Invites
-        </Heading>
-        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2">
-          Issue an invite link to a new coaching client. The link works once and expires in 14 days.
-        </p>
-      </header>
+    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <PageHeader
+        eyebrow="Admin"
+        title="Invites"
+        description="Issue an invite link to a new coaching client. The link works once and expires in 14 days."
+      />
 
       <section className="bg-white dark:bg-ink-800 rounded-3xl shadow-sm dark:shadow-none p-8 mb-10">
         <InviteForm />

@@ -8,6 +8,7 @@
  */
 
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
 import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
@@ -152,15 +153,13 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     ? Math.floor((Date.now() - new Date(lastSessionDate).getTime()) / 86_400_000)
     : null;
 
-  const scores = await env.DB_CORE
-    .prepare(
-      `SELECT score FROM budget_health_scores
-       WHERE user_id = ? ORDER BY score_date DESC LIMIT 2`,
-    )
-    .bind(clientId)
-    .all<{ score: number }>();
-  const latestScore = scores.results?.[0]?.score ?? null;
-  const prevScore   = scores.results?.[1]?.score ?? null;
+  // Household-deduped via the shared resolver — a household-covered client
+  // (no rows of their own) shows the household's score here instead of
+  // "unknown", and the delta is week-over-week, matching every consumer
+  // surface (lib/health-score-read).
+  const scoreRows = await getHouseholdScoreHistory(clientId, env, 2);
+  const latestScore = scoreRows[0]?.score ?? null;
+  const prevScore   = scoreRows[1]?.score ?? null;
   const budgetHealthDelta = (latestScore !== null && prevScore !== null) ? latestScore - prevScore : null;
 
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))

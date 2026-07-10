@@ -25,24 +25,45 @@ import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
  * Shared eligibility predicate for the engagement producers (daily
  * safe-to-spend, weekly digest/score, wins, nudges, monthly report, wrapped).
  *
- * A user is engagement-eligible when they hold an active/trialing consumer
- * subscription OR they are the platform admin — the same two-signal check
- * (`role='admin'` AND email = ADMIN_EMAIL, never role alone) as
- * `isPlatformAdmin`. This is founder-bypass site (5) in the CLAUDE.md
- * platform-admin contract: the 2026-07-06 supersede-cancel of the founder's
- * personal sub silently dropped them from EVERY engagement cron, because each
- * producer's `JOIN subscriptions … status IN ('active','trialing')` treated
- * the founder as churned (same failure family as bypass sites 1–4).
+ * A user is engagement-eligible when they are ENTITLED to the app — the same
+ * three sources as `gateForApp`/`isEntitledToApp` (2026-07-10; previously
+ * only an OWN sub counted, so household-covered partners and coach-sponsored
+ * clients were silently excluded from EVERY engagement cron — no weekly
+ * score, no digests — the same failure family as the founder gap below):
+ *   1. own active/trialing consumer subscription;
+ *   2. household coverage — any member of the user's household holds an
+ *      active/trialing sub (a household shares one sub; the covered partner
+ *      is a full user);
+ *   3. an ACTIVE sponsored seat (`status='active'` — engagement stops the
+ *      moment a seat is revoked/lapsed, deliberately NOT extended by
+ *      gateForApp's 14-day access grace: a lapsing seat keeps app access
+ *      but outbound sends stop);
+ *   4. OR they are the platform admin — the same two-signal check
+ *      (`role='admin'` AND email = ADMIN_EMAIL, never role alone) as
+ *      `isPlatformAdmin`. This is founder-bypass site (5) in the CLAUDE.md
+ *      platform-admin contract: the 2026-07-06 supersede-cancel of the
+ *      founder's personal sub silently dropped them from EVERY engagement
+ *      cron, because each producer's `JOIN subscriptions … status IN
+ *      ('active','trialing')` treated the founder as churned (same failure
+ *      family as bypass sites 1–4).
  *
  * The fragment assumes the producer aliases profiles as `p`, and takes ONE
  * bind: the lowercased ADMIN_EMAIL (use `adminEmailBind`). An unset/blank
  * ADMIN_EMAIL binds "" which matches no row — fails closed, exactly the
  * pre-bypass behavior. EXISTS (not JOIN) so a user with multiple subscription
- * rows can never be enqueued twice.
+ * rows can never be enqueued twice. Guarded by
+ * __tests__/src/workers/cron/engagement-eligibility.test.ts (real-SQL harness).
  */
 export const ENGAGEMENT_ELIGIBLE_SQL = `(
              EXISTS (SELECT 1 FROM subscriptions s
                      WHERE s.user_id = p.id AND s.status IN ('active','trialing'))
+             OR (p.household_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM profiles hp
+                     JOIN subscriptions hs ON hs.user_id = hp.id
+                     WHERE hp.household_id = p.household_id
+                       AND hs.status IN ('active','trialing')))
+             OR EXISTS (SELECT 1 FROM sponsored_seats ss
+                        WHERE ss.client_user_id = p.id AND ss.status = 'active')
              OR (p.role = 'admin' AND lower(p.email) = ?)
            )`;
 

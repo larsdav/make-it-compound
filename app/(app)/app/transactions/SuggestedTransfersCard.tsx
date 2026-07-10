@@ -1,6 +1,7 @@
 import { listSuggestedPairs } from "@/lib/transfers/pairing";
 import { getEnvAsync } from "@/lib/cf-context";
 import SuggestedTransferActions from "./SuggestedTransferActions";
+import Alert from "@/components/ui/Alert";
 
 /**
  * Server card that fetches and renders the user's pending transfer
@@ -17,21 +18,11 @@ export default async function SuggestedTransfersCard({ userId }: { userId: strin
     new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
   return (
-    <section
-      className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30"
-      aria-labelledby="suggested-transfers-heading"
-    >
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <div>
-          <h2 id="suggested-transfers-heading" className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-            Possible Transfers
-          </h2>
-          <p className="mt-0.5 text-xs text-amber-800/80 dark:text-amber-200/70">
-            We found {suggestions.length} pair{suggestions.length === 1 ? "" : "s"} that look like account-to-account
-            moves. Confirm to keep them out of your spending totals.
-          </p>
-        </div>
-      </div>
+    <Alert variant="warning" title="Possible Transfers">
+      <p className="mb-2">
+        We found {suggestions.length} pair{suggestions.length === 1 ? "" : "s"} that look like account-to-account
+        moves. Confirm to keep them out of your spending totals.
+      </p>
       <ul className="space-y-2">
         {suggestions.map(({ pair, outflow, inflow }) => (
           <li
@@ -50,6 +41,6 @@ export default async function SuggestedTransfersCard({ userId }: { userId: strin
           </li>
         ))}
       </ul>
-    </section>
+    </Alert>
   );
 }

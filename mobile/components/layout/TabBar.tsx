@@ -2,6 +2,8 @@ import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StackActions } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { Ionicons } from "@expo/vector-icons";
+import type { ComponentProps } from "react";
 import * as Haptics from "expo-haptics";
 import { trackEvent } from "../../lib/analytics";
 import { useColors } from "../../contexts/ThemeContext";
@@ -10,25 +12,29 @@ import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export type TabBarVariant = "consumer" | "coach";
 
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
 interface TabConfig {
-  icon: string;
+  /** Filled glyph, shown when the tab is focused. */
+  icon: IoniconName;
+  /** Outline glyph, shown when the tab is not focused. */
+  outlineIcon: IoniconName;
   label: string;
 }
 
-/** route name → glyph + label. Emoji glyphs for Session 1; Session 2 swaps
- *  in the icon set without touching the layout. */
+/** route name → icon pair + label (@expo/vector-icons Ionicons). */
 const CONSUMER_TABS: Record<string, TabConfig> = {
-  index: { icon: "🏠", label: "Home" },
-  budget: { icon: "💰", label: "Budget" },
-  transactions: { icon: "🧾", label: "Transactions" },
-  accounts: { icon: "🏦", label: "Accounts" },
-  coach: { icon: "🤝", label: "Coach" },
+  index: { icon: "home", outlineIcon: "home-outline", label: "Home" },
+  budget: { icon: "wallet", outlineIcon: "wallet-outline", label: "Budget" },
+  transactions: { icon: "receipt", outlineIcon: "receipt-outline", label: "Transactions" },
+  accounts: { icon: "business", outlineIcon: "business-outline", label: "Accounts" },
+  coach: { icon: "people", outlineIcon: "people-outline", label: "Coach" },
 };
 
 const COACH_TABS: Record<string, TabConfig> = {
-  index: { icon: "📊", label: "Dashboard" },
-  clients: { icon: "👥", label: "Clients" },
-  settings: { icon: "⚙️", label: "Settings" },
+  index: { icon: "stats-chart", outlineIcon: "stats-chart-outline", label: "Dashboard" },
+  clients: { icon: "people", outlineIcon: "people-outline", label: "Clients" },
+  settings: { icon: "settings", outlineIcon: "settings-outline", label: "Settings" },
 };
 
 export function TabBar({ state, navigation, variant }: BottomTabBarProps & { variant: TabBarVariant }) {
@@ -93,9 +99,11 @@ export function TabBar({ state, navigation, variant }: BottomTabBarProps & { var
                 }
               }}
             >
-              <Text className="text-lg" style={{ opacity: focused ? 1 : 0.45 }}>
-                {config.icon}
-              </Text>
+              <Ionicons
+                name={focused ? config.icon : config.outlineIcon}
+                size={22}
+                color={focused ? colors.primary : colors.mutedForeground}
+              />
               <Text
                 className="font-sans text-[10px]"
                 style={{

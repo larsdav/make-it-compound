@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflicts";
 import Link from "next/link";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import RulesManager from "./RulesManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
@@ -87,14 +87,18 @@ export default async function RulesPage() {
   const showMerchantAutomap = method !== null && MAPPING_METHODS.includes(method);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <Heading level={2}>Auto-Categorization Rules</Heading>
-        <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
-          Rules auto-assign categories to transactions based on merchant name. Applied during sync, CSV import, and via the &quot;Apply rules&quot; button.
-        </p>
-      </div>
+    // Deliberate exception to the max-w-2xl settings-subpage standard: this is
+    // a table-like manager (rule list + conflict analysis), not a form card.
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+      <SettingsSubpageHeader
+        title="Auto-Categorization Rules"
+        description={
+          <>
+            Rules auto-assign categories to transactions based on merchant name. Applied
+            during sync, CSV import, and via the &quot;Apply rules&quot; button.
+          </>
+        }
+      />
       {isPyf && (
         <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-stone-50 dark:bg-ink-750 px-5 py-4">
           <p className="text-sm text-gray-600 dark:text-ink-50/80">

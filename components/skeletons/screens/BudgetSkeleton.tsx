@@ -6,10 +6,11 @@ import { BudgetCategoryCardSkeleton } from "../BudgetCategoryCardSkeleton";
 const STAGGER = 80;
 
 /**
- * Wireframe of /app/budget: PageHeader + month picker, PayPeriodCard (live
- * month only — always shown here as a best-effort), ReadyToAssign summary
- * card, BudgetEditor group card (4 category rows), CategoryTargetsPanel
- * (sinking funds — 2 target rows + add-target button).
+ * Wireframe of /app/budget: PageHeader + month picker, the collapsible
+ * "Plan" panel (pay-period progress, monthly-income line, ready-to-assign
+ * summary — bundled into one card, open by default), BudgetEditor group card
+ * (4 category rows), CategoryTargetsPanel (sinking funds — 2 target rows +
+ * add-target button).
  */
 export function BudgetSkeleton() {
   return (
@@ -19,25 +20,40 @@ export function BudgetSkeleton() {
     >
       <PageHeaderSkeleton titleWidth="w-36" action />
 
-      {/* PayPeriodCard — pay-period progress + days-until-next-pay */}
-      <SkeletonCard className="p-4 sm:p-5">
-        <div className="flex items-center justify-between mb-3">
-          <Skeleton className="h-4 w-32" rounded="sm" />
-          <Skeleton className="h-3 w-20" rounded="sm" tone="subtle" />
+      {/* "Plan" panel — pay-period progress, monthly-income line, and the
+          ready-to-assign summary, bundled into one card (see fix for the
+          3-stacked-cards audit finding). */}
+      <SkeletonCard className="p-0 overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4">
+          <Skeleton className="h-4 w-12" rounded="sm" />
+          <Skeleton className="h-3 w-3" rounded="sm" tone="subtle" />
         </div>
-        <SkeletonProgressBar tone="subtle" />
-        <Skeleton className="h-3 w-40 mt-2" rounded="sm" tone="subtle" />
-      </SkeletonCard>
-
-      {/* ReadyToAssign — income / budgeted / remaining summary */}
-      <SkeletonCard className="p-5">
-        <div className="flex items-start justify-between mb-3">
-          <Skeleton className="h-5 w-36" rounded="sm" />
-          <Skeleton className="h-7 w-24" rounded="sm" />
-        </div>
-        <div className="flex gap-4">
-          <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={STAGGER} />
-          <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={STAGGER} />
+        <div className="border-t border-stone-100 dark:border-white/8 px-5 pb-5 pt-4 space-y-4">
+          {/* Pay-period row */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <Skeleton className="h-4 w-32" rounded="sm" />
+              <Skeleton className="h-3 w-20" rounded="sm" tone="subtle" />
+            </div>
+            <SkeletonProgressBar tone="subtle" />
+            <Skeleton className="h-3 w-40 mt-2" rounded="sm" tone="subtle" />
+          </div>
+          {/* Monthly-income row */}
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={STAGGER} />
+            <Skeleton className="h-5 w-20" rounded="sm" delay={STAGGER} />
+          </div>
+          {/* Ready-to-assign row */}
+          <div>
+            <div className="flex items-start justify-between mb-3">
+              <Skeleton className="h-5 w-36" rounded="sm" delay={STAGGER * 2} />
+              <Skeleton className="h-7 w-24" rounded="sm" delay={STAGGER * 2} />
+            </div>
+            <div className="flex gap-4">
+              <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={STAGGER * 2} />
+              <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={STAGGER * 2} />
+            </div>
+          </div>
         </div>
       </SkeletonCard>
 

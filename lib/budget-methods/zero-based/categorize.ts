@@ -23,7 +23,7 @@ import { applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-link
 import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { partitionAbstained } from "@/lib/budget-methods/merchant-automap";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
-import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
+import { runMappingBatch, recentlyFailedMapIds, recordFailedMapIds } from "@/lib/budget-methods/categorize-shared";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import {
@@ -69,18 +69,22 @@ export async function mapTransactionsToCategories(
   env: CompoundEnv,
   transactions: ZeroBasedPromptTxn[],
   categories: ZeroBasedPromptCategory[],
-): Promise<{ results: Map<string, ZeroBasedMappingResult>; aiRan: boolean }> {
+): Promise<{ results: Map<string, ZeroBasedMappingResult>; aiRan: boolean; respondedIds: Set<string> }> {
   // aiRan distinguishes "the model ran and produced a confident-free result"
   // (a real degradation signal) from "the model never ran" — budget exhausted
   // or every batch threw (already logged as batch_failed). The caller gates
   // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
+  // respondedIds tracks WHICH ids belonged to a batch that returned a parseable
+  // response — with parallel batches, aiRan=true only proves SOME batch ran, so
+  // the negative-cache write must key off per-id membership, not the flag.
   const results = new Map<string, ZeroBasedMappingResult>();
+  const respondedIds = new Set<string>();
   for (const t of transactions) results.set(t.id, { categoryId: null, confidence: 0 });
-  if (transactions.length === 0 || categories.length === 0) return { results, aiRan: false };
+  if (transactions.length === 0 || categories.length === 0) return { results, aiRan: false, respondedIds };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return { results, aiRan: false };
+    return { results, aiRan: false, respondedIds };
   }
 
   let aiRan = false;
@@ -98,6 +102,7 @@ export async function mapTransactionsToCategories(
         responseFormat: ZERO_BASED_RESPONSE_FORMAT,
       });
       aiRan = true; // the model call returned (vs. threw / was skipped)
+      for (const t of batch) respondedIds.add(t.id);
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -120,7 +125,7 @@ export async function mapTransactionsToCategories(
     }
   }));
 
-  return { results, aiRan };
+  return { results, aiRan, respondedIds };
 }
 
 /**
@@ -179,9 +184,20 @@ export async function mapUnmappedTransactions(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; categoryId: string }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
-    const { results: mapped, aiRan } = await mapTransactionsToCategories(
+    // Negative cache (2026-07-10, categorize-shared.ts): exclude ids that
+    // stayed below threshold on a recent pass BEFORE building this batch —
+    // otherwise a stuck transaction is resubmitted to the model on every
+    // dashboard view (both household members' passes amplify it), and the
+    // AI Gateway cache never helps because the unmapped batch (and so the
+    // prompt) shifts on every pass. Keyed on writerId (not ownerId) so two
+    // household members' concurrent passes (Promise.all in the summary
+    // route) never race on the same KV entry.
+    const stillFailing = await recentlyFailedMapIds(env, "zero_based", writerId);
+    const toAttempt = remaining.filter((t) => !stillFailing.has(t.id));
+
+    const { results: mapped, aiRan, respondedIds } = await mapTransactionsToCategories(
       env,
-      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      toAttempt.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       categories.map((c) => ({ id: c.id, name: c.name, group: c.categoryGroup })),
     );
 
@@ -200,6 +216,15 @@ export async function mapUnmappedTransactions(
         err: new Error("zero-based mapping pass wrote 0 mappings"),
         fingerprint: ["ai_confidence_degradation", "zero_based"],
       });
+    }
+    // Only ids from a batch that actually ran are eligible for the negative
+    // cache — a parse failure / thrown batch must never poison it (never
+    // wedge a transaction out of AI mapping over a transient error).
+    if (aiRan) {
+      const newlyFailed = toAttempt
+        .map((t) => t.id)
+        .filter((id) => respondedIds.has(id) && !mapped.get(id)?.categoryId);
+      await recordFailedMapIds(env, "zero_based", writerId, stillFailing, newlyFailed);
     }
     await dbInsertAiMappings(env.DB_CORE, writerId, inserts);
     for (const [, r] of mapped) {

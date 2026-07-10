@@ -20,6 +20,7 @@ import {
   CategoryCard,
   EmptyState,
   ErrorState,
+  InlineAlert,
   type BudgetCategoryView,
 } from "@/components/ui";
 import { BudgetSkeleton } from "@/components/skeletons";
@@ -182,16 +183,13 @@ export default function ClientBudgetScreen() {
               {insights.length > 0 ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                   {insights.map((r) => (
-                    <View
+                    <InlineAlert
                       key={r.categoryId}
-                      className="mr-3 rounded-2xl px-4 py-3"
-                      style={{ backgroundColor: colors.warningSurface }}
-                    >
-                      <Text className="font-sans text-sm" style={{ color: colors.warning }}>
-                        {r.name} is {Math.round(calcPercentUsed(r.spentCents, r.budgetedCents))}%
-                        spent with {daysLeft} days left
-                      </Text>
-                    </View>
+                      variant="warning"
+                      compact
+                      message={`${r.name} is ${Math.round(calcPercentUsed(r.spentCents, r.budgetedCents))}% spent with ${daysLeft} days left`}
+                      style={{ marginRight: 12 }}
+                    />
                   ))}
                 </ScrollView>
               ) : null}

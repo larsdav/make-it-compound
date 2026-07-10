@@ -48,6 +48,34 @@ function aprLabel(a: InterestAccountResponse): string | null {
 
 const EXTRA_CHIPS = [0, 50, 100, 200, 500]; // dollars/mo — payoff what-if
 
+/** The five below-the-fold sections that default collapsed (Task: keep the
+ *  headline stats + biggest-source card always visible). */
+type CollapsibleSection = "byAccount" | "payoffOrder" | "deductibility" | "monthly" | "recentCharges";
+
+/** Same tap-to-expand idiom as settings/categories.tsx's Archived disclosure. */
+function SectionHeader({
+  label,
+  expanded,
+  onPress,
+}: {
+  label: string;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      className="mb-2 mt-5 flex-row items-center justify-between active:opacity-70"
+      style={{ minHeight: MIN_TOUCH_TARGET }}
+    >
+      <Text className="font-sans text-xs font-semibold uppercase text-muted-foreground">{label}</Text>
+      <Text className="font-sans text-sm text-muted-foreground">{expanded ? "▴" : "▾"}</Text>
+    </Pressable>
+  );
+}
+
 export default function InterestScreen() {
   const toast = useToast();
   const summary = useQuery({
@@ -114,6 +142,17 @@ export default function InterestScreen() {
   // instead of a range input; same shared amortization math).
   const [extraDollars, setExtraDollars] = useState(0);
 
+  // Below-the-fold sections default collapsed — presentation only.
+  const [expanded, setExpanded] = useState<Record<CollapsibleSection, boolean>>({
+    byAccount: false,
+    payoffOrder: false,
+    deductibility: false,
+    monthly: false,
+    recentCharges: false,
+  });
+  const toggleSection = (key: CollapsibleSection) =>
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+
   const d = summary.data;
   const derived = useMemo(() => {
     if (!d) return null;
@@ -158,7 +197,7 @@ export default function InterestScreen() {
   if (summary.isLoading) {
     return (
       <Screen>
-        <Header title="Interest Paid" />
+        <Header title="Interest" />
         <ChartReportSkeleton label="Loading interest summary" chartHeight={160} rows={5} />
       </Screen>
     );
@@ -166,7 +205,7 @@ export default function InterestScreen() {
   if (summary.isError || !d || !derived) {
     return (
       <Screen>
-        <Header title="Interest Paid" />
+        <Header title="Interest" />
         <ErrorState onRetry={() => void summary.refetch()} />
       </Screen>
     );
@@ -177,7 +216,11 @@ export default function InterestScreen() {
 
   return (
     <Screen>
-      <Header title={`Interest paid in ${d.year}`} />
+      <Header title="Interest" />
+      {/* NOTE: no interactive year stepper — /api/interest has no year param
+          (server always computes the current calendar year), so this is a
+          plain-text subtitle rather than the ‹ year › control on taxes.tsx. */}
+      <Text className="px-4 pb-1 font-sans text-sm text-muted-foreground">{d.year}</Text>
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
         refreshControl={
@@ -317,9 +360,12 @@ export default function InterestScreen() {
             {/* By account */}
             {derived.byDollars.length > 0 ? (
               <>
-                <Text className="mb-2 mt-5 font-sans text-base font-semibold text-foreground">
-                  By account ({d.year})
-                </Text>
+                <SectionHeader
+                  label={`By account (${d.year})`}
+                  expanded={expanded.byAccount}
+                  onPress={() => toggleSection("byAccount")}
+                />
+                {expanded.byAccount ? (
                 <Card style={{ paddingVertical: 4 }}>
                   {derived.byDollars.map((p, i) => {
                     const pctOfTotal = d.ytdCents > 0 ? (p.cents / d.ytdCents) * 100 : 0;
@@ -347,7 +393,7 @@ export default function InterestScreen() {
                                     setAprValue("");
                                     setAprTarget(p);
                                   }}
-                                  style={{ minHeight: 32, justifyContent: "center" }}
+                                  style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
                                 >
                                   <Text className="font-sans text-xs font-semibold text-primary">Set APR</Text>
                                 </Pressable>
@@ -363,9 +409,9 @@ export default function InterestScreen() {
                             </Text>
                           </View>
                         </View>
-                        <View className="mt-1.5 h-1 overflow-hidden rounded-full" style={{ backgroundColor: colors.muted }}>
+                        <View className="mt-1.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: colors.muted }}>
                           <View
-                            className="h-1 rounded-full"
+                            className="h-full rounded-full"
                             style={{ width: `${Math.min(100, pctOfTotal)}%`, backgroundColor: interestKindColors[p.kind] }}
                           />
                         </View>
@@ -373,47 +419,73 @@ export default function InterestScreen() {
                     );
                   })}
                 </Card>
+                ) : null}
               </>
             ) : null}
 
             {/* Payoff order (avalanche) */}
             {derived.byApr.length > 0 ? (
               <>
-                <Text className="mb-2 mt-5 font-sans text-base font-semibold text-foreground">
-                  Pay off in this order (highest APR first)
-                </Text>
+                <SectionHeader
+                  label="Pay off in this order (highest APR first)"
+                  expanded={expanded.payoffOrder}
+                  onPress={() => toggleSection("payoffOrder")}
+                />
+                {expanded.payoffOrder ? (
                 <Card style={{ paddingVertical: 4 }}>
-                  {derived.byApr.slice(0, 5).map((p, idx) => {
-                    const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
-                    const annualSavedPer100 = Math.round(100 * 100 * (bps / 10000));
-                    return (
-                      <View
-                        key={`apr-${p.accountId}`}
-                        className={`flex-row items-center gap-3 py-3 ${idx > 0 ? "border-t border-border" : ""}`}
-                      >
-                        <Text className="w-6 font-sans text-lg font-bold text-muted-foreground">{idx + 1}</Text>
-                        <View className="flex-1">
-                          <Text className="font-sans text-sm font-medium text-foreground" numberOfLines={1}>
-                            {p.name}
-                          </Text>
-                          <Text className="font-sans text-xs text-muted-foreground">
-                            {(bps / 100).toFixed(2)}% APR{p.aprBps ? "" : " (est.)"} · every extra $100/mo saves ~
-                            {formatCurrency(annualSavedPer100)}/yr
-                          </Text>
+                  {(() => {
+                    const topBps = derived.byApr[0]
+                      ? (derived.byApr[0].aprBps ?? derived.byApr[0].effectiveAprBps ?? 0)
+                      : 0;
+                    return derived.byApr.slice(0, 5).map((p, idx) => {
+                      const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
+                      const annualSavedPer100 = Math.round(100 * 100 * (bps / 10000));
+                      const pctOfTop = topBps > 0 ? (bps / topBps) * 100 : 0;
+                      return (
+                        <View
+                          key={`apr-${p.accountId}`}
+                          className={`py-3 ${idx > 0 ? "border-t border-border" : ""}`}
+                        >
+                          <View className="flex-row items-center gap-3">
+                            <Text className="w-6 font-sans text-lg font-bold text-muted-foreground">{idx + 1}</Text>
+                            <View className="flex-1">
+                              <Text className="font-sans text-sm font-medium text-foreground" numberOfLines={1}>
+                                {p.name}
+                              </Text>
+                              <Text className="font-sans text-xs text-muted-foreground">
+                                {(bps / 100).toFixed(2)}% APR{p.aprBps ? "" : " (est.)"} · every extra $100/mo saves ~
+                                {formatCurrency(annualSavedPer100)}/yr
+                              </Text>
+                            </View>
+                            <Text className="font-sans text-xs font-semibold" style={{ color: colors.danger }}>
+                              {formatCurrency(p.cents)}
+                            </Text>
+                          </View>
+                          <View className="mt-1.5 h-2 overflow-hidden rounded-full" style={{ backgroundColor: colors.muted }}>
+                            <View
+                              className="h-full rounded-full"
+                              style={{ width: `${Math.min(100, pctOfTop)}%`, backgroundColor: colors.danger }}
+                            />
+                          </View>
                         </View>
-                        <Text className="font-sans text-xs font-semibold" style={{ color: colors.danger }}>
-                          {formatCurrency(p.cents)}
-                        </Text>
-                      </View>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </Card>
+                ) : null}
               </>
             ) : null}
 
             {/* Deductibility + 1098 entry */}
             {(d.byKind.mortgage > 0 || d.byKind.student > 0) ? (
-              <Card style={{ marginTop: 16 }}>
+              <>
+              <SectionHeader
+                label="Some of this is tax-deductible"
+                expanded={expanded.deductibility}
+                onPress={() => toggleSection("deductibility")}
+              />
+              {expanded.deductibility ? (
+              <Card>
                 <Text className="font-sans text-sm font-semibold text-foreground">
                   Some of this is tax-deductible
                 </Text>
@@ -445,12 +517,17 @@ export default function InterestScreen() {
                   </Button>
                 </View>
               </Card>
+              ) : null}
+              </>
             ) : null}
 
             {/* Last 13 months — stacked bars by kind */}
-            <Text className="mb-2 mt-5 font-sans text-base font-semibold text-foreground">
-              Last 13 months
-            </Text>
+            <SectionHeader
+              label="Last 13 months"
+              expanded={expanded.monthly}
+              onPress={() => toggleSection("monthly")}
+            />
+            {expanded.monthly ? (
             <Card>
               <View className="mb-3 flex-row flex-wrap gap-x-3 gap-y-1">
                 {kindOrder.map((k) =>
@@ -482,13 +559,17 @@ export default function InterestScreen() {
                 ))}
               </View>
             </Card>
+            ) : null}
 
             {/* Recent charges */}
             {d.recentCharges.length > 0 ? (
               <>
-                <Text className="mb-2 mt-5 font-sans text-base font-semibold text-foreground">
-                  Recent interest charges
-                </Text>
+                <SectionHeader
+                  label="Recent interest charges"
+                  expanded={expanded.recentCharges}
+                  onPress={() => toggleSection("recentCharges")}
+                />
+                {expanded.recentCharges ? (
                 <Card style={{ paddingVertical: 4 }}>
                   {d.recentCharges.slice(0, 12).map((t, i) => (
                     <View
@@ -510,6 +591,7 @@ export default function InterestScreen() {
                     </View>
                   ))}
                 </Card>
+                ) : null}
               </>
             ) : null}
           </>

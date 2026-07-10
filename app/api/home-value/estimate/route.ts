@@ -22,6 +22,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/log";
 import { getHomeValueProvider, isHomeValueEnabled } from "@/lib/home-value";
 import { homeValueErrorToResponse } from "@/lib/home-value/http";
+import { estimateByAddressCached } from "@/lib/home-value/cached-estimate";
 import type { HomeValueEstimateResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.home-value.estimate" });
@@ -67,7 +68,9 @@ export async function POST(req: NextRequest) {
 
   const provider = getHomeValueProvider();
   try {
-    const estimate = await provider.estimateByAddress(parsed.data);
+    // Cached — this is the preview half of preview→add/link; a same-address
+    // commit within the TTL (either client) reuses this lookup.
+    const estimate = await estimateByAddressCached(env, parsed.data);
     const resBody: HomeValueEstimateResponse = {
       estimate: {
         valueCents:     estimate.valueCents,

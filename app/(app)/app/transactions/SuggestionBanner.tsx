@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { bulkUpdateTransactionCategory } from "@/app/(app)/actions";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 /**
  * Smart bulk-suggestion banner shown above the transaction list.
@@ -95,36 +96,27 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
   }
 
   return (
-    <div
-      role="region"
-      aria-label="Bulk categorization suggestion"
-      className="mb-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center gap-3"
+    <Alert
+      variant="success"
+      role="status"
+      icon={<span className="text-base" aria-hidden="true">✨</span>}
+      onDismiss={dismiss}
     >
-      <span className="text-xl shrink-0" aria-hidden="true">✨</span>
-      <p className="flex-1 text-sm text-emerald-900 dark:text-emerald-200 leading-snug min-w-0">
-        <strong className="font-semibold">{ids.length} {merchantLabel} transactions</strong>{" "}
-        look like <strong className="font-semibold">{categoryName}</strong>. Apply to all?
-      </p>
-      <div className="flex gap-2 shrink-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+        <p className="flex-1 min-w-0 leading-snug">
+          <strong className="font-semibold">{ids.length} {merchantLabel} transactions</strong>{" "}
+          look like <strong className="font-semibold">{categoryName}</strong>. Apply to all?
+        </p>
         <Button
           type="button"
           variant="primary"
           onClick={applyAll}
           loading={pending}
-          className="px-3 py-1.5 rounded-lg text-xs min-h-[36px]"
+          className="px-3 py-1.5 rounded-lg text-xs min-h-[36px] shrink-0"
         >
           {pending ? "Applying…" : "Apply to all"}
         </Button>
-        <Button
-          type="button"
-          variant="neutral"
-          onClick={dismiss}
-          aria-label="Dismiss suggestion"
-          className="px-3 py-1.5 rounded-lg text-xs min-h-[36px]"
-        >
-          Dismiss
-        </Button>
       </div>
-    </div>
+    </Alert>
   );
 }

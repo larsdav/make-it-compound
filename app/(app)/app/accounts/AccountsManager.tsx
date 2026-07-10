@@ -19,7 +19,8 @@ import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
-import Dialog from "@/components/ui/Dialog";
+import SegmentedControl from "@/components/ui/SegmentedControl";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
 import { formatHomeValueAddress } from "@/lib/home-value/provider";
@@ -475,6 +476,8 @@ export default function AccountsManager({
   const [renaming, setRenaming] = useState(false);
   // Styled delete confirmation — replaces browser confirm().
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  // Styled disconnect confirmation — replaces the raw window.confirm() below.
+  const [disconnectConfirm, setDisconnectConfirm] = useState<{ itemId: string; institution: string } | null>(null);
 
   async function handleRename(id: string) {
     const trimmed = renameValue.trim();
@@ -600,8 +603,10 @@ export default function AccountsManager({
     });
   }
 
-  async function handleDisconnect(itemId: string, institution: string) {
-    if (!confirm(`Disconnect ${institution}? New transactions and balances will stop syncing.`)) return;
+  async function confirmDisconnect() {
+    if (!disconnectConfirm) return;
+    const { itemId, institution } = disconnectConfirm;
+    setDisconnectConfirm(null);
     setDisconnectingId(itemId);
     try {
       const res = await fetch(`/api/plaid/items/${itemId}/disconnect`, { method: "POST" });
@@ -802,15 +807,15 @@ export default function AccountsManager({
       )}
 
       {/* ── Add action bar (TOP) ──────────────────────────────────────────
-          Connect a Bank + a single "Add account ▾" menu of named kinds, each
-          routing to a purpose-built form (no type/subtype dropdown maze). */}
+          A single "Add account ▾" menu of named kinds, each routing to a
+          purpose-built form (no type/subtype dropdown maze). The primary
+          "Connect a Bank" CTA moved to the PageHeader action slot
+          (ConnectBankHeaderButton, 2026-07-10 UI audit) so it's persistent
+          like Transactions/Analytics; the empty state below keeps its own
+          copy. */}
       {accounts.length > 0 && !formOpen && (
         <Card bordered className="p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <PlaidLinkButton
-              label="Connect a Bank"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
-            />
             {addMenu}
           </div>
         </Card>
@@ -877,22 +882,16 @@ export default function AccountsManager({
       {accounts.length > 0 && !formOpen && (
         <div className="flex items-center justify-end gap-2">
           <span className="text-xs text-gray-500 dark:text-ink-50/65">Group By</span>
-          <div className="inline-flex rounded-xl border border-stone-200 dark:border-white/5 p-0.5 bg-white dark:bg-ink-800">
-            {([["institution", "Bank"], ["type", "Type"]] as const).map(([val, label]) => (
-              <button
-                key={val}
-                onClick={() => setGroupBy(val)}
-                aria-pressed={groupBy === val}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
-                  groupBy === val
-                    ? "bg-brand-green dark:bg-pine-deep text-white"
-                    : "text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<GroupBy>
+            label="Group accounts by"
+            size="sm"
+            options={[
+              { value: "institution", label: "Bank" },
+              { value: "type",        label: "Type" },
+            ]}
+            value={groupBy}
+            onChange={setGroupBy}
+          />
         </div>
       )}
 
@@ -959,7 +958,7 @@ export default function AccountsManager({
                       />
                     )}
                     <button
-                      onClick={() => handleDisconnect(it.id, it.institution_name ?? "this bank")}
+                      onClick={() => setDisconnectConfirm({ itemId: it.id, institution: it.institution_name ?? "this bank" })}
                       disabled={disconnectingId === it.id}
                       className="px-2.5 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50 transition-colors"
                     >
@@ -1241,37 +1240,30 @@ export default function AccountsManager({
       )}
 
       {/* Account delete confirmation dialog */}
-      <Dialog
+      <ConfirmDialog
         open={deleteConfirm !== null}
         onClose={() => setDeleteConfirm(null)}
+        onConfirm={() => deleteConfirm && confirmDelete(deleteConfirm.id)}
         title={`Delete "${deleteConfirm?.name}"?`}
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="neutral"
-              size="sm"
-              onClick={() => setDeleteConfirm(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => deleteConfirm && confirmDelete(deleteConfirm.id)}
-            >
-              Delete account
-            </Button>
-          </>
-        }
+        confirmLabel="Delete account"
+        loading={deletingId !== null && deletingId === deleteConfirm?.id}
       >
-        <p className="text-sm text-sage leading-relaxed">
-          This will permanently delete the account and all its linked transactions.
-          Plaid-synced transactions for this account will also be removed.
-          This cannot be undone.
-        </p>
-      </Dialog>
+        This will permanently delete the account and all its linked transactions.
+        Plaid-synced transactions for this account will also be removed.
+        This cannot be undone.
+      </ConfirmDialog>
+
+      {/* Bank disconnect confirmation dialog — replaces window.confirm(). */}
+      <ConfirmDialog
+        open={disconnectConfirm !== null}
+        onClose={() => setDisconnectConfirm(null)}
+        onConfirm={confirmDisconnect}
+        title={`Disconnect ${disconnectConfirm?.institution ?? "this bank"}?`}
+        confirmLabel="Disconnect"
+        loading={disconnectingId !== null && disconnectingId === disconnectConfirm?.itemId}
+      >
+        New transactions and balances will stop syncing.
+      </ConfirmDialog>
     </div>
   );
 }

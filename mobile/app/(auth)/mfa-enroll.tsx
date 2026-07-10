@@ -149,7 +149,9 @@ export default function MfaEnrollScreen() {
     return (
       <Screen>
         <Header title="Save your recovery codes" />
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 32, paddingBottom: 40 }}
+        >
           <Text className="font-sans text-base text-muted-foreground">
             Two-factor authentication is on. 🎉 These one-time codes are your way back in if you
             ever lose your authenticator — each works once. Save them somewhere safe; they
@@ -225,7 +227,7 @@ export default function MfaEnrollScreen() {
     <Screen keyboardAware>
       <Header title="Set up two-factor auth" />
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 32, paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
       >
         <Text className="font-sans text-base text-muted-foreground">

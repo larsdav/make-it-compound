@@ -20,7 +20,7 @@ export default function CoachApplyPage() {
   if (!signupsEnabled()) {
     return (
       <section className="bg-brand-cream">
-        <div className="max-w-2xl mx-auto px-6 lg:px-10 py-20 lg:py-28 text-center">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28 text-center">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             Compound for Coaches
           </p>
@@ -44,7 +44,7 @@ export default function CoachApplyPage() {
   // for users whose OS prefers dark mode.
   return (
     <section className="bg-brand-cream">
-      <div className="max-w-2xl mx-auto px-6 lg:px-10 py-16 lg:py-24">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
         <header className="mb-10">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Compound for Coaches</p>
           <h1 className="text-3xl lg:text-5xl font-bold text-brand-black leading-tight">Apply to Join</h1>

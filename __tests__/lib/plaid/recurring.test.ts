@@ -1,16 +1,22 @@
 /**
- * Tests for lib/plaid/recurring.ts — the PLAID_RECURRING_ENABLED cost gate.
+ * Tests for lib/plaid/recurring.ts — the PLAID_RECURRING_ENABLED cost gate
+ * AND the Compound Plus tier gate (2026-07-10).
  *
  * Recurring Transactions bills ~$0.15 per connected account/mo on top of the
  * transactions base, and the recurring product is INITIALIZED the first time
- * /transactions/recurring/get is called. The gate is the single choke point
+ * /transactions/recurring/get is called. Both gates are single choke points
  * every caller routes through (initial-link queue, RECURRING_* webhook,
- * onboarding workflow, manual /api/plaid/recurring/sync), so this verifies it
- * stops the Plaid call (and therefore the billing + product init) when off.
+ * onboarding workflow, manual /api/plaid/recurring/sync), so this verifies
+ * they stop the Plaid call (and therefore the billing + product init) when
+ * either is unsatisfied.
  *
  * Regression: the flag was documented (spec + migration 0062) but never
  * actually checked — the recurring product was unconditionally ON in prod with
  * no off-switch. This test fails on the old (gate-less) behavior.
+ *
+ * Plus gate (2026-07-10): bank-powered recurring/bill-stream detection became
+ * a Compound Plus feature alongside Investments Holdings — a base-tier item
+ * owner must never trigger the billable call even with the env flag on.
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
@@ -28,11 +34,20 @@ jest.mock("@/lib/plaid", () => ({
   },
 }));
 jest.mock("@/lib/encryption", () => ({
-  decryptPlaidAccessToken: (s: string) => `decrypted:${s}`,
+  decryptPlaidAccessToken:       (s: string) => `decrypted:${s}`,
+  decryptStoredPlaidAccessToken: (s: string) => `decrypted:${s}`,
 }));
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
   getEnvAsync: () => Promise.resolve(env),
+}));
+// Recurring sync is Compound Plus-gated (2026-07-10), mirroring
+// syncInvestmentHoldings. Default to Plus so the pre-existing flag-gate tests
+// (and the new "still syncs for Plus" case) exercise the real post-gate path;
+// the Plus-gate has its own describe block below.
+const mockIsPlusTier = jest.fn().mockResolvedValue(true);
+jest.mock("@/lib/billing/tier", () => ({
+  isPlusTier: (...a: unknown[]) => mockIsPlusTier(...a),
 }));
 
 import { syncRecurringStreams } from "@/lib/plaid/recurring";
@@ -40,6 +55,7 @@ import { syncRecurringStreams } from "@/lib/plaid/recurring";
 beforeEach(() => {
   jest.clearAllMocks();
   env.PLAID_RECURRING_ENABLED = "true";
+  mockIsPlusTier.mockResolvedValue(true);
   for (const db of [env.DB_CORE, env.DB_LEDGER]) {
     db.prepare.mockClear();
     db._stmt.bind.mockClear();
@@ -74,5 +90,35 @@ describe("syncRecurringStreams — PLAID_RECURRING_ENABLED cost gate", () => {
     const stats = await syncRecurringStreams("missing-item", env as unknown as Parameters<typeof syncRecurringStreams>[1]);
     expect(stats).toEqual({ upserted: 0, tombstoned: 0 });
     expect(env.DB_CORE.prepare).toHaveBeenCalled();
+  });
+});
+
+describe("syncRecurringStreams — Compound Plus gate (2026-07-10)", () => {
+  it("no-ops for a base-tier owner even with PLAID_RECURRING_ENABLED='true' (live sync is a Compound Plus feature)", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({
+      id: "row-1", user_id: "user-1", item_id: "item-1",
+      access_token_encrypted: "enc:v1:fake",
+    });
+    mockIsPlusTier.mockResolvedValueOnce(false);
+    const stats = await syncRecurringStreams("item-1", env as unknown as Parameters<typeof syncRecurringStreams>[1]);
+    expect(stats).toEqual({ upserted: 0, tombstoned: 0 });
+    expect(mockIsPlusTier).toHaveBeenCalledWith("user-1", expect.anything());
+    expect(mockCreatePlaidClient).not.toHaveBeenCalled();
+    expect(mockRecurringGet).not.toHaveBeenCalled();
+  });
+
+  it("still syncs (calls Plaid) for a Plus-tier owner", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({
+      id: "row-1", user_id: "user-1", item_id: "item-1",
+      access_token_encrypted: "enc:v1:fake",
+    });
+    mockIsPlusTier.mockResolvedValueOnce(true);
+    mockRecurringGet.mockResolvedValueOnce({
+      data: { inflow_streams: [], outflow_streams: [], request_id: "req-1" },
+    });
+    const stats = await syncRecurringStreams("item-1", env as unknown as Parameters<typeof syncRecurringStreams>[1]);
+    expect(stats).toEqual({ upserted: 0, tombstoned: 0 });
+    expect(mockIsPlusTier).toHaveBeenCalledWith("user-1", expect.anything());
+    expect(mockRecurringGet).toHaveBeenCalledWith({ access_token: "decrypted:enc:v1:fake" });
   });
 });

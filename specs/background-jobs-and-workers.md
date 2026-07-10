@@ -41,6 +41,14 @@ runs off the request path so user requests never block.
     healthy items (cursor present) use 6h, but an item that ATTEMPTED a sync
     (stamped) yet still has `cursor IS NULL` backs off to 24h
     (`STALE_NO_CURSOR_THRESHOLD_MIN`).
+  - **`data_exports` is NOT in the reconciliation sweeper's scope — it
+    self-heals in its own drain (2026-07-10).** `resetStaleExports()` at the
+    top of `processNextExport` (the `*/5` export-drain cron → main worker's
+    `/api/jobs/process-exports`) requeues rows stuck in `processing` >15 min
+    (worker eviction / severed cron connection mid-job), dead-lettering ones
+    that already exhausted `MAX_EXPORT_ATTEMPTS`. Keep it that way — a second
+    resetter in `reconciliation.ts` would race it. Detail:
+    [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **The Plaid webhook-silence alert is production-only.** `checkPlaidWebhookSilence`
   (in `lib/queue/reconciliation.ts`, run by the every-30-min reconcile cron) emails
   `ADMIN_ALERT_EMAIL` when no Plaid webhook has landed in `WEBHOOK_SILENCE_THRESHOLD_MIN`
@@ -207,20 +215,30 @@ runs off the request path so user requests never block.
     volume — documented gap). The wins consumer also delivers a bell/push leg
     (`milestones_enabled`-gated) alongside the email — full contract in
     [engagement-and-progress.md](engagement-and-progress.md).
-  - **Engagement-producer eligibility (2026-07-09).** Every engagement producer
-    (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
-    monthly-report, wrapped) selects users via the shared
+  - **Engagement-producer eligibility (2026-07-09; widened 2026-07-10).** Every
+    engagement producer (daily-safe-to-spend, weekly-digest, wins, weekly-score,
+    nudge, monthly-report, wrapped) selects users via the shared
     `ENGAGEMENT_ELIGIBLE_SQL` fragment + `adminEmailBind` from
-    `fanout-producer.ts`: an `EXISTS` on `subscriptions.status IN
-    ('active','trialing')` **OR the two-signal platform admin**
-    (`role='admin' AND lower(email) = ADMIN_EMAIL` — never role alone). This is
+    `fanout-producer.ts`, which mirrors the three `gateForApp` entitlement
+    sources: an `EXISTS` on the user's own `subscriptions.status IN
+    ('active','trialing')`, **OR household coverage** (any member of the user's
+    `household_id` holds an active/trialing sub — a household shares one sub,
+    so the covered partner is a full user), **OR an ACTIVE sponsored seat**
+    (`sponsored_seats.status = 'active'`; deliberately NOT extended by
+    gateForApp's 14-day access grace — a lapsing seat keeps app access but
+    outbound sends stop immediately), **OR the two-signal platform admin**
+    (`role='admin' AND lower(email) = ADMIN_EMAIL` — never role alone). Prior
+    to 2026-07-10 only an own sub counted, so household-covered partners and
+    sponsored clients were entitled to the app but silently excluded from every
+    engagement cron (no weekly score rows, no digests). The admin arm is
     founder-bypass site **(5)** in the CLAUDE.md platform-admin contract: the
     2026-07-06 supersede-cancel of the founder's personal sub silently dropped
     them from every engagement cron until 2026-07-09. `ADMIN_EMAIL` must be set
     on the CONSUMER worker (`wrangler.consumer.jsonc`, both env blocks) — unset
     binds `""`, which matches no row (fails closed). MUST NOT be replaced with
     a per-producer inline `JOIN subscriptions` again; new engagement producers
-    use the shared fragment.
+    use the shared fragment. Real-SQL guard:
+    `__tests__/src/workers/cron/engagement-eligibility.test.ts`.
 - `src/workers/workflows/account-deletion.ts`,
   `src/workers/workflows/plaid-onboarding.ts` — Cloudflare Workflows (durable,
   multi-step). **Per-step rundown:** [docs/workflows.md](../docs/workflows.md).
@@ -247,13 +265,40 @@ runs off the request path so user requests never block.
     `archiveOldTransactions` only runs the unbounded GROUP-BY count when the
     candidate scan hit the cap (`groups.length >= TRANSACTION_ARCHIVE_MAX_GROUPS`);
     otherwise that scan already saw the whole backlog and remaining is derived.
+  - **GDPR export purge joined the retention sweeps (2026-07-10, cost).**
+    `purgeExpiredDataExports` ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts))
+    runs in the same `Promise.allSettled` batch as `cleanupLogs`: hard-deletes
+    `data_exports` rows + their R2 objects past `EXPORT_RETENTION_DAYS` (30),
+    object-before-row so a failed R2 delete retries next run. Bounded 100
+    rows/run. Independent owner from `resetStaleExports` (stuck `processing`
+    rows) — the two don't overlap. Detail:
+    [specs/data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`
   (count-based >20/household early warning), `checkHouseholdMargin` (2026-06-24,
-  **margin-based**: estimates each household's Plaid $/mo from its product mix —
-  base + recurring on every account, + investments on investment accounts — and
-  alerts on households whose cost reaches their net subscription revenue, i.e.
-  the ones actually LOSING money, not just the big ones; cost model + net-revenue
-  denominator overridable via `PLAID_COST_PER_ACCOUNT`/`NET_REVENUE_PER_SUB_USD`),
+  **margin-based**; TIER-AWARE since 2026-07-10: estimates each household's
+  Plaid $/mo from its product mix — base rate on every account, with the
+  recurring + investments adders applied ONLY to Plus-tier households (both
+  products are Plus-gated) — and alerts on households whose cost reaches their
+  net subscription revenue, i.e. the ones actually LOSING money, not just the
+  big ones. The household's tier resolves from the owner's subscription;
+  unresolved falls back to BASE (lower net → flags earlier, conservative).
+  All rates + the tier-split net revenue (Base $8.99 / Plus $15.64) come from
+  the shared cost model [lib/plaid/cost-model.ts](../lib/plaid/cost-model.ts)
+  — the single source of truth also used by the /admin dashboard's
+  `lib/admin/metrics.ts`; overridable via
+  `PLAID_COST_PER_ACCOUNT`/`NET_REVENUE_PER_SUB_USD` (Base only — the Plus net
+  is a code constant there)),
+  `checkAiUsage` (2026-07-10 — Workers-AI tripwire, the one metered dependency
+  that previously had none: reads `lib/ai/budget.ts`'s `ai:calls:<date>` KV
+  counter and admin-alerts at 80% of `AI_DAILY_CALL_CAP`, standard monthly
+  dedup),
+  `detectPlaidProductRatchet` (2026-07-10, detect-only, never auto-revoke:
+  Plaid bills subscription products at the ITEM level for as long as the Item
+  exists, so a Plus→Base downgrade stops our recurring/investments calls but
+  NOT Plaid's per-account charge on already-initialized Items — this sweep
+  lists non-Plus users with leftover `account_holdings.source='plaid'` or
+  `recurring_streams` rows (via `allLedgerShards`) for the admin to resolve
+  with Plaid support or a relink; monthly dedup),
   `detectOrphanedPlaidItems` (files active Items whose owner's sub is
   cancelled/paused into `plaid_orphaned_items` — now RE-CHECKS `isEntitledToApp`
   (coach / household-owner / sponsored-seat coverage) before filing, 2026-07-08,
@@ -276,7 +321,18 @@ runs off the request path so user requests never block.
   re-deriving entitlement in SQL — the reaper centralizes `isEntitledToApp`
   (coach/household/sponsored-seat, some cross-DB).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
-  here).
+  here). Every input to `scoreOneUser` MUST be household-scoped — in particular
+  the transfer/reward exclusion is `cashflowExclusionClauseForUsers(scope.userIds)`,
+  never the scored user's own `getTransferCategoryIds` (2026-07-10: the per-user
+  list made one member's transfers count as the other's spend, splitting a
+  household's scores 47 vs 79; `weekly-digest.ts` had the identical pairing in
+  its spend sums, fixed the same day — any cron summing household-scoped
+  transactions must use the household-union exclusion, guarded by
+  `__tests__/lib/health-score-read.test.ts`). After the row write it busts every member's
+  Progress KV cache (`invalidateProgressCache`). Display reads go through
+  [lib/health-score-read.ts](../lib/health-score-read.ts) — see
+  [engagement-and-progress.md](engagement-and-progress.md) §One score per
+  household.
 - `wrapped.ts` — Compound Wrapped year-in-review delivery (WS-14): the 09:00
   dispatcher fires it daily **Dec 26–31**; once-ever `wrapped-<year>` dedupe
   makes repeats free retries. Cheap activity gate only (distinct-months ledger

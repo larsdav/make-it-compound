@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import CoachConnectForm from "./CoachConnectForm";
 import DisconnectButton from "./DisconnectButton";
 import Card from "@/components/ui/Card";
@@ -102,11 +102,8 @@ export default async function CoachSettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <Heading level={2}>Financial Coach</Heading>
-      </div>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+      <SettingsSubpageHeader title="Financial Coach" />
 
       {connection ? (
         <>

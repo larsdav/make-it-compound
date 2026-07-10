@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
+import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySummaryResponse } from "@/schemas/api/responses";
 
 type Bucket = FiftyThirtyTwentyBucketWire;
@@ -269,24 +270,20 @@ export default function FiftyThirtyTwentyDashboard({
 
   if (failed) {
     return (
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <MethodDashboardCard>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your budget right now.{" "}
           <button type="button" onClick={() => load(false)} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
             Try again
           </button>
         </p>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
   if (!data) {
     return (
-      <section
-        className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6"
-        role="status"
-        aria-label="Loading your budget"
-      >
+      <MethodDashboardCard role="status" aria-label="Loading your budget">
         <div className="flex items-center justify-around mb-6">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-24 w-24 rounded-full bg-stone-100 dark:bg-ink-700 animate-pulse" style={{ animationDelay: `${i * 80}ms` }} />
@@ -298,14 +295,15 @@ export default function FiftyThirtyTwentyDashboard({
             <div key={i} className="h-12 rounded-xl bg-stone-100 dark:bg-ink-700 animate-pulse" style={{ animationDelay: `${i * 80}ms` }} />
           ))}
         </div>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
   const byBucket = new Map(data.buckets.map((b) => [b.bucket, b]));
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <MethodDashboardCard>
+      <MethodBadge>50/30/20</MethodBadge>
       {/* Edit-split affordance */}
       {canEdit && (
         <div className="flex justify-end mb-2">
@@ -578,6 +576,6 @@ export default function FiftyThirtyTwentyDashboard({
         fallbackSpentCents={drill?.spent}
         onClose={() => setDrill(null)}
       />
-    </section>
+    </MethodDashboardCard>
   );
 }

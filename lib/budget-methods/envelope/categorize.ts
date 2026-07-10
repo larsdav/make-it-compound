@@ -23,7 +23,7 @@ import { applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-link
 import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { partitionAbstained } from "@/lib/budget-methods/merchant-automap";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
-import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
+import { runMappingBatch, recentlyFailedMapIds, recordFailedMapIds } from "@/lib/budget-methods/categorize-shared";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import {
@@ -99,23 +99,27 @@ export async function mapTransactionsToEnvelopes(
   env: CompoundEnv,
   transactions: EnvelopePromptTxn[],
   envelopes: EnvelopePromptBucket[],
-): Promise<{ results: Map<string, EnvelopeMappingResult>; aiRan: boolean; stats: EnvelopeMappingStats }> {
+): Promise<{ results: Map<string, EnvelopeMappingResult>; aiRan: boolean; respondedIds: Set<string>; stats: EnvelopeMappingStats }> {
   // aiRan distinguishes "the model ran and produced a confident-free result"
   // (a real degradation signal) from "the model never ran" — budget exhausted
   // or every batch threw (already logged as batch_failed). The caller gates
   // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
+  // respondedIds tracks WHICH ids belonged to a batch that returned a parseable
+  // response — with parallel batches, aiRan=true only proves SOME batch ran, so
+  // the negative-cache write must key off per-id membership, not the flag.
   const results = new Map<string, EnvelopeMappingResult>();
+  const respondedIds = new Set<string>();
   for (const t of transactions) results.set(t.id, { envelopeId: null, confidence: 0 });
   const emptyStats: EnvelopeMappingStats = {
     attempted: 0, mapped: 0, none: 0, belowThreshold: 0, invalidId: 0, missing: 0,
   };
   if (transactions.length === 0 || envelopes.length === 0) {
-    return { results, aiRan: false, stats: emptyStats };
+    return { results, aiRan: false, respondedIds, stats: emptyStats };
   }
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return { results, aiRan: false, stats: emptyStats };
+    return { results, aiRan: false, respondedIds, stats: emptyStats };
   }
 
   let aiRan = false;
@@ -136,6 +140,7 @@ export async function mapTransactionsToEnvelopes(
         responseFormat: ENVELOPE_RESPONSE_FORMAT,
       });
       aiRan = true; // the model call returned (vs. threw / was skipped)
+      for (const t of batch) respondedIds.add(t.id);
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -170,7 +175,7 @@ export async function mapTransactionsToEnvelopes(
     else stats.missing++; // model never returned this row
   }
 
-  return { results, aiRan, stats };
+  return { results, aiRan, respondedIds, stats };
 }
 
 /**
@@ -229,9 +234,20 @@ export async function mapUnmappedTransactions(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
-    const { results: mapped, aiRan, stats } = await mapTransactionsToEnvelopes(
+    // Negative cache (2026-07-10, categorize-shared.ts): exclude ids that
+    // stayed below threshold on a recent pass BEFORE building this batch —
+    // both household members' passes would otherwise re-hit the model for
+    // the SAME stuck transaction on every dashboard view, and the AI Gateway
+    // cache never helps since the unmapped batch (and so the prompt) shifts
+    // on every pass. Keyed on writerId, not ownerId, so two members'
+    // concurrent passes (Promise.all in the summary route) never race on the
+    // same KV entry.
+    const stillFailing = await recentlyFailedMapIds(env, "envelope", writerId);
+    const toAttempt = remaining.filter((t) => !stillFailing.has(t.id));
+
+    const { results: mapped, aiRan, respondedIds, stats } = await mapTransactionsToEnvelopes(
       env,
-      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      toAttempt.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       envelopes.map((e) => ({ id: e.id, name: e.name })),
     );
 
@@ -264,6 +280,14 @@ export async function mapUnmappedTransactions(
         err: new Error("envelope mapping pass rejected every confident pick"),
         fingerprint: ["ai_confidence_degradation", "envelope"],
       });
+    }
+    // Only ids from a batch that actually ran are eligible for the negative
+    // cache — a parse failure / thrown batch must never poison it.
+    if (aiRan) {
+      const newlyFailed = toAttempt
+        .map((t) => t.id)
+        .filter((id) => respondedIds.has(id) && !mapped.get(id)?.envelopeId);
+      await recordFailedMapIds(env, "envelope", writerId, stillFailing, newlyFailed);
     }
     await dbInsertAiEnvelopeMappings(env.DB_CORE, writerId, inserts);
     for (const [, r] of mapped) {

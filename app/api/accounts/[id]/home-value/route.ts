@@ -26,6 +26,7 @@ import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { logger } from "@/lib/log";
 import { getHomeValueProvider, isHomeValueEnabled } from "@/lib/home-value";
 import { homeValueErrorToResponse } from "@/lib/home-value/http";
+import { estimateByAddressCached } from "@/lib/home-value/cached-estimate";
 import {
   dbGetHomeValueLink,
   dbLinkHomeValue,
@@ -140,7 +141,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { line1, city, state, postalCode } = parsed.data;
   let estimate;
   try {
-    estimate = await provider.estimateByAddress({ line1, city, state, postalCode });
+    // Cached — this link almost always follows a POST /api/home-value/estimate
+    // preview call (web or mobile) for this same address seconds ago.
+    estimate = await estimateByAddressCached(env, { line1, city, state, postalCode });
   } catch (err) {
     log.warn("link_estimate_failed", { userId: user.id, accountId: id, err });
     return homeValueErrorToResponse(err);

@@ -23,6 +23,14 @@ const DOWNLOAD_TTL_DAYS = 7;
 
 export const MAX_EXPORT_ATTEMPTS = 3;
 
+/**
+ * A row 'processing' this long is presumed orphaned — the worker was evicted
+ * or the cron invocation was severed ("Network connection lost") before the
+ * catch in processOneExport could write it back to 'pending'. A healthy
+ * export completes in seconds; 15 minutes is three cron ticks of margin.
+ */
+export const STALE_PROCESSING_THRESHOLD_MIN = 15;
+
 export interface TableSpec {
   /** Table name in D1. */
   table: string;
@@ -401,12 +409,15 @@ export interface ExportWorkerResult {
   succeeded: number;
   failed: number;
   deadLettered: number;
+  staleReset: number;
   durationMs: number;
 }
 
 export async function processNextExport(maxJobs = 5): Promise<ExportWorkerResult> {
   const start = Date.now();
   let drained = 0, succeeded = 0, failed = 0, deadLettered = 0;
+
+  const staleReset = await resetStaleExports();
 
   for (let i = 0; i < maxJobs; i++) {
     const job = await claimNextExportJob();
@@ -419,7 +430,79 @@ export async function processNextExport(maxJobs = 5): Promise<ExportWorkerResult
     if (outcome === "dead_letter") deadLettered++;
   }
 
-  return { drained, succeeded, failed, deadLettered, durationMs: Date.now() - start };
+  return { drained, succeeded, failed, deadLettered, staleReset, durationMs: Date.now() - start };
+}
+
+/**
+ * Requeue exports orphaned in 'processing'. The catch in processOneExport
+ * resets a failed job to 'pending', but that reset is itself a D1 write — if
+ * the invocation dies mid-job (worker eviction, the caller's cron severed),
+ * the row stays 'processing' forever and claimNextExportJob (pending-only)
+ * never touches it again. The every-30-min reconciliation sweeper only covers
+ * transactions_sync_queue, so this queue self-heals here, at the top of every
+ * drain. `attempts` is preserved (the claim already incremented it), so a row
+ * that keeps dying re-enters the normal retry loop and still hits the
+ * dead-letter threshold rather than cycling forever.
+ */
+async function resetStaleExports(): Promise<number> {
+  const env = await getEnvAsync();
+  const cutoff = new Date(Date.now() - STALE_PROCESSING_THRESHOLD_MIN * 60_000).toISOString();
+
+  let stale: { id: string; user_id: string; format: DataExportFormat; attempts: number }[] = [];
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT id, user_id, format, attempts FROM data_exports
+         WHERE status = 'processing' AND started_at < ?
+         LIMIT 50`,
+      )
+      .bind(cutoff)
+      .all<{ id: string; user_id: string; format: DataExportFormat; attempts: number }>();
+    stale = res.results ?? [];
+  } catch (err) {
+    log.error("stale_exports_query_failed", { err });
+    return 0;
+  }
+  if (stale.length === 0) return 0;
+
+  let reset = 0;
+  for (const row of stale) {
+    const exhausted = row.attempts >= MAX_EXPORT_ATTEMPTS;
+    try {
+      // Guard on status so we never clobber a row another drainer already
+      // reclaimed and moved on.
+      await env.DB_CORE
+        .prepare(
+          `UPDATE data_exports SET status = ?, last_error = ?
+           WHERE id = ? AND status = 'processing'`,
+        )
+        .bind(exhausted ? "dead_letter" : "pending", "stale_processing_reset", row.id)
+        .run();
+      reset++;
+    } catch (err) {
+      log.error("stale_export_reset_failed", { err, exportId: row.id });
+      continue;
+    }
+
+    if (exhausted) {
+      void auditAction({
+        userId: row.user_id,
+        action: "data_export.failed",
+        resourceType: "data_export",
+        resourceId: row.id,
+        success: false,
+        metadata: {
+          format: row.format,
+          attempts: row.attempts,
+          error: "stale_processing_reset",
+          dead_lettered: true,
+        },
+      });
+    }
+  }
+
+  log.warn("stale_exports_reset", { count: reset });
+  return reset;
 }
 
 type ExportOutcome = "completed" | "failed" | "dead_letter";

@@ -5,13 +5,13 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listCoachInvitations } from "@/lib/coach/invitations";
 import { getClientLimitState } from "@/lib/coach/limits";
-import InviteForm from "./InviteForm";
-import BulkInviteForm from "./BulkInviteForm";
+import InviteTabs from "./InviteTabs";
 import ResendButton from "./ResendButton";
 import CoachCodeCard from "./CoachCodeCard";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Badge from "@/components/ui/Badge";
 import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
@@ -26,17 +26,17 @@ function formatDate(iso: string): string {
 }
 
 function InviteStatusBadge({ status }: { status: string }) {
-  const config: Record<string, { label: string; cls: string }> = {
-    accepted: { label: "Accepted",  cls: "bg-emerald-100 text-emerald-700" },
-    expired:  { label: "Expired",   cls: "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80" },
-    cancelled:{ label: "Cancelled", cls: "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80" },
-    bounced:  { label: "Bounced",   cls: "bg-rose-100 text-rose-700" },
+  const config: Record<string, { label: string; variant: "emerald" | "neutral" | "rose" }> = {
+    accepted: { label: "Accepted",  variant: "emerald" },
+    expired:  { label: "Expired",   variant: "neutral" },
+    cancelled:{ label: "Cancelled", variant: "neutral" },
+    bounced:  { label: "Bounced",   variant: "rose" },
   };
-  const { label, cls } = config[status] ?? { label: status, cls: "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80" };
+  const { label, variant } = config[status] ?? { label: status, variant: "neutral" };
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}`}>
+    <Badge size="sm" variant={variant}>
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -105,18 +105,8 @@ export default async function CoachInvitePage() {
         </Alert>
       )}
 
-      <Card bordered className="p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Invite One Client</h2>
-        <InviteForm />
-      </Card>
-
       <Card bordered className="p-6 mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Invite Your Whole Book at Once</h2>
-        <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
-          Migrating existing clients? Paste a list of emails or upload a CSV export from your old tool —
-          we&apos;ll send each one an invitation. Up to {/* cap surfaced inside the form */}50 per batch.
-        </p>
-        <BulkInviteForm />
+        <InviteTabs />
       </Card>
 
       <section className="mb-10">

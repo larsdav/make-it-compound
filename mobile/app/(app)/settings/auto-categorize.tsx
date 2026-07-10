@@ -9,7 +9,7 @@ import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Button, EmptyState, ErrorState, Input, useToast } from "@/components/ui";
+import { Button, EmptyState, ErrorState, Input, SectionLabel, useToast } from "@/components/ui";
 import { TransactionRowSkeleton } from "@/components/skeletons";
 import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { colors } from "@/constants/colors";
@@ -133,9 +133,7 @@ export default function AutoCategorizeScreen() {
           </View>
 
           {abstained.length > 0 ? (
-            <Text className="mb-1 mt-4 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-              Always manual
-            </Text>
+            <SectionLabel topClassName="mt-4">Always manual</SectionLabel>
           ) : null}
           {abstained.map((e) => (
             <AutomapRow
@@ -148,9 +146,7 @@ export default function AutoCategorizeScreen() {
 
           {autoMapped.length > 0 ? (
             <>
-              <Text className="mb-1 mt-4 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-                Auto-categorized
-              </Text>
+              <SectionLabel topClassName="mt-4">Auto-categorized</SectionLabel>
               {autoMapped.map((e) => (
                 <AutomapRow
                   key={e.merchantNormalized}

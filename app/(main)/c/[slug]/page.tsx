@@ -100,7 +100,7 @@ export default async function PublicCoachLandingPage({
 
   return (
     <>
-      <article className="max-w-3xl mx-auto px-6 lg:px-10 py-12 lg:py-20">
+      <article className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
         <header className="flex flex-col sm:flex-row sm:items-center gap-6 mb-10">
           <div className="flex-shrink-0">
             {coach.avatarR2Key ? (

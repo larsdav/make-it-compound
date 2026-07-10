@@ -115,7 +115,7 @@ export default function GoalsScreen() {
       <FlashList
         data={rows}
         keyExtractor={(g) => g.id}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 80 }}
         refreshControl={
           <RefreshControl
             refreshing={goals.isRefetching}

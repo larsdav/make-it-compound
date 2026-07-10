@@ -23,7 +23,7 @@
 
 import type { D1Database, KVNamespace, Queue } from "@cloudflare/workers-types";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { scanAndEnqueue, sendWindowDelaySeconds, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
@@ -69,8 +69,10 @@ export async function digestOneUser(
   const cfEnv = env as unknown as CompoundEnv;
   const scope = await getHouseholdReadScope(userId, cfEnv);
   const txnSc = householdScopeSql(scope, "user_id");
-  const transferIds = await getTransferCategoryIds(userId, cfEnv);
-  const xSc = transferExclusionClause(transferIds);
+  // Household sums need the household-union exclusion — the single-user
+  // transfer list here counted the other member's transfers as digest spend
+  // (same class as the 2026-07-10 weekly-score split-score bug).
+  const xSc = await cashflowExclusionClauseForUsers(scope.userIds, cfEnv);
 
   const todayIso     = runDate.slice(0, 10);
   const weekStartIso = daysAgoIso(todayIso, 7);

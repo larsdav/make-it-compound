@@ -21,6 +21,7 @@ import { recordRecentPick } from "@/lib/ui/category-sort";
 import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import Alert from "@/components/ui/Alert";
+import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -154,24 +155,20 @@ export default function CustomDashboard() {
 
   if (failed) {
     return (
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <MethodDashboardCard>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your budget right now.{" "}
           <button type="button" onClick={() => load(false)} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
             Try again
           </button>
         </p>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
   if (!data) {
     return (
-      <section
-        className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6"
-        role="status"
-        aria-label="Loading your budget"
-      >
+      <MethodDashboardCard role="status" aria-label="Loading your budget">
         <div className="h-4 w-44 rounded-full bg-stone-100 dark:bg-ink-700 animate-pulse mb-5" />
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
           {[0, 1, 2, 3].map((i) => (
@@ -183,7 +180,7 @@ export default function CustomDashboard() {
             <div key={i} className="h-12 rounded-xl bg-stone-100 dark:bg-ink-700 animate-pulse" style={{ animationDelay: `${i * 80}ms` }} />
           ))}
         </div>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
@@ -199,7 +196,8 @@ export default function CustomDashboard() {
   const bucketById = new Map(data.buckets.map((b) => [b.bucketId, b]));
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <MethodDashboardCard>
+      <MethodBadge>Custom</MethodBadge>
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">{data.templateName}</h2>
         {data.unallocatedCents !== null && data.unallocatedCents > 0 && (
@@ -291,6 +289,6 @@ export default function CustomDashboard() {
         fallbackSpentCents={drill?.spent}
         onClose={() => setDrill(null)}
       />
-    </section>
+    </MethodDashboardCard>
   );
 }

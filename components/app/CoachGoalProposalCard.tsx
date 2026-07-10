@@ -1,7 +1,10 @@
 "use client";
 
 /**
- * Client-side incoming-proposal card on /app.
+ * Client-side incoming-proposal SUBSECTION, composed inside CoachHubCard
+ * (components/app/CoachHubCard.tsx) — the single "From your coach" card.
+ * This component owns only its body (no outer card surface/header); the hub
+ * supplies the single header + gold accent all three coach subsections share.
  *
  * Auto-hides if there are no open proposals. Accept creates a real
  * compound-core.goals row + revalidates /app/goals so it appears on the
@@ -18,10 +21,9 @@ import { fmtCentsRound as fmt } from "@/lib/format";
 
 interface Props {
   initialProposals: GoalProposal[];
-  coachName:        string | null;
 }
 
-export default function CoachGoalProposalCard({ initialProposals, coachName }: Props) {
+export default function CoachGoalProposalCard({ initialProposals }: Props) {
   const router = useRouter();
   const [proposals, setProposals] = useState(initialProposals);
   const [pending, startTransition] = useTransition();
@@ -50,18 +52,20 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
       if (!res.ok) {
         setProposals((prev) => [p, ...prev]);
         toast.error(res.error);
+      } else {
+        router.refresh();
       }
     });
   }
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm border-l-4 border-brand-gold">
-      <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">
-        {coachName ? `${coachName} proposed a goal` : "Your coach proposed a goal"}
-        <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-gold/20 text-amber-700">
+    <div>
+      <h3 id="coach-hub-goals-heading" className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wide mb-1">
+        Goal proposals
+        <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-gold/20 text-amber-700 normal-case tracking-normal">
           {proposals.length}
         </span>
-      </h2>
+      </h3>
       <p className="text-[10px] text-gray-400 dark:text-ink-50/50 mb-3">
         Coaching guidance only — not regulated financial advice. Review with a licensed professional before making major financial decisions.
       </p>
@@ -104,6 +108,6 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

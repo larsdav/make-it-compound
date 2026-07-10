@@ -108,7 +108,11 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    log.error("signup_otp_rejected", {
+    // Rate limits are routine (a retry, or a burst of legitimate signups) —
+    // log.warn keeps them out of Sentry Issues. Anything unclassified stays
+    // log.error. Mirrors the `logAt` pattern in app/auth/callback/route.ts.
+    const logAt = isRateLimit ? log.warn : log.error;
+    logAt("signup_otp_rejected", {
       message: error.message,
       status,
       code,
@@ -231,8 +235,15 @@ export async function signupWithPassword(input: {
       code === "over_email_send_rate_limit" ||
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
+    // "Already registered" is Supabase's obfuscated-success case (masked to
+    // an empty success response below, anti-enumeration) — routine, not a bug.
+    const isDuplicateEmail = /already (registered|exists)/i.test(error.message ?? "");
 
-    log.error("signup_password_rejected", { message: error.message, status, code, isRateLimit });
+    // Rate limits + duplicate-email are routine signup rejections — log.warn
+    // keeps them out of Sentry Issues. Anything unclassified stays log.error.
+    // Mirrors the `logAt` pattern in app/auth/callback/route.ts.
+    const logAt = (isRateLimit || isDuplicateEmail) ? log.warn : log.error;
+    logAt("signup_password_rejected", { message: error.message, status, code, isRateLimit, isDuplicateEmail });
 
     if (isRateLimit) {
       const secMatch = error.message?.match(/(\d+)\s*seconds?/i);
@@ -249,7 +260,7 @@ export async function signupWithPassword(input: {
     }
     if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE, code: "captcha_failed" };
     // Mask "already registered" along with everything else — anti-enumeration.
-    if (/already (registered|exists)/i.test(error.message ?? "")) return {};
+    if (isDuplicateEmail) return {};
     return { error: "Something went wrong. Please try again." };
   }
 
@@ -357,7 +368,13 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    log.warn("signin_otp_rejected", {
+    // Missing-user (anti-enumeration) + rate limits are routine — log.warn
+    // keeps them out of Sentry Issues, consistent with the other two
+    // rejection sites in this file. Anything unclassified now escalates to
+    // log.error (this call used to be unconditionally log.warn, which
+    // silently hid genuine Supabase/config failures from Sentry).
+    const logAt = (isRateLimit || looksLikeMissingUser) ? log.warn : log.error;
+    logAt("signin_otp_rejected", {
       message:              error.message,
       status,
       code,

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import TextLink from "@/components/ui/TextLink";
 
@@ -46,21 +46,19 @@ export default async function AdminClientsPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>My Clients</Heading>
-        <p className="text-sm text-gray-500 mt-2">
-          Customers who connected to you using your coach code. These are your personal coaching clients.
+      <PageHeader
+        eyebrow="Admin"
+        title="My Clients"
+        description="Customers who connected to you using your coach code. These are your personal coaching clients."
+      />
+      {profile?.coach_connection_code && (
+        <p className="mb-10 text-sm text-gray-500 dark:text-ink-50/65">
+          Your code:{" "}
+          <code className="px-2 py-1 bg-stone-100 dark:bg-ink-750 rounded font-mono text-brand-green">
+            {profile.coach_connection_code}
+          </code>
         </p>
-        {profile?.coach_connection_code && (
-          <p className="mt-3 text-sm text-gray-500 dark:text-ink-50/65">
-            Your code:{" "}
-            <code className="px-2 py-1 bg-stone-100 dark:bg-ink-750 rounded font-mono text-brand-green">
-              {profile.coach_connection_code}
-            </code>
-          </p>
-        )}
-      </header>
+      )}
 
       {customers.length === 0 ? (
         <Card shadow={false} className="p-10 text-center">

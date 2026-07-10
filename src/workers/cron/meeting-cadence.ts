@@ -13,15 +13,28 @@
  * last_brief_sent_at untouched so the next tick retries. On a deployed
  * non-prod worker the send is suppressed (suppressOutboundMessaging) but
  * the row STILL stamps, so dev never emails real coaches nor retries hourly.
+ *
+ * Double-send hardening (2026-07-10): a crash between the Resend send and
+ * the last_brief_sent_at UPDATE would otherwise re-email the coach on the
+ * next hourly tick (the row still matches the eligibility WHERE clause since
+ * last_brief_sent_at never got stamped). A KV marker
+ * (`email_sent:meeting_cadence_brief:<cadenceId>:<next_session_at>`, ~48h
+ * TTL — the same `email_sent:<idem>` convention the queue consumer uses) is
+ * checked before the send and written after. Best-effort: the existing D1
+ * marker remains the source of truth either way.
  */
 
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import { buildSessionBrief, renderBriefHtml, type Brief } from "@/lib/coach/session-brief";
 import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.meeting-cadence" });
+
+/** KV TTL for the send-idempotency marker — mirrors the 48h window used by
+ *  the queue consumer's `email_sent:<idem>` marker (src/workers/queue-consumer.ts). */
+const BRIEF_SENT_MARKER_TTL_SECONDS = 60 * 60 * 48;
 
 export interface CadenceCronEnv {
   DB_SESSIONS: D1Database;
@@ -31,6 +44,10 @@ export interface CadenceCronEnv {
   /** Wrangler env name ("production" on prod). Read by suppressOutboundMessaging
    *  so the deployed dev worker never emails real coaches. */
   ENVIRONMENT?: string;
+  /** Send-idempotency marker store (see the file header's "Double-send
+   *  hardening" note). Optional/best-effort — an unbound KV just disables
+   *  this extra guard; the D1 last_brief_sent_at marker is unaffected. */
+  KV_CACHE?: KVNamespace;
 }
 
 const MAX_BRIEFS_PER_RUN = 200;
@@ -122,6 +139,21 @@ async function sendBriefEmail(
   if (!admin) {
     log.warn("admin_client_unavailable", { cadenceId: row.id });
     return false;
+  }
+
+  // KV idempotency guard (see the file header's "Double-send hardening"
+  // note) — checked BEFORE the profile/brief lookups below so a dedup hit
+  // also skips that work, not just the send. Keyed on the cadence row id
+  // PLUS the exact next_session_at it's for (not just the id): a
+  // legitimately rescheduled session gets a fresh next_session_at, so a
+  // stale marker from a prior occurrence never blocks the new one.
+  const sentMarkerKey = `email_sent:meeting_cadence_brief:${row.id}:${row.next_session_at}`;
+  if (env.KV_CACHE) {
+    const alreadySent = await env.KV_CACHE.get(sentMarkerKey).catch(() => null);
+    if (alreadySent) {
+      log.info("brief_kv_dedup_skip", { cadenceId: row.id });
+      return true; // let the D1 stamp catch up; do not re-send
+    }
   }
 
   const userRes = await admin.auth.admin.getUserById(row.coach_id).catch(() => null);
@@ -223,6 +255,11 @@ async function sendBriefEmail(
       errMessage,
     });
     return false;
+  }
+  if (env.KV_CACHE) {
+    await env.KV_CACHE
+      .put(sentMarkerKey, "1", { expirationTtl: BRIEF_SENT_MARKER_TTL_SECONDS })
+      .catch((err) => log.warn("brief_kv_dedup_write_failed", { cadenceId: row.id, err }));
   }
   return true;
 }

@@ -1,10 +1,11 @@
 import { useEffect } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Screen } from "@/components/layout/Screen";
 import { Button } from "@/components/ui";
-import { useOnboardingStore } from "@/stores/onboarding";
+import { FlowHeader } from "@/components/onboarding/FlowHeader";
+import { flowHeaderStep, useOnboardingStore } from "@/stores/onboarding";
 import { trackEvent } from "@/lib/analytics";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
@@ -21,14 +22,13 @@ export default function OnboardingWelcomeScreen() {
 
   return (
     <Screen>
-      <View className="flex-1 justify-center px-6">
+      <FlowHeader
+        {...flowHeaderStep("welcome")}
+        title="Let's set up your financial picture"
+        subtitle="Takes about 3 minutes. We'll connect your bank and build your first budget."
+      />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 24 }}>
         <Text className="text-5xl">🌱</Text>
-        <Text className="mt-5 font-sans text-3xl font-bold text-foreground">
-          Let&apos;s set up your financial picture
-        </Text>
-        <Text className="mt-3 font-sans text-base text-muted-foreground">
-          Takes about 3 minutes. We&apos;ll connect your bank and build your first budget.
-        </Text>
 
         {/* The server records legal acceptance when onboarding completes —
             POST /api/onboarding/complete rejects without this consent. */}
@@ -68,19 +68,19 @@ export default function OnboardingWelcomeScreen() {
             </Text>
           </Text>
         </Pressable>
+      </ScrollView>
 
-        <View className="mt-6">
-          <Button
-            size="lg"
-            disabled={!acceptedTerms}
-            onPress={() => {
-              setStep("profile");
-              router.push("/onboarding/profile");
-            }}
-          >
-            Let&apos;s go →
-          </Button>
-        </View>
+      <View className="px-6 pb-6">
+        <Button
+          size="lg"
+          disabled={!acceptedTerms}
+          onPress={() => {
+            setStep("profile");
+            router.push("/onboarding/profile");
+          }}
+        >
+          Let&apos;s go →
+        </Button>
       </View>
     </Screen>
   );

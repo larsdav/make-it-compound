@@ -1,19 +1,26 @@
 /**
  * Fund-metrics drain cron — drains `fund_metrics` rows in 'pending'
- * status by calling Financial Modeling Prep and writing back the
- * quote + 10y CAGR/stdev fields. Scheduled inside the daily-cron
+ * status by calling the market-data client (lib/funds/fmp.ts) and writing
+ * back the quote + 10y CAGR/stdev fields. Scheduled inside the daily-cron
  * dispatcher.
  *
- * Budget: FMP free tier is 250 calls/day. Each symbol = 2 calls
- * (/quote + /historical-price-full), so 120 symbols/day fits the
- * free tier with 10-call headroom for on-demand UI calls.
+ * Provider strategy (2026-07-10 — Yahoo-primary, FMP-fallback; see
+ * lib/funds/fmp.ts's header for the full rationale): `fetchSymbolMetrics`
+ * hits Yahoo Finance's free/keyless endpoints first (quote + 10y chart, no
+ * daily-call ceiling), and only falls back to FMP's `/stable/profile` (name +
+ * price only, no CAGR/stdev — needs FMP_API_KEY) when Yahoo fails or returns
+ * nothing. That fallback is internally self-gated on FMP_API_KEY inside
+ * fetchSymbolMetrics, so this cron no longer needs — and must NOT re-add — an
+ * early return on the key's absence: doing so would silently kill the entire
+ * FREE Yahoo-driven refresh pipeline whenever the optional FMP key isn't set.
+ *
+ * DAILY_SYMBOL_BUDGET (120/day) is now a CPU/politeness cap on the Yahoo walk
+ * (kept at its historical value), not an FMP free-tier constraint — Yahoo has
+ * no published per-day ceiling for this endpoint shape at our volume.
  *
  * Stale-refresh pass: any 'ok' row older than 7 days is flipped back
  * to 'pending' at priority=9 (lowest). At ~410 symbols/wk steady-state
  * this still fits the daily budget once the cold backfill is complete.
- *
- * No-op when FMP_API_KEY is unset — placeholder rows just stay in
- * 'disabled' status. Flipping the key on flips this cron live.
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
@@ -23,7 +30,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.fund-metrics-drain" });
 
-const DAILY_SYMBOL_BUDGET = 120;    // 2 calls each = 240/day, free tier 250
+const DAILY_SYMBOL_BUDGET = 120;    // Yahoo-walk CPU/politeness cap, not an FMP quota (see header)
 const REFRESH_AGE_DAYS    = 7;
 
 interface PendingRow {
@@ -31,7 +38,6 @@ interface PendingRow {
 }
 
 export async function runFundMetricsDrainCron(env: CompoundEnv): Promise<void> {
-  if (!env.FMP_API_KEY) return;
   const cache: D1Database = env.DB_CACHE;
 
   // 1. Mark stale 'ok' rows pending so they re-fetch.

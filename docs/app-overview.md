@@ -212,7 +212,8 @@ consistent width/header ([portal layout memory]).
 Sidebar sections & destinations (from the nav source):
 
 > **Money:** Dashboard, Accounts, Transactions, Budget, Bills ·
-> **Planning:** Goals & Debts, Reports, Analytics, Forecast, Subscriptions ·
+> **Planning:** Goals & Debts, Reports, Progress, Analytics, Forecast,
+> Retirement (Plus), Subscriptions, Ask Compound (Plus) ·
 > **Taxes:** Tax Summary, Interest paid ·
 > **Account:** Find a coach, Coach Messages, Settings, Help
 
@@ -232,9 +233,15 @@ account** CTA → `/app/accounts`. Once data exists it renders a stack of cards
 - **SpendingInsightCard** / **SpendingAnomaliesCard** — AI/heuristic surfacing.
 - **RoundupCard**, **NetWorthMilestoneBanner**, **WinOfWeekBanner** — engagement.
 - **GettingStartedChecklist** — onboarding nudges until complete.
-- For coached users: **CoachActionItemsCard**, **CoachGoalProposalCard** (accept/
-  decline a goal a coach proposed).
-- **DashboardBelowFold** — recent transactions + goals previews, linking out.
+- For coached users: **CoachHubCard** (2026-07-10 — merges `CoachGoalProposalCard`,
+  `CoachActionItemsCard`, and `HomeworkCard` into one "From your coach" card;
+  auto-hidden when all three are empty).
+- **DashboardBelowFold** (`app/(app)/app/DashboardBelowFold.tsx`) — everything
+  below the hero, grouped into three labeled sections rendered only when they
+  have content: **"From your coach"** (`CoachHubCard`), **"This month"**
+  (wealth-building, up to the 2 highest-severity attention banners, top
+  spending/goals, upcoming bills), **"Trends"** (net-worth history + cash-flow
+  charts); recent transactions render last, unlabeled.
 
 > The dashboard's 6-month cash-flow trend + prior-3-month category spend are
 > KV-cached and **busted by `invalidateRecurringCaches`** on every transaction
@@ -258,7 +265,11 @@ are deliberately excluded from liquid/FI math (`lib/freedom-inputs.ts`).
 
 The ledger. List with filters/search; per-row you can **recategorize**, **split**
 (splits stored in core, parent nulled in ledger — [splits memory]), add notes, and
-mark/confirm transfers. **Import CSV / OFX** (`CsvImport.tsx`) brings in history
+mark/confirm transfers. Its "attention" banners (smart-search matches,
+uncategorized nudge, suggested transfers, bulk-category suggestion, low-AI-
+confidence hint) consolidate into a single `AttentionStack` slot (2026-07-10)
+showing only the highest-priority non-empty one, with a "+N more" toggle for
+the rest. **Import CSV / OFX** (`CsvImport.tsx`) brings in history
 from any bank export — CSV with column mapping, QFX/OFX parsed automatically
 (`lib/import/ofx.ts`). Categorization rules + the `kind`/`flow_role` axes are the
 heart of every aggregate — read
@@ -274,8 +285,13 @@ category: set target, see spent vs envelope (`amount_cents + rollover_cents`, wi
 transfer-exclusion + refund-netting), **cover** an overspend by moving budget
 between categories (stable error codes `same_category|missing_from|missing_to|
 insufficient` — never rename, mobile depends on them). **ReadyToAssign** shows
-unassigned income. The proactive **budget-threshold alerts** (push) MUST mirror
-this page's math — see the CLAUDE.md contract. Spec:
+unassigned income. Since 2026-07-10 the pay-period overlay, income card, and
+ReadyToAssign live inside one collapsible **"Plan"** panel (open by default,
+math/behavior unchanged — only the render location moved); a second
+collapsible holds the classic category-budget/sinking-fund tools when a
+mapping-method has no classic rows for the month. The proactive
+**budget-threshold alerts** (push) MUST mirror this page's math — see the
+CLAUDE.md contract. Spec:
 [budgets-goals-debts.md](../specs/budgets-goals-debts.md).
 
 ### 6.5 Bills — `/app/bills` & Subscriptions — `/app/subscriptions`
@@ -297,7 +313,7 @@ dashboard banner. Spec: [budgets-goals-debts.md](../specs/budgets-goals-debts.md
 | Page | Path | What it shows |
 |---|---|---|
 | **Reports** | `/app/reports` | Monthly report (the consumer-worker cron assembles it + a branded PDF; includes forward-looking "safe to spend this month"). **ShareReportButton** creates a public `/share/[shareId]` snapshot. |
-| **Analytics** | `/app/analytics` | Spending charts / category breakdowns ([SpendingCharts.tsx](../app/(app)/app/analytics/SpendingCharts.tsx)). |
+| **Analytics** | `/app/analytics` | Spending charts / category breakdowns ([SpendingCharts.tsx](../app/(app)/app/analytics/SpendingCharts.tsx)), grouped into 4 labeled sections: Overview, Cash Flow, Trends, Merchants. Its monthly-report button now just links to `/app/reports` — the client-side jsPDF generator was deleted 2026-07-10. |
 | **Forecast** | `/app/forecast` | Cash-flow projection forward; CTAs into Budget/Subscriptions/Accounts to improve it. |
 | **Tax Summary** | `/app/taxes` | Tax-relevant category rollups. |
 | **Interest paid** | `/app/interest` | Interest paid across debts; links to taxes/goals. |
@@ -359,17 +375,22 @@ Approval to become a coach starts at marketing `/coaches/apply` → admin review
 Single platform admin (`ADMIN_EMAIL` **and** role admin). Read-mostly operational
 tooling.
 
+Page order below matches the sidebar's Admin group (`components/portal/PortalSidebar.tsx`):
+
 | Page | Path | Purpose |
 |---|---|---|
 | **Dashboard** | `/admin` | Platform health/metrics. |
-| **All Users** | `/admin/users` | User lookup. (To view a user's data, connect as their coach, then use `/coach`.) |
-| **Coaches** | `/admin/coaches`, `/admin/coaches/applications`, `/admin/coaches/[coachId]` | Approve/manage coaches + applications. |
+| **Engagement** | `/admin/engagement` | DAU/WAU/MAU, 30-day daily-active series (web/mobile split), 8-week signup-cohort retention — [specs/engagement-and-progress.md](../specs/engagement-and-progress.md). |
 | **My Clients** | `/admin/clients`, `/admin/clients/[id]` | Admin-as-coach client views. |
+| **Coaches** | `/admin/coaches`, `/admin/coaches/[coachId]` | Manage approved coaches. |
+| **Coach Applications** | `/admin/coaches/applications` | Approve/reject pending coach applications. |
+| **All Users** | `/admin/users` | User lookup. (To view a user's data, connect as their coach, then use `/coach`.) |
 | **Subscriptions** | `/admin/subscriptions` | Billing oversight (both surfaces). |
-| **Invites** | `/admin/invites` | Outstanding invites. |
+| **Recurring Streams** | `/admin/recurring-streams` | Inspect detected streams. |
+| **Testimonials** | `/admin/testimonials` | Approve/reject submitted member testimonials before they render on the homepage. |
 | **Audit Log** | `/admin/audit` | The hash-chained `audit_log` — **append-only, never edit/delete interior rows** (CLAUDE.md SEV-1 contract). |
 | **Orphaned Items** | `/admin/orphaned-items` | Plaid items the sync dead-lettered ([orphaned item memory]). |
-| **Recurring Streams** | `/admin/recurring-streams` | Inspect detected streams. |
+| **Legacy Invites** | `/admin/invites` | Outstanding invites (sidebar label renamed 2026-07-10; route unchanged). |
 
 ---
 

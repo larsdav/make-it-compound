@@ -62,15 +62,38 @@ experiment; Robinhood confetti settlement; category norms):
 - **Out-of-band grants bust the progress cache.** Any grant outside
   `computeProgressForUser` (celebration seams, net-worth cron) MUST call
   `invalidateProgressCache(env.KV_CACHE, userId)` so the shelf doesn't lag
-  the moment by the 6h TTL.
+  the moment by the 6h TTL. **Score writes bust it too (2026-07-10):**
+  `scoreOneUser` (weekly cron + on-demand `/api/health-score/compute`) calls
+  it for every household member after the row write, so Progress never shows
+  an older score than the dashboard.
 - **One shared read helper.** Both clients read the surface through
   `getProgressForUser` (lib/progress) — web `/app/progress` server page and
   `GET /api/progress` (REST mirror; response pinned by
-  `progressResponseSchema`). KV cache `progress:<userId>:v1`, 6h TTL.
-  Badge evaluation runs on every cache miss.
+  `progressResponseSchema`). KV cache `progress:<userId>:v2`, 6h TTL
+  (v2 = 2026-07-10 household score history). Badge evaluation runs on every
+  cache miss.
+- **One score per household, one resolver (2026-07-10).** Every surface that
+  displays a health score resolves it through `getHouseholdScoreHistory`
+  ([lib/health-score-read.ts](../lib/health-score-read.ts)) — household-scoped,
+  deduped to ONE row per score week (viewer's own row preferred, else newest
+  `created_at`), so `latest`/`previous` are always two different WEEKS.
+  Consumers: the dashboard card (`GET /api/health-score/latest` + the server
+  seed, which mobile's dashboard dial also hits), Progress, the coach
+  session brief (`lib/coach/session-brief.ts` — a household-covered client
+  shows the household score instead of "unknown"), and the monthly report
+  (`lib/reports/monthly.ts`). MUST NOT query
+  `budget_health_scores` directly for a display surface: user-scoped reads
+  showed a household member a different number than the household-scoped
+  dashboard (the 2026-07-10 dashboard-47 vs Progress-79 report), and the
+  un-tiebroken household read made "latest" unstable and computed the delta
+  against the spouse's same-week row. Pre-fix rows written before 2026-07-10
+  can legitimately differ within a week (see the cron invariant below) —
+  the dedupe is what keeps them presenting as one number. Guarded by
+  `__tests__/lib/health-score-read.test.ts`.
 - **Streak semantics** (lib/progress `computeRuns` — tested):
-  - *Green weeks* = consecutive `budget_health_scores` rows ≥ 70. Missing
-    weeks (no row) pause. Works for every budget method (the weekly score is
+  - *Green weeks* = consecutive household score weeks ≥ 70 (via the shared
+    resolver above — both members see the same streak). Missing weeks (no
+    row) pause. Works for every budget method (the weekly score is
     universal).
   - *Months under budget* = a completed month with ≥1 `budgets` row where
     household-scoped budget-judgment spend ≤ Σ(amount + rollover). Spend

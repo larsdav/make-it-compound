@@ -218,6 +218,20 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   note sends from "David at Make It Compound" with
   `reply_to: ADMIN_ALERT_EMAIL`. Selection/dedup contract:
   [background-jobs-and-workers.md](background-jobs-and-workers.md) §Crons.
+- **Mid-month nudge cadence is frequency-aware (2026-07-10).** The producer
+  (`runNudgeCron`, [src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts))
+  fans out to every eligible user weekly regardless of their
+  `notification_preferences.nudge_frequency` choice (`weekly|biweekly|off`,
+  default `weekly`) — it only excludes `off`. The per-user dedup gate
+  (`shouldSend`) is what actually enforces the chosen cadence: at least 6
+  days since the last `mid_month_nudge` send for `weekly`, at least 13 days
+  for `biweekly` (COALESCEd to `weekly` when the preference row/column is
+  missing). Previously this threshold was a hardcoded 6 days regardless of
+  preference, so `biweekly` subscribers silently got weekly volume. The AI
+  subject-line call (`generateSubject`) is wrapped in `withAiBudget`
+  ([lib/ai/budget.ts](../lib/ai/budget.ts)) — an exhausted global daily AI
+  budget falls back to the deterministic templated subject, the same
+  fallback used on an outright model failure.
 - Main worker sends inline; consumer worker sends from the email queue. `RESEND_*`
   secrets on BOTH workers.
 - `/api/webhooks/resend` (Svix-signed) becomes source of truth for
@@ -237,6 +251,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   MARKETING_TYPES to marked addresses on BOTH providers. Transient bounces
   and transactional mail are unaffected; all reads/writes fail open. Detail:
   [background-jobs-and-workers.md](background-jobs-and-workers.md).
+  **Same permanent-bounce/complaint condition also removes the Resend
+  marketing Contact (2026-07-10):** the webhook best-effort calls
+  `removeMarketingContact` ([lib/marketing/audience.ts](../lib/marketing/audience.ts)
+  — the same helper account deletion uses) so a dead/complained address
+  doesn't keep billing as a Contact forever. Transient bounces do NOT trigger
+  removal (only the KV suppression mark). Fire-and-forget: awaited with a
+  swallowed error so a removal failure can never fail the webhook ack.
 - **Outbound suppressed off-prod.** Both send paths (`trackedSend` on the main
   worker, the consumer's `sendQueuedEmail` Resend call) short-circuit when
   `suppressOutboundMessaging()` ([lib/prod-guard.ts](../lib/prod-guard.ts)) is
@@ -266,6 +287,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `src/workers/cron/audit-integrity.ts` — which intentionally email
   `ADMIN_ALERT_EMAIL` (an internal operator, not a user) from every
   environment, since an admin needs to see a dev-worker cost/tamper alert too.
+  `sendBriefEmail` also (2026-07-10) checks a KV idempotency marker
+  (`email_sent:meeting_cadence_brief:<cadenceId>:<next_session_at>`, ~48h TTL,
+  mirroring the queue consumer's `email_sent:<idem>` convention) before its
+  direct fetch and writes it after a successful send — a crash between the
+  send and the D1 `last_brief_sent_at` UPDATE would otherwise re-email the
+  coach on the next hourly tick. Best-effort; the D1 marker remains
+  authoritative either way.
 
 ### Native push (FCM HTTP v1)
 - Register at `/api/devices/register` (`{ platform, token, appVersion? }`),

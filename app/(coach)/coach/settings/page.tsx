@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -20,6 +19,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import SettingsTabNav from "./SettingsTabNav";
 
 export const metadata: Metadata = {
   title: "Coach · Settings",
@@ -123,41 +123,11 @@ export default async function CoachSettingsPage({
     client_limit: rawProfile.client_limit,
   };
 
-  const TABS: Array<{ id: Tab; label: string }> = [
-    { id: "profile",  label: "Profile" },
-    { id: "branding", label: "Branding" },
-    { id: "billing",  label: "Billing" },
-    { id: "refer",    label: "Refer a Coach" },
-  ];
-
   return (
     <PageShell width="standard">
       <PageHeader eyebrow="Coach" title="Settings" />
 
-      {/* Tab nav */}
-      <nav className="flex gap-1 mb-8 border-b border-stone-200 dark:border-white/8" aria-label="Settings sections">
-        {TABS.map(({ id, label }) => (
-          <Link
-            key={id}
-            href={id === "profile" ? "/coach/settings" : `/coach/settings?tab=${id}`}
-            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 transition-colors ${
-              tab === id
-                ? "border-brand-green text-brand-green dark:border-emerald-400 dark:text-emerald-400 bg-white dark:bg-ink-800"
-                : "border-transparent text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50"
-            }`}
-            aria-current={tab === id ? "page" : undefined}
-          >
-            {label}
-          </Link>
-        ))}
-        {/* Dedicated route, not a ?tab= — deep-linkable from client panels. */}
-        <Link
-          href="/coach/settings/methodology"
-          className="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 border-transparent text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
-        >
-          Methodology
-        </Link>
-      </nav>
+      <SettingsTabNav activeTab={tab} />
 
       {/* Profile tab */}
       {tab === "profile" && (
@@ -238,7 +208,7 @@ export default async function CoachSettingsPage({
                 <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{COACH_PLAN_DISPLAY[sub.plan].name}</p>
                 <p className="text-sm text-gray-600">${COACH_PLAN_DISPLAY[sub.plan].priceUsd}/mo · {COACH_PLAN_DISPLAY[sub.plan].clients}</p>
                 <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-2">
-                  Status: <span className="font-mono capitalize">{sub.status}</span>
+                  Status: <span className="capitalize">{sub.status}</span>
                   {sub.currentPeriodEndsAt && (
                     <> · renews {new Date(sub.currentPeriodEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}</>
                   )}

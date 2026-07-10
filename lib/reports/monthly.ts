@@ -16,12 +16,14 @@ import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey, type HouseholdReadScope } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
+import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 import { sumHouseholdDeclaredIncomeCents } from "@/lib/income";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { withAiBudget } from "@/lib/ai/budget";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod, type MethodPageContext } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
@@ -192,17 +194,24 @@ async function householdEarmarkedTransfersCents(
   return { savingCents, investingCents };
 }
 
-async function aiOneSentence(ai: Ai, prompt: string, fallback: string, useAi = true): Promise<string> {
+async function aiOneSentence(env: AssembleDeps, prompt: string, fallback: string, useAi = true): Promise<string> {
   // Activity gate: skip the model entirely for inactive users (the cron
   // passes useAi=false). They still get the report — with the deterministic
   // fallback copy — so we keep the touchpoint without paying inference for
   // someone who hasn't opened the app.
   if (!useAi) return fallback;
   try {
-    const out = (await ai.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 80,
-    }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24))) as { response?: string };
+    // Budget-breaker wrap (2026-07-10) — falls back to the same deterministic
+    // copy on exhaustion as on any other AI failure below.
+    const out = await withAiBudget(
+      env,
+      "monthly_report",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 80,
+      }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24)) as Promise<{ response?: string }>,
+      () => ({ response: undefined }),
+    );
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     return text || fallback;
   } catch {
@@ -412,21 +421,14 @@ export async function assembleMonthlyReport(
   });
 
   // ── Health score trend ─────────────────────────────────────────────────
-  // Household-scoped to match GET /api/health-score/latest (budgets + spend
-  // are shared, so the score represents the household). One representative
-  // score per week (MAX across members) so two members' same-week rows don't
-  // collapse the ~5-week monthly trend window. A bare `user_id = ?` gave a
-  // partner their own (or a null) score instead of the household's.
-  const scoreSc = householdScopeSql(scope, "user_id");
-  const scores = await env.DB_CORE
-    .prepare(
-      `SELECT MAX(score) AS score, score_date FROM budget_health_scores
-       WHERE ${scoreSc.whereClause}
-       GROUP BY score_date ORDER BY score_date DESC LIMIT 5`,
-    )
-    .bind(...scoreSc.binds).all<{ score: number; score_date: string }>();
-  const healthScore     = scores.results?.[0]?.score ?? null;
-  const prevHealthScore = scores.results?.[4]?.score ?? scores.results?.[scores.results.length - 1]?.score ?? null;
+  // Household-deduped via the shared resolver (lib/health-score-read — one
+  // row per score week, report owner's row preferred on legacy divergent
+  // weeks) so the report can never disagree with the dashboard/Progress.
+  // 5 weeks ≈ the report month's trend window (was a MAX-per-week query here
+  // before the resolver existed — same household semantics, unified tiebreak).
+  const scoreRows = await getHouseholdScoreHistory(userId, env as unknown as CompoundEnv, 5);
+  const healthScore     = scoreRows[0]?.score ?? null;
+  const prevHealthScore = scoreRows[4]?.score ?? scoreRows.at(-1)?.score ?? null;
 
   // ── Coach insight (if any) ─────────────────────────────────────────────
   const noteRow = await env.DB_SESSIONS
@@ -439,7 +441,7 @@ export async function assembleMonthlyReport(
   let coachInsight: string | null = noteRow?.summary ?? null;
   if (!coachInsight) {
     coachInsight = await aiOneSentence(
-      env.AI,
+      env,
       `Write ONE neutral observation (one sentence, no markdown) about your spending, addressing the user directly in the second person ("you"/"your") — never the third person ("they"/"their"). Your top category last month was ${topCategories[0]?.name ?? "general spending"}. Describe what the numbers show — do NOT give advice, recommendations, or tell you what to do.`,
       `Your spending last month was concentrated in ${topCategories[0]?.name ?? "a few categories"}.`,
       useAi,
@@ -462,7 +464,7 @@ export async function assembleMonthlyReport(
     ? ` The reader budgets with the "${BUDGET_METHOD_INFO[reportMethod].name}" method, which does NOT use per-category budgets — do NOT say they beat, crushed, blew, or went over/under any category's "budget".`
     : "";
   const headline = await aiOneSentence(
-    env.AI,
+    env,
     `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing your month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their").${methodFrame} You had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending category: ${topCategories[0]?.name ?? "n/a"}. Money saved this month: $${savedUsd}.`,
     savedUsd > 0 ? `${label} — you saved $${savedUsd.toLocaleString("en-US")}.` : `${label} — your month in numbers.`,
     useAi,
@@ -473,7 +475,7 @@ export async function assembleMonthlyReport(
     ? (topCategories.filter((c) => c.deltaCents > 0).map((c) => c.name).join(", ") || "none")
     : "n/a";
   const nextMonthPreview = await aiOneSentence(
-    env.AI,
+    env,
     showBudgetComparison
       ? `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`
       : `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Do NOT reference category budgets or over/under budget. Their top spending was ${topCategories[0]?.name ?? "general spending"} and they saved $${savedUsd} this month. Most recent win: ${biggestWin?.title ?? "none"}.`,

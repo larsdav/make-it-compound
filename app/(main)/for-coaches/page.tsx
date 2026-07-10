@@ -3,6 +3,7 @@ import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
 import Heading from "@/components/ui/Heading";
 import SectionHeading from "@/components/ui/SectionHeading";
+import Accordion from "@/components/ui/Accordion";
 import { COACH_TIERS, PRICE_MONTHLY_USD } from "@/app/(main)/_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import { SITE_URL } from "@/lib/constants";
@@ -60,7 +61,7 @@ export default function ForCoachesPage() {
           <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-mint/5 rounded-full blur-3xl translate-x-1/2 -translate-y-1/4" />
         </div>
 
-        <div className="relative max-w-6xl mx-auto px-6 lg:px-10 pt-20 lg:pt-28 pb-0">
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 lg:pt-28 pb-0">
           <div className="max-w-3xl">
             <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-5">
               Compound for Coaches
@@ -147,7 +148,7 @@ export default function ForCoachesPage() {
 
       {/* ── The Problem ───────────────────────────────────────────────────── */}
       <section className="bg-white">
-        <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="mb-12">
             <SectionHeading
               eyebrow="The problem"
@@ -186,7 +187,7 @@ export default function ForCoachesPage() {
 
       {/* ── Methodology Differentiator ────────────────────────────────────── */}
       <section className="bg-brand-cream">
-        <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
             <div>
               <SectionHeading
@@ -270,7 +271,7 @@ export default function ForCoachesPage() {
 
       {/* ── Workflow Features ──────────────────────────────────────────────── */}
       <section className="bg-white">
-        <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="mb-14">
             <SectionHeading
               eyebrow="Everything you get"
@@ -381,7 +382,7 @@ export default function ForCoachesPage() {
 
       {/* ── The Math ──────────────────────────────────────────────────────── */}
       <section className="bg-stone-50">
-        <div className="max-w-4xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="mb-12">
             <SectionHeading
               eyebrow="The math"
@@ -429,7 +430,7 @@ export default function ForCoachesPage() {
 
       {/* ── Trust ─────────────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
-        <div className="max-w-5xl mx-auto px-6 lg:px-10 py-16">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-2xl p-8 border border-stone-100">
               <Heading level={3} as="h3" className="mb-3">Your clients never see a bill.</Heading>
@@ -463,7 +464,7 @@ export default function ForCoachesPage() {
 
       {/* ── Pricing ───────────────────────────────────────────────────────── */}
       <section id="pricing" className="bg-white">
-        <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="mb-3">
             <SectionHeading
               eyebrow="Pricing"
@@ -537,29 +538,19 @@ export default function ForCoachesPage() {
 
       {/* ── FAQ ───────────────────────────────────────────────────────────── */}
       <section className="bg-stone-50">
-        <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="mb-10">
             <SectionHeading eyebrow="Questions" title="Common questions" />
           </div>
-          <div className="space-y-4">
-            {FAQ.map((item) => (
-              <details key={item.q} className="bg-white rounded-2xl p-6 group border border-stone-100">
-                <summary className="font-bold cursor-pointer list-none flex items-center justify-between text-sm">
-                  {item.q}
-                  <span className="text-brand-green text-xl group-open:rotate-45 transition-transform duration-200 shrink-0 ml-4">
-                    +
-                  </span>
-                </summary>
-                <p className="mt-4 text-sm text-gray-600 leading-relaxed">{item.a}</p>
-              </details>
-            ))}
+          <div className="bg-white rounded-2xl shadow-sm border border-stone-100 px-6 lg:px-8">
+            <Accordion items={FAQ.map((item) => ({ question: item.q, answer: item.a }))} />
           </div>
         </div>
       </section>
 
       {/* ── Final CTA ─────────────────────────────────────────────────────── */}
       <section className="bg-white">
-        <div className="max-w-3xl mx-auto px-6 lg:px-10 py-24 text-center">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28 text-center">
           <div className="h-1 w-16 bg-gradient-gold rounded-full mx-auto mb-8" />
           <Heading level={1} as="h2" className="mb-6">
             Your best sessions are the ones<br />

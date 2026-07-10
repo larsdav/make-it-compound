@@ -188,9 +188,13 @@ deletion fully erases a user; bank disconnection erases that bank's data.
 - **Transactions hot window is 24 months in D1; older rows live in R2** as gzipped
   NDJSON at `archives/transactions/<userId>/<YYYY-MM>.ndjson.gz`, with permanent
   `transaction_monthly_summary` aggregates kept in D1 forever.
-- **R2 objects are never auto-deleted by the app.** If 7-year compliance retention
-  is needed, configure an R2 bucket lifecycle policy in the Cloudflare dashboard —
-  do not add a delete job.
+- **ARCHIVE R2 objects (`archives/*`, `reports/*`) are never auto-deleted by the
+  app.** If 7-year compliance retention is needed, configure an R2 bucket
+  lifecycle policy in the Cloudflare dashboard — do not add a delete job for
+  archives. The ONE deliberate exception (2026-07-10) is GDPR exports
+  (`exports/*`): those are ephemeral download artifacts, purged by
+  `purgeExpiredDataExports` after 30 days with a 90-day `exports/`-scoped
+  bucket lifecycle rule as backstop — see the export bullet below.
 - **`webhook_events` in failed/dead_letter/received status are NEVER deleted** —
   only flagged (`flagged_for_review_at`) at 90 days. Only `processed` rows are
   archived + deleted at 90 days.
@@ -241,6 +245,40 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   merchant name / note like `=HYPERLINK(...)` can't execute when the file opens
   in Excel/Sheets. Numeric columns (integer-cents-derived amounts) are exempt —
   `-85.00` stays a number.
+- **The export queue self-heals stale `processing` rows (2026-07-10).**
+  `processNextExport` claims a job by flipping it `pending → processing`, and
+  the failure path that resets it to `pending` is itself a D1 write — so a
+  worker eviction or severed cron invocation mid-job (the 2026-07-10
+  "Network connection lost" event) used to strand the row in `processing`
+  forever: `claimNextExportJob` only claims `pending`, and the every-30-min
+  reconciliation sweeper only covers `transactions_sync_queue`. The drain now
+  opens with `resetStaleExports()` ([lib/lifecycle/data-export.ts](../lib/lifecycle/data-export.ts)):
+  rows `processing` with `started_at` older than
+  `STALE_PROCESSING_THRESHOLD_MIN` (15 min) go back to `pending` with
+  `last_error='stale_processing_reset'`; `attempts` is preserved (the claim
+  already incremented it), so a row at `MAX_EXPORT_ATTEMPTS` is dead-lettered
+  instead (with the same `data_export.failed` audit row as the normal
+  dead-letter path) rather than cycling forever. The reset UPDATE is guarded
+  on `status='processing'` so concurrent drainers never clobber each other.
+  Don't add `data_exports` to the reconciliation sweeper as well — one owner.
+- **Exports are actually purged now (2026-07-10).** Until this sweep shipped, a
+  `data_exports` row and its R2 object lived forever — the download route only
+  410s the LINK after `DOWNLOAD_TTL_DAYS` (7 days); nothing removed the object
+  or the row (and `docs/data-retention.md` wrongly claimed cleanup happened).
+  `purgeExpiredDataExports` ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts)),
+  wired into the daily cron, finds rows past `EXPORT_RETENTION_DAYS` (30, from
+  `completed_at` when known — the same instant the download-TTL clock anchors
+  to — else `requested_at`), deletes the R2 object via
+  `r2DeletePrivateAndLegacy` (private bucket + legacy public fallback), THEN
+  hard-deletes the row. Object-before-row is deliberate: a thrown R2 delete
+  leaves the row for the next run to retry; the reverse order risks an orphaned
+  object nothing in D1 can find. Bounded 100 rows/run; excludes
+  `status='processing'` as defense-in-depth atop `resetStaleExports` above.
+  **R2-side backstop:** both private buckets (`compound-private`,
+  `compound-private-dev`) carry a dashboard-level lifecycle rule
+  (`expire-gdpr-exports-90d`) expiring objects under `exports/` after 90 days —
+  scoped to the exports prefix ONLY, so the never-auto-delete rule for
+  `archives/*` cold storage (above) still holds.
 - **External processor records are RETAINED, not erased (2026-07-01, LIFE-5).**
   Paddle customer + transaction records survive account deletion as a
   documented `retained` entry in the user-data registry

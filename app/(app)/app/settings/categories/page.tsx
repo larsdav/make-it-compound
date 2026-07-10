@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import CategoriesManager from "./CategoriesManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
@@ -51,12 +51,11 @@ export default async function CategoriesPage() {
   const isPyf = methodCtx !== null && framedMethod(methodCtx) === "pay_yourself_first";
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <Heading level={2}>Categories</Heading>
-        <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">Manage your budget and transaction categories.</p>
-      </div>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+      <SettingsSubpageHeader
+        title="Categories"
+        description="Manage your budget and transaction categories."
+      />
       {isPyf && (
         <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-stone-50 dark:bg-ink-750 px-5 py-4">
           <p className="text-sm text-gray-600 dark:text-ink-50/80">

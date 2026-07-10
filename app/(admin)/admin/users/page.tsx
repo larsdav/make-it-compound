@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import { AiOptOutToggle } from "./AiOptOutToggle";
 
@@ -49,11 +49,7 @@ export default async function AdminUsersPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>All Users</Heading>
-        <p className="text-sm text-gray-500 mt-2">{profiles.length} accounts</p>
-      </header>
+      <PageHeader eyebrow="Admin" title="All Users" description={`${profiles.length} accounts`} />
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
@@ -89,6 +85,9 @@ export default async function AdminUsersPage() {
         </table>
         </div>
       </Card>
+      {profiles.length === 500 && (
+        <p className="text-xs text-gray-400 mt-2">Showing the most recent 500.</p>
+      )}
 
       <p className="mt-6 text-xs text-gray-400">
         To view a user&apos;s data, first establish a coach connection from your settings → coach page, then visit <Link href="/coach" className="text-brand-green hover:underline">/coach</Link>.

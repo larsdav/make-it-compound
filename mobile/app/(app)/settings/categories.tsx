@@ -15,6 +15,7 @@ import {
   Button,
   ErrorState,
   Input,
+  SectionLabel,
   useToast,
 } from "@/components/ui";
 import { TransactionRowSkeleton } from "@/components/skeletons";
@@ -122,6 +123,18 @@ function CategoryRow({
   onArchiveToggle: () => void;
 }) {
   const archived = Boolean(cat.archivedAt);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Active rows get both Edit + Archive collapsed into one overflow menu.
+  // Archived rows only ever had a lone Restore action — keep that path as a
+  // single button (nothing to collapse, and Restore isn't destructive).
+  const menuActions = onEdit
+    ? [
+        { label: "Edit", onPress: onEdit },
+        { label: "Archive", variant: "danger" as const, onPress: onArchiveToggle },
+      ]
+    : [];
+
   return (
     <View
       className="flex-row items-center gap-3 border-b border-border px-4 py-2"
@@ -151,30 +164,35 @@ function CategoryRow({
         <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: cat.color }} />
       ) : null}
       {onEdit ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`More actions for ${cat.name}`}
+            onPress={() => setMenuOpen(true)}
+            className="items-center justify-center active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+          >
+            <Text className="font-sans text-lg font-semibold text-muted-foreground">⋯</Text>
+          </Pressable>
+          <ActionSheet
+            isOpen={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            actions={menuActions}
+          />
+        </>
+      ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Edit ${cat.name}`}
-          onPress={onEdit}
+          accessibilityLabel={`Restore ${cat.name}`}
+          onPress={onArchiveToggle}
           className="items-center justify-center active:opacity-70"
           style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
         >
-          <Text className="font-sans text-sm font-semibold text-primary">Edit</Text>
+          <Text className="font-sans text-sm font-semibold" style={{ color: colors.primary }}>
+            Restore
+          </Text>
         </Pressable>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={archived ? `Restore ${cat.name}` : `Archive ${cat.name}`}
-        onPress={onArchiveToggle}
-        className="items-center justify-center active:opacity-70"
-        style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
-      >
-        <Text
-          className="font-sans text-sm font-semibold"
-          style={{ color: archived ? colors.primary : colors.danger }}
-        >
-          {archived ? "Restore" : "Archive"}
-        </Text>
-      </Pressable>
+      )}
     </View>
   );
 }
@@ -284,9 +302,7 @@ export default function CategoriesSettingsScreen() {
               </Text>
             </View>
           ) : null}
-          <Text className="mb-1 mt-2 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-            Active ({active.length})
-          </Text>
+          <SectionLabel topClassName="mt-2">Active ({active.length})</SectionLabel>
           {active.map((cat) => (
             <CategoryRow
               key={cat.id}

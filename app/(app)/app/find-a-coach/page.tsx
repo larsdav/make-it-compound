@@ -81,7 +81,7 @@ export default async function FindACoachPage() {
   return (
     <PageShell width="standard">
       <PageHeader
-        eyebrow="Account"
+        eyebrow="Coach"
         title="Find a Coach"
         description="A coach can see your budget, help you set goals, and meet with you regularly. Each coach sets their own pricing and availability."
       />

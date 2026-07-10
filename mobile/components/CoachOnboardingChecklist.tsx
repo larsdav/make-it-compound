@@ -4,7 +4,8 @@ import { useRouter } from "expo-router";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
-import { colors, brand } from "@/constants/colors";
+import { Card } from "@/components/ui/Card";
+import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 /**
@@ -82,23 +83,24 @@ export function CoachOnboardingChecklist({ onInvite }: { onInvite: () => void })
   const allDone = steps.every((s) => s.done);
 
   return (
-    <View
-      accessibilityLabel="Getting-started checklist"
-      className="mb-3 rounded-2xl p-4"
-      style={{ backgroundColor: colors.primary }}
+    // Softened (2026-07-10 UI audit): a standard card surface with a left
+    // primary-accent border, not a solid colors.primary fill — the dashboard
+    // already has a stat-card row plus alert content competing for
+    // attention, and a solid green banner was one surface too many.
+    <Card
+      style={{ marginBottom: 12, borderLeftWidth: 4, borderLeftColor: colors.primary }}
     >
-      <View className="flex-row items-start justify-between gap-3">
+      <View
+        accessibilityLabel="Getting-started checklist"
+        className="flex-row items-start justify-between gap-3"
+      >
         <View className="flex-1">
           <Text
-            className="font-sans text-[10px] font-bold uppercase tracking-widest"
-            style={{ color: brand.goldLight }}
+            className="font-sans text-[10px] font-bold uppercase tracking-widest text-primary"
           >
             Welcome to Compound for Coaches
           </Text>
-          <Text
-            className="mb-3 mt-1 font-sans text-lg font-bold leading-snug"
-            style={{ color: colors.onPrimary }}
-          >
+          <Text className="mb-3 mt-1 font-sans text-lg font-bold leading-snug text-foreground">
             {allDone
               ? "You're all set! Your coaching practice is ready."
               : "A few steps to your first session."}
@@ -112,10 +114,7 @@ export function CoachOnboardingChecklist({ onInvite }: { onInvite: () => void })
           className="items-end justify-center active:opacity-70"
           style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
         >
-          <Text
-            className="font-sans text-xs font-semibold underline"
-            style={{ color: colors.onPrimary, opacity: 0.75 }}
-          >
+          <Text className="font-sans text-xs font-semibold text-muted-foreground underline">
             {dismiss.isPending ? "Dismissing…" : "Dismiss"}
           </Text>
         </Pressable>
@@ -136,22 +135,20 @@ export function CoachOnboardingChecklist({ onInvite }: { onInvite: () => void })
             style={{
               width: 20,
               height: 20,
-              borderColor: step.done ? brand.goldLight : colors.onPrimary,
-              backgroundColor: step.done ? brand.goldLight : "transparent",
-              opacity: step.done ? 1 : 0.6,
+              borderColor: step.done ? colors.goldLight : colors.border,
+              backgroundColor: step.done ? colors.goldLight : "transparent",
             }}
           >
             {step.done ? (
-              <Text className="font-sans text-[11px] font-bold" style={{ color: brand.evergreen }}>
+              <Text className="font-sans text-[11px] font-bold" style={{ color: colors.evergreen }}>
                 ✓
               </Text>
             ) : null}
           </View>
           <View className="flex-1">
             <Text
-              className="font-sans text-sm font-medium"
+              className="font-sans text-sm font-medium text-foreground"
               style={{
-                color: colors.onPrimary,
                 opacity: step.done ? 0.7 : 1,
                 textDecorationLine: step.done ? "line-through" : step.onPress ? "underline" : "none",
               }}
@@ -159,16 +156,11 @@ export function CoachOnboardingChecklist({ onInvite }: { onInvite: () => void })
               {step.label}
             </Text>
             {!step.done && step.hint ? (
-              <Text
-                className="mt-0.5 font-sans text-xs"
-                style={{ color: colors.onPrimary, opacity: 0.75 }}
-              >
-                {step.hint}
-              </Text>
+              <Text className="mt-0.5 font-sans text-xs text-muted-foreground">{step.hint}</Text>
             ) : null}
           </View>
         </Pressable>
       ))}
-    </View>
+    </Card>
   );
 }

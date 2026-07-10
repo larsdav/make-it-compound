@@ -194,25 +194,37 @@ describe("householdDuplicateItemsToFlag", () => {
   });
 });
 
-describe("household margin cost model", () => {
+describe("household margin cost model (lib/plaid/cost-model.ts, via cost-alerts.ts re-export)", () => {
   // env shape the resolver reads (cast loosely — only the cost fields matter).
   type CostEnv = Parameters<typeof resolvePlaidCostRates>[0];
   const env = (o: Partial<Record<string, string>> = {}): CostEnv => o as unknown as CostEnv;
 
-  it("resolves rates with recurring + investments ON (prod default)", () => {
+  it("resolves Base vs Plus rates with recurring + investments ON (prod default)", () => {
     const r = resolvePlaidCostRates(env({
       PLAID_RECURRING_ENABLED: "true",
       PLAID_INVESTMENTS_ENABLED: "true",
     }));
-    expect(r.otherCost).toBeCloseTo(0.45);   // 0.30 base + 0.15 recurring
-    expect(r.investCost).toBeCloseTo(0.63);  // + 0.18 investments
-    expect(r.netRevenue).toBeCloseTo(10.90); // default
+    // Base never pays the Plus-gated adders, regardless of the feature flags.
+    expect(r.otherCostBase).toBeCloseTo(0.30);
+    expect(r.investCostBase).toBeCloseTo(0.30);
+    // Plus pays base + recurring (non-investment) / base + recurring + investments.
+    expect(r.otherCostPlus).toBeCloseTo(0.45);   // 0.30 base + 0.15 recurring
+    expect(r.investCostPlus).toBeCloseTo(0.63);  // + 0.18 investments
+    // Conservative blended aliases (for callers that can't resolve tier) equal
+    // the Plus-tier rate — never understate.
+    expect(r.otherCost).toBeCloseTo(r.otherCostPlus);
+    expect(r.investCost).toBeCloseTo(r.investCostPlus);
+    expect(r.netRevenueBase).toBeCloseTo(8.99);  // default (2026-06-24 repricing: 9.99×0.95−0.50)
+    expect(r.netRevenuePlus).toBeCloseTo(15.64); // 16.99×0.95−0.50
+    expect(r.netRevenue).toBeCloseTo(r.netRevenueBase);
   });
 
   it("drops the per-product surcharges when their flags are off", () => {
     const r = resolvePlaidCostRates(env({}));
-    expect(r.otherCost).toBeCloseTo(0.30);
-    expect(r.investCost).toBeCloseTo(0.30);
+    expect(r.otherCostBase).toBeCloseTo(0.30);
+    expect(r.otherCostPlus).toBeCloseTo(0.30);
+    expect(r.investCostBase).toBeCloseTo(0.30);
+    expect(r.investCostPlus).toBeCloseTo(0.30);
   });
 
   it("honors PLAID_COST_PER_ACCOUNT + NET_REVENUE_PER_SUB_USD overrides", () => {
@@ -221,27 +233,45 @@ describe("household margin cost model", () => {
       NET_REVENUE_PER_SUB_USD: "9.00",
       PLAID_RECURRING_ENABLED: "true",
     }));
-    expect(r.otherCost).toBeCloseTo(0.55);   // 0.40 + 0.15
-    expect(r.netRevenue).toBeCloseTo(9.00);
+    expect(r.otherCostBase).toBeCloseTo(0.40);
+    expect(r.otherCostPlus).toBeCloseTo(0.55);   // 0.40 + 0.15
+    expect(r.netRevenueBase).toBeCloseTo(9.00);
+    expect(r.netRevenuePlus).toBeCloseTo(15.64); // Base override doesn't touch Plus
   });
 
-  it("estimates household cost by account mix", () => {
+  it("falls back to the legacy PLAID_COST_PER_ITEM when PLAID_COST_PER_ACCOUNT is unset", () => {
+    const r = resolvePlaidCostRates(env({ PLAID_COST_PER_ITEM: "0.50" }));
+    expect(r.otherCostBase).toBeCloseTo(0.50);
+  });
+
+  it("estimates household cost by account mix at Plus rates", () => {
     const r = resolvePlaidCostRates(env({
       PLAID_RECURRING_ENABLED: "true",
       PLAID_INVESTMENTS_ENABLED: "true",
     }));
+    const plusRates = { ...r, otherCost: r.otherCostPlus, investCost: r.investCostPlus };
     // 18 depository + 2 investment = 18*0.45 + 2*0.63 = 8.10 + 1.26 = 9.36
-    expect(estimateHouseholdPlaidCost(18, 2, r)).toBeCloseTo(9.36);
+    expect(estimateHouseholdPlaidCost(18, 2, plusRates)).toBeCloseTo(9.36);
   });
 
-  it("flags a household as margin-negative only at/above net revenue", () => {
+  it("flags a household as margin-negative only at/above its TIER's net revenue", () => {
     const r = resolvePlaidCostRates(env({
       PLAID_RECURRING_ENABLED: "true",
       PLAID_INVESTMENTS_ENABLED: "true",
     }));
-    // 20 depository = $9.00 → under $10.90 → fine
-    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(20, 0, r), r)).toBe(false);
-    // 20 depository + 4 investment = 9.00 + 2.52 = 11.52 → over $10.90 → negative
-    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(20, 4, r), r)).toBe(true);
+    const baseRates = { ...r, otherCost: r.otherCostBase, investCost: r.investCostBase, netRevenue: r.netRevenueBase };
+    const plusRates = { ...r, otherCost: r.otherCostPlus, investCost: r.investCostPlus, netRevenue: r.netRevenuePlus };
+
+    // Base: 20 accounts * 0.30 = $6.00 → under $8.99 → fine
+    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(20, 0, baseRates), baseRates)).toBe(false);
+    // Base: 30 accounts * 0.30 = $9.00 → at/over $8.99 → negative
+    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(30, 0, baseRates), baseRates)).toBe(true);
+    // Plus: 20 depository + 4 investment = 20*0.45 + 4*0.63 = 9.00 + 2.52 = 11.52 → under $15.64 → fine
+    // (the SAME account mix that would have been flagged against the old
+    // blended $10.90 constant is no longer negative once correctly priced
+    // at the Plus tier's own, higher net revenue)
+    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(20, 4, plusRates), plusRates)).toBe(false);
+    // Plus: 30 depository + 4 investment = 13.50 + 2.52 = 16.02 → over $15.64 → negative
+    expect(isHouseholdMarginNegative(estimateHouseholdPlaidCost(30, 4, plusRates), plusRates)).toBe(true);
   });
 });

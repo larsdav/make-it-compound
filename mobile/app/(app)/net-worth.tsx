@@ -1,4 +1,4 @@
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { formatCurrency, monthLabel, computeNetWorthFromAccounts } from "@compound/shared";
 import { api } from "@/lib/api";
@@ -6,10 +6,9 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Card, EmptyState, ErrorState } from "@/components/ui";
+import { Card, DismissButton, EmptyState, ErrorState } from "@/components/ui";
 import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
-import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const HISTORY_MONTHS = 12;
 
@@ -101,15 +100,10 @@ export default function NetWorthScreen() {
               <Text className="flex-1 pr-2 font-sans text-base font-semibold text-foreground">
                 🏆 {banner.title}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss milestone"
+              <DismissButton
                 onPress={() => void dismissMilestone(banner.key)}
-                className="items-center justify-center active:opacity-70"
-                style={{ minHeight: MIN_TOUCH_TARGET, minWidth: 32, marginTop: -8, marginRight: -8 }}
-              >
-                <Text className="font-sans text-lg text-muted-foreground">✕</Text>
-              </Pressable>
+                accessibilityLabel="Dismiss milestone"
+              />
             </View>
             <Text className="mt-1 font-sans text-sm text-muted-foreground">{banner.narrative}</Text>
           </Card>

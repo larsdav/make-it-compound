@@ -235,8 +235,9 @@ be confused.
 
 ### Export
 - `/api/transactions/export` (CSV, cap 5,000) and `/api/transactions/export-pdf`
-  (jsPDF, lazy-loaded client-side). Export falls back to the R2 archive for months
-  older than the hot window — see
+  (server-rendered PDF — replaced the client-side jsPDF generator in
+  `TransactionsActionsMenu`, removing ~500KB from the client bundle). Export
+  falls back to the R2 archive for months older than the hot window — see
   [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **CSV exports neutralize spreadsheet formula injection (2026-07-01, TXN-3).**
   A text cell whose value starts with `=`, `+`, `-`, `@`, tab, or CR is

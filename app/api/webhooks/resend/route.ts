@@ -19,6 +19,11 @@
  * AND — since 2026-07-07 — written to the KV suppression list
  * (lib/email/bounce-suppression.ts): PERMANENT bounces suppress deferrable
  * digest mail for 90d, complaints for 365d. Transient bounces never suppress.
+ * On that SAME permanent-bounce/complaint condition — since 2026-07-10 — the
+ * address is also best-effort removed from the Resend marketing Contact list
+ * (lib/marketing/audience.ts removeMarketingContact, the same helper account
+ * deletion uses) so a dead/complained address doesn't keep billing as a
+ * Contact forever. Failure never fails the webhook ack.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -27,6 +32,7 @@ import { Resend } from "resend";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { markEmailSuppressed } from "@/lib/email/bounce-suppression";
+import { removeMarketingContact } from "@/lib/marketing/audience";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.resend" });
@@ -297,6 +303,16 @@ export async function POST(req: NextRequest): Promise<Response> {
         isComplaint ? "complaint" : "bounce",
         event.created_at,
       );
+      // Best-effort: also drop the address from the Resend marketing audience
+      // (Contacts) so a permanently-dead/complained address doesn't keep
+      // billing as a Contact forever — mirrors the account-deletion call to
+      // the same helper. Awaited-with-swallowed-error (the "fire-and-forget
+      // on Workers" idiom used by reconcileMarketingPrefs below) so this can
+      // never fail the webhook ack; a removal failure just leaves the
+      // (already-suppressed, so never emailed again) Contact in place until
+      // the next bounce/complaint retries it.
+      await removeMarketingContact(recipient)
+        .catch((err) => log.error("marketing_contact_remove_failed", { recipient, err }));
     }
   }
 

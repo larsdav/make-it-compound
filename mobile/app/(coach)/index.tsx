@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, Text, View } from "react-native";
-import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -10,6 +9,7 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
+import { TabHeader } from "@/components/layout";
 import {
   BottomSheet,
   Button,
@@ -17,6 +17,7 @@ import {
   ClientCard,
   EmptyState,
   ErrorState,
+  FAB,
   Input,
   useToast,
 } from "@/components/ui";
@@ -24,6 +25,8 @@ import { CoachDashboardSkeleton } from "@/components/skeletons";
 import { CoachOnboardingChecklist } from "@/components/CoachOnboardingChecklist";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+
+const NEEDS_ATTENTION_CAP = 5;
 
 function hasAlert(c: CoachClient): boolean {
   return (
@@ -33,19 +36,18 @@ function hasAlert(c: CoachClient): boolean {
   );
 }
 
+/**
+ * Coach dashboard — session-prep-first: stats, the getting-started
+ * checklist, and a capped "Needs attention" list (alert-sorted). The full
+ * searchable roster lives on the Clients tab (clients/index.tsx) — the
+ * dashboard used to duplicate that list, so this screen no longer renders
+ * search or the full client roster (2026-07-10 UI audit).
+ */
 export default function CoachDashboardScreen() {
   const router = useRouter();
   const toast = useToast();
-  const [searchText, setSearchText] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
-  const listRef = useRef<FlashListRef<CoachClient>>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchText.trim().toLowerCase()), 200);
-    return () => clearTimeout(t);
-  }, [searchText]);
 
   const clients = useQuery({
     queryKey: queryKeys.coach.clients.all,
@@ -94,72 +96,62 @@ export default function CoachDashboardScreen() {
   });
 
   const all = useMemo(() => clients.data?.clients ?? [], [clients.data]);
-  // Alerts first, then by last-activity descending.
-  const sorted = useMemo(
+  const alertCount = useMemo(() => all.filter(hasAlert).length, [all]);
+  // Alert clients, most-recently-active first, capped so the dashboard stays
+  // a quick glance rather than a second full roster.
+  const needsAttention = useMemo(
     () =>
-      [...all].sort((a, b) => {
-        const alertDelta = Number(hasAlert(b)) - Number(hasAlert(a));
-        if (alertDelta !== 0) return alertDelta;
-        return (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? "");
-      }),
+      all
+        .filter(hasAlert)
+        .sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""))
+        .slice(0, NEEDS_ATTENTION_CAP),
     [all],
   );
-  const visible = useMemo(
-    () =>
-      debouncedSearch
-        ? sorted.filter((c) => (c.fullName ?? "").toLowerCase().includes(debouncedSearch))
-        : sorted,
-    [sorted, debouncedSearch],
-  );
-
-  const alertCount = all.filter(hasAlert).length;
 
   return (
     <Screen>
-      {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-2">
-        <Text className="flex-1 font-sans text-xl font-bold text-foreground">My Clients</Text>
-        <View className="flex-row items-center">
-          <View
-            accessibilityLabel={
-              alertCount > 0 ? `${alertCount} client alerts` : "No client alerts"
-            }
-            className="items-center justify-center"
-            style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
-          >
-            <Text className="text-xl">🔔</Text>
-            {alertCount > 0 ? (
-              <View
-                className="absolute right-1 top-1 items-center justify-center rounded-full"
-                style={{ minWidth: 18, height: 18, backgroundColor: colors.warning }}
-              >
-                <Text className="px-1 font-sans text-[10px] font-bold text-white">
-                  {alertCount}
-                </Text>
-              </View>
-            ) : null}
+      <TabHeader
+        title="Dashboard"
+        right={
+          <View className="flex-row items-center">
+            <View
+              accessibilityLabel={
+                alertCount > 0 ? `${alertCount} client alerts` : "No client alerts"
+              }
+              className="items-center justify-center"
+              style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
+            >
+              <Text className="text-xl">🔔</Text>
+              {alertCount > 0 ? (
+                <View
+                  className="absolute right-1 top-1 items-center justify-center rounded-full"
+                  style={{ minWidth: 18, height: 18, backgroundColor: colors.warning }}
+                >
+                  <Text className="px-1 font-sans text-[10px] font-bold text-white">
+                    {alertCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Coach settings"
+              onPress={() => router.push("/(coach)/settings")}
+              className="items-center justify-center active:opacity-70"
+              style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
+            >
+              <Text className="text-2xl">⚙️</Text>
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Coach settings"
-            onPress={() => router.push("/(coach)/settings")}
-            className="items-center justify-center active:opacity-70"
-            style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
-          >
-            <Text className="text-2xl">⚙️</Text>
-          </Pressable>
-        </View>
-      </View>
+        }
+      />
 
       {clients.isLoading ? (
         <CoachDashboardSkeleton />
       ) : clients.isError ? (
         <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
       ) : (
-        <FlashList
-          ref={listRef}
-          data={visible}
-          keyExtractor={(c) => c.clientId}
+        <ScrollView
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
           refreshControl={
             <RefreshControl
@@ -168,114 +160,82 @@ export default function CoachDashboardScreen() {
               tintColor={colors.primary}
             />
           }
-          ListHeaderComponent={
-            <View>
-              {/* Post-approval first-run checklist (renders nothing once
-                  dismissed/completed — should_show comes from the server) */}
-              <CoachOnboardingChecklist onInvite={() => setInviteOpen(true)} />
+        >
+          {/* Post-approval first-run checklist (renders nothing once
+              dismissed/completed — should_show comes from the server) */}
+          <CoachOnboardingChecklist onInvite={() => setInviteOpen(true)} />
 
-              {/* Summary stats */}
-              <View className="mb-3 flex-row gap-3">
-                <Card style={{ flex: 1 }}>
-                  <Text className="font-sans text-xs text-muted-foreground">Clients</Text>
-                  <Text className="mt-1 font-sans text-xl font-bold text-foreground">
-                    {all.length}
-                  </Text>
-                </Card>
-                <Card style={{ flex: 1 }}>
-                  <Text className="font-sans text-xs text-muted-foreground">Need attention</Text>
-                  <Text
-                    className="mt-1 font-sans text-xl font-bold"
-                    style={{ color: alertCount > 0 ? colors.warning : colors.foreground }}
-                  >
-                    {alertCount}
-                  </Text>
-                </Card>
-                <Card style={{ flex: 1 }}>
-                  <Text className="font-sans text-xs text-muted-foreground">Sessions / wk</Text>
-                  <Text className="mt-1 font-sans text-xl font-bold text-foreground">
-                    {clients.data?.sessionsThisWeek ?? 0}
-                  </Text>
-                </Card>
-              </View>
+          {/* Summary stats */}
+          <View className="mb-4 flex-row gap-3">
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Clients</Text>
+              <Text className="mt-1 font-sans text-xl font-bold text-foreground">
+                {all.length}
+              </Text>
+            </Card>
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Need attention</Text>
+              <Text
+                className="mt-1 font-sans text-xl font-bold"
+                style={{ color: alertCount > 0 ? colors.warning : colors.foreground }}
+              >
+                {alertCount}
+              </Text>
+            </Card>
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Sessions / wk</Text>
+              <Text className="mt-1 font-sans text-xl font-bold text-foreground">
+                {clients.data?.sessionsThisWeek ?? 0}
+              </Text>
+            </Card>
+          </View>
 
-              {/* Alert banner — alert clients sort first, so jump to the top */}
-              {alertCount > 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${alertCount} clients need attention — jump to them`}
-                  onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
-                  className="mb-3 rounded-2xl px-4 py-3 active:opacity-80"
-                  style={{ backgroundColor: colors.warningSurface, minHeight: MIN_TOUCH_TARGET }}
-                >
-                  <Text
-                    className="font-sans text-sm font-medium"
-                    style={{ color: colors.warning }}
-                  >
-                    ⚠️ {alertCount} client{alertCount === 1 ? "" : "s"} need
-                    {alertCount === 1 ? "s" : ""} attention
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              {/* Search */}
-              <View className="mb-3">
-                <Input
-                  value={searchText}
-                  onChangeText={setSearchText}
-                  placeholder="🔍  Search clients"
-                  inputMode="search"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                />
-              </View>
-            </View>
-          }
-          ListEmptyComponent={
-            debouncedSearch ? (
-              <EmptyState
-                icon="🔍"
-                title={`No clients match "${searchText.trim()}"`}
-                body="Try a different name."
-                action={{ label: "Clear Search", onPress: () => setSearchText("") }}
-              />
-            ) : (
-              <EmptyState
-                icon="👥"
-                title="No clients yet"
-                body="Invite your first client and their budget shows up here the moment they connect."
-                action={{ label: "Invite a Client", onPress: () => setInviteOpen(true) }}
-              />
-            )
-          }
-          renderItem={({ item }) => (
-            <ClientCard
-              client={item}
-              onPress={() => router.push(`/(coach)/clients/${item.clientId}`)}
+          {all.length === 0 ? (
+            <EmptyState
+              icon="👥"
+              title="No clients yet"
+              body="Invite your first client and their budget shows up here the moment they connect."
+              action={{ label: "Invite a Client", onPress: () => setInviteOpen(true) }}
             />
+          ) : (
+            <>
+              <Text className="mb-2 font-sans text-base font-semibold text-foreground">
+                Needs attention
+              </Text>
+              {needsAttention.length === 0 ? (
+                <Card style={{ marginBottom: 12 }}>
+                  <Text className="font-sans text-sm text-muted-foreground">
+                    Nothing needs attention right now — every client is on track.
+                  </Text>
+                </Card>
+              ) : (
+                needsAttention.map((c) => (
+                  <ClientCard
+                    key={c.clientId}
+                    client={c}
+                    onPress={() => router.push(`/(coach)/clients/${c.clientId}`)}
+                  />
+                ))
+              )}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View all clients"
+                onPress={() => router.push("/(coach)/clients")}
+                className="mb-3 mt-1 items-start justify-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-sm font-semibold text-primary">
+                  View all clients →
+                </Text>
+              </Pressable>
+            </>
           )}
-        />
+        </ScrollView>
       )}
 
       {/* Invite FAB */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Invite client"
-        onPress={() => setInviteOpen(true)}
-        className="absolute bottom-5 right-5 items-center justify-center rounded-full active:opacity-90"
-        style={{
-          width: 56,
-          height: 56,
-          backgroundColor: colors.primary,
-          shadowColor: colors.shadow,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.2,
-          shadowRadius: 6,
-          elevation: 5,
-        }}
-      >
-        <Text className="font-sans text-2xl text-white">+</Text>
-      </Pressable>
+      <FAB icon="+" onPress={() => setInviteOpen(true)} accessibilityLabel="Invite client" />
 
       {/* Invite sheet */}
       <BottomSheet isOpen={inviteOpen} onClose={() => setInviteOpen(false)} snapPoints={[0.4, 0.7]}>

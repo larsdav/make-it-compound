@@ -10,6 +10,8 @@ import CurrencyInput from "@/components/ui/CurrencyInput";
 import Combobox from "@/components/ui/Combobox";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
+import AvatarUpload from "@/components/app/AvatarUpload";
 import type { ComboboxOption } from "@/components/ui/Combobox";
 
 // ── Timezone options ──────────────────────────────────────────────────────────
@@ -153,6 +155,8 @@ interface Props {
   email: string;
   /** IANA timezone string already stored in the profile (may be null). */
   preferredTimezone?: string | null;
+  /** Current avatar R2 key, if any — rendered in the identity card above the form fields. */
+  avatarKey?: string | null;
 }
 
 type FieldErrors = {
@@ -175,7 +179,7 @@ const NO_ERRORS: FieldErrors = {
 export default function SettingsForm({
   fullName, householdSize, monthlyIncomeCents,
   pretax401kCents, pretaxMatchCents, pretaxHsaCents, grossIncomeCents,
-  preferredTimezone,
+  email, preferredTimezone, avatarKey = null,
 }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -264,68 +268,86 @@ export default function SettingsForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5" noValidate aria-label="Profile settings">
-      <Input
-        id="sf-full-name"
-        name="full_name"
-        type="text"
-        label="Full Name"
-        value={fullNameVal}
-        onChange={e => { setFullNameVal(e.target.value); clearErr("full_name"); }}
-        placeholder="Jane Smith"
-        maxLength={100}
-        autoComplete="name"
-        aria-required="true"
-        error={fieldErrors.full_name ?? undefined}
-      />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Input
-          id="sf-household"
-          name="household_size"
-          type="text"
-          inputMode="numeric"
-          label="Household Size"
-          value={householdVal}
-          onChange={e => { setHouseholdVal(e.target.value); clearErr("household_size"); }}
-          placeholder="2"
-          autoComplete="off"
-          error={fieldErrors.household_size ?? undefined}
-        />
-        <CurrencyInput
-          id="sf-income"
-          name="monthly_income"
-          label="Monthly Take-Home Income"
-          valueCents={incomeCents}
-          onChangeCents={(c) => { setIncomeCents(c); clearErr("monthly_income"); }}
-          placeholder="5,000.00"
-          hint="After taxes, optional"
-          error={fieldErrors.monthly_income ?? undefined}
-        />
-      </div>
+    <form onSubmit={handleSubmit} className="space-y-6" noValidate aria-label="Profile settings">
+      {/* ── Identity ──────────────────────────────────────────────────────────
+          Avatar, name, email, household + take-home income, and timezone —
+          the "who you are / how we reach you" basics. Financial-planning
+          inputs (401k/match/HSA/gross income) live in their own card below. */}
+      <Card bordered className="p-6 space-y-5">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Profile</h2>
 
-      {/* ── Timezone ──────────────────────────────────────────────────────────
-          The auto-detect component (TimezoneSync) silently writes the browser
-          timezone on every login; this picker lets power users override it.
-          Only shown/saved when the user actively selects a value. */}
-      <Combobox
-        id="sf-timezone"
-        label="Timezone"
-        value={timezone}
-        onChange={setTimezone}
-        options={TZ_OPTIONS}
-        placeholder="Auto-detected (change if needed)"
-        hint="Used for billing dates, recurring alerts, and report timing."
-      />
+        <div className="pb-5 border-b border-stone-100 dark:border-white/8">
+          <p className="text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-2">Picture</p>
+          <AvatarUpload currentAvatarKey={avatarKey} email={email} fullName={fullName} />
+        </div>
+
+        <div className="pb-5 border-b border-stone-100 dark:border-white/8">
+          <p className="text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-1">Email</p>
+          <p className="text-sm text-brand-black dark:text-ink-50">{email}</p>
+        </div>
+
+        <Input
+          id="sf-full-name"
+          name="full_name"
+          type="text"
+          label="Full Name"
+          value={fullNameVal}
+          onChange={e => { setFullNameVal(e.target.value); clearErr("full_name"); }}
+          placeholder="Jane Smith"
+          maxLength={100}
+          autoComplete="name"
+          aria-required="true"
+          error={fieldErrors.full_name ?? undefined}
+        />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Input
+            id="sf-household"
+            name="household_size"
+            type="text"
+            inputMode="numeric"
+            label="Household Size"
+            value={householdVal}
+            onChange={e => { setHouseholdVal(e.target.value); clearErr("household_size"); }}
+            placeholder="2"
+            autoComplete="off"
+            error={fieldErrors.household_size ?? undefined}
+          />
+          <CurrencyInput
+            id="sf-income"
+            name="monthly_income"
+            label="Monthly Take-Home Income"
+            valueCents={incomeCents}
+            onChangeCents={(c) => { setIncomeCents(c); clearErr("monthly_income"); }}
+            placeholder="5,000.00"
+            hint="After taxes, optional"
+            error={fieldErrors.monthly_income ?? undefined}
+          />
+        </div>
+
+        {/* ── Timezone ────────────────────────────────────────────────────────
+            The auto-detect component (TimezoneSync) silently writes the
+            browser timezone on every login; this picker lets power users
+            override it. Only shown/saved when the user actively selects a
+            value. */}
+        <Combobox
+          id="sf-timezone"
+          label="Timezone"
+          value={timezone}
+          onChange={setTimezone}
+          options={TZ_OPTIONS}
+          placeholder="Auto-detected (change if needed)"
+          hint="Used for billing dates, recurring alerts, and report timing."
+        />
+      </Card>
 
       {/* ── Complete your paycheck ──────────────────────────────────────────
           Pre-paycheck saving (401k / match / HSA) never lands in your bank, so
-          a cash-flow-only view misses it. Add it here to see your REAL savings
-          rate + a sharper financial-independence date. */}
-      <fieldset className="rounded-2xl border border-stone-200 dark:border-white/5 p-4 sm:p-5">
-        <legend className="px-2 text-xs font-bold uppercase tracking-widest text-brand-gold">
-          Complete Your Paycheck
-        </legend>
-        <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4">
+          a cash-flow-only view misses it. Its own card so it reads as an
+          optional, clearly-scoped add-on rather than more required profile
+          fields — still part of the same submit as the card above. */}
+      <Card bordered className="p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Complete Your Paycheck</h2>
+        <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 mb-4">
           Grab your latest paystub — these pre-tax amounts never hit your bank account, so we
           can&apos;t see them automatically. Adding them reveals your true savings rate and a
           sharper path to financial independence. All optional, monthly.
@@ -372,13 +394,13 @@ export default function SettingsForm({
             error={fieldErrors.gross_income ?? undefined}
           />
         </div>
-      </fieldset>
+      </Card>
 
       {serverError && (
         <Alert variant="danger">{serverError}</Alert>
       )}
 
-      <div className="flex items-center gap-3 pt-2">
+      <div className="flex items-center gap-3">
         <Button
           type="submit"
           variant="primary"

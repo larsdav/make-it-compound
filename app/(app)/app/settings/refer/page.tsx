@@ -4,9 +4,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getReferralStats, REFERRAL_ANNUAL_CAP } from "@/lib/referrals";
 import { SITE_URL } from "@/lib/constants";
 import { PRICE_MONTHLY_USD } from "@/app/(main)/_home/pricing-constants";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import Card from "@/components/ui/Card";
-import CopyLinkButton from "./CopyLinkButton";
+import ReferralLinkRow from "./ReferralLinkRow";
 
 export const metadata: Metadata = {
   title: "Refer a Friend",
@@ -27,31 +27,24 @@ export default async function ReferPage() {
   const url = `${SITE_URL}/r/${stats.code}`;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Heading level={2}>Refer a Friend</Heading>
-        <p className="mt-1 text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-          Give a month, get a month. When someone joins with your link and becomes a
-          paying member, you <strong>both</strong> get a free billing cycle — refer{" "}
-          {REFERRAL_ANNUAL_CAP} friends in a year and Compound is on us.
-        </p>
-      </div>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
+      <SettingsSubpageHeader
+        title="Refer a Friend"
+        description={
+          <>
+            Give a month, get a month. When someone joins with your link and becomes a
+            paying member, you <strong>both</strong> get a free billing cycle — refer{" "}
+            {REFERRAL_ANNUAL_CAP} friends in a year and Compound is on us.
+          </>
+        }
+      />
 
       <Card bordered className="p-6 space-y-4">
         <div>
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-2">
             Your link
           </p>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <input
-              readOnly
-              value={url}
-              onFocus={(e) => e.currentTarget.select()}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-white/10 bg-offwhite dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 font-mono"
-              aria-label="Your referral link"
-            />
-            <CopyLinkButton url={url} />
-          </div>
+          <ReferralLinkRow url={url} />
         </div>
         <p className="text-xs text-gray-500 dark:text-ink-50/60 leading-relaxed">
           How it works: your friend gets the normal {""}free trial (no card needed).

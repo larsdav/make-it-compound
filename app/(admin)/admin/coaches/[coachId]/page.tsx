@@ -196,7 +196,7 @@ export default async function AdminCoachDetailPage({
       {/* Credential + review actions for pending/rejected applicants */}
       {coachProfile && (coachProfile.application_status === "pending" || coachProfile.application_status === "rejected") && (
         <Card className="mb-8 p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Application &amp; Review</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Application &amp; Review</h2>
           <dl className="text-sm mb-6 space-y-4">
             <div>
               <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Submitted</dt>
@@ -306,7 +306,7 @@ export default async function AdminCoachDetailPage({
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
+            <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider font-semibold text-gray-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Connected</th>
@@ -340,7 +340,7 @@ export default async function AdminCoachDetailPage({
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <Card className="p-5">
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
+      <p className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">{label}</p>
       <p className="text-xl font-bold text-brand-black dark:text-ink-50">{value}</p>
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
     </Card>
@@ -350,7 +350,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 function KV({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500">{label}</dt>
+      <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">{label}</dt>
       <dd className="text-sm text-brand-black dark:text-ink-50 mt-0.5">{value}</dd>
     </div>
   );

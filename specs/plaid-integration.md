@@ -313,6 +313,52 @@ entitlement-lapsed users.
     ON in prod (the enrichment is worth $0.15/account at current scale); the gate
     is the kill switch if per-account cost grows — flip BOTH `wrangler.jsonc` +
     `wrangler.consumer.jsonc` together.
+  - **Double-gated behind Compound Plus (2026-07-10).** Bank-powered
+    recurring/bill-stream detection is now a Plus feature, exactly like
+    Investments Holdings (`syncInvestmentHoldings`). Both sides gate:
+    - **Sync side:** `syncRecurringStreams` checks `PLAID_RECURRING_ENABLED`
+      first (unchanged), then — once the item loads — resolves the item
+      OWNER's tier via `isPlusTier` (`lib/billing/tier.ts`) and no-ops for a
+      base-tier owner (`recurring_sync_skipped_base_tier`, no Plaid call, no
+      billing). This is still the single choke point every caller routes
+      through (initial-link queue, webhook, onboarding workflow, manual
+      `/api/plaid/recurring/sync`, which itself 402s `plus_required` for a
+      base caller before attempting the sync), so gating here covers all of
+      them.
+    - **Read side:** `lib/recurring.ts loadPlaidStreams` (the single function
+      all three enrich variants — dashboard-upcoming, bills/forecast, income —
+      call) ALSO checks `isPlusTier` and returns an empty stream set for a
+      base-tier user, so `enrichBillsWithPlaidStreams` /
+      `enrichUpcomingWithMatureStreams` / `enrichIncomeWithPlaidStreams` fall
+      through to pure-heuristic results. This matters independently of the
+      sync gate: a user who synced streams WHILE on Plus and then downgraded
+      to Base still has live `recurring_streams` rows — without the read gate
+      those stale rows would keep surfacing as an "exact" next-charge
+      date/cancellation signal the user can no longer trust was refreshed.
+      The tier check runs once per computation (each of the three is itself
+      KV-cached ~daily), and fails TOWARD keeping the merge on an unexpected
+      lookup error (feature availability over strictness — the opposite
+      direction from the sync gate, which fails closed because THAT path
+      spends real Plaid $). After an upgrade back to Plus, enrichment
+      reappears once the daily cache rolls (≤1 day) — no cache-bust needed.
+    - **Item-level billing caveat:** gating stops NEW product
+      initializations at Plaid — a base-tier user (or one who never upgraded)
+      never causes Plaid to start billing $0.15/account/mo for their item.
+      But Plaid's product billing is sticky PER ITEM once initialized: an item
+      that already had Recurring Transactions initialized (e.g. synced while
+      the owner was Plus, or from before this gate shipped on 2026-07-10) may
+      keep incurring the Plaid-side charge every month even though
+      `syncRecurringStreams` now no-ops for it, until the item is
+      removed/re-linked. **Detector (2026-07-10):** `detectPlaidProductRatchet`
+      (`src/workers/cron/cost-alerts.ts`, wired into `checkCostThresholds`)
+      sweeps non-Plus users who still show Plaid-sourced holdings
+      (`account_holdings.source='plaid'`) or any `recurring_streams` rows and
+      emails the admin (alert key `plaid_product_ratchet`, metric
+      `cost.plaid_product_ratchet`) — detect-only, no auto-remediation; the fix
+      is a manual item remove/re-link. `checkHouseholdMargin` is also
+      tier-aware (2026-07-10): it resolves each household's Plus grant and
+      applies per-tier Base/Plus rates instead of the old uniform
+      $0.15/account assumption.
 - **Per-household connected-account cap (2026-06-24).** `/api/plaid/exchange`
   hard-caps total connected accounts per household at `PLAID_MAX_HOUSEHOLD_ACCOUNTS`
   (default 20) BEFORE persisting a new Item — net-new (non-repointed) accounts
@@ -373,15 +419,28 @@ entitlement-lapsed users.
 | Product | Rate | Enabled |
 |---|---|---|
 | Transactions | $0.30 / account / mo | ✅ |
-| Recurring Transactions | $0.15 / account / mo | ✅ |
+| Recurring Transactions | $0.15 / account / mo | ✅ (flag + Plus-gated) |
 | Transactions Refresh | $0.12 / successful call | ✅ (refresh-balance) |
-| Investments Holdings | $0.18 / account / mo | ✅ (flag-gated) |
+| Investments Holdings | $0.18 / account / mo | ✅ (flag + Plus-gated) |
 | Investments Transactions | $0.35 / account / mo | ❌ TODO |
 | Enrich | $2.00 / 1,000 calls | ✅ (drain ≤250/day) |
 
 - `PLAID_COST_PER_ACCOUNT` defaults to `0.30`; legacy `PLAID_COST_PER_ITEM` read
   as fallback. `/admin` computes active items, active accounts, needs-reauth,
   estimated monthly cost, and cost per paying user from these columns.
+- **[lib/plaid/cost-model.ts](../lib/plaid/cost-model.ts) is the single source
+  of truth for these unit economics (2026-07-10)** — per-account rates, the
+  Plus-only recurring/investments adders, Paddle fee constants, and the
+  tier-split net revenue (Base $8.99 / Plus $15.64). Both the `/admin`
+  dashboard (`lib/admin/metrics.ts`) and every cost-alerts check consume it;
+  never hardcode a Plaid rate at a call site again (the 2026-07-10 audit found
+  four independent drifted copies).
+- **Product billing ratchets at the ITEM level.** Per Plaid's billing model, a
+  subscription product (Recurring, Investments) initialized on an Item keeps
+  billing as long as the Item exists, even after our code stops calling it
+  (e.g. a Plus→Base downgrade). `detectPlaidProductRatchet` (cost-alerts,
+  detect-only) lists non-Plus users with leftover Plaid-sourced
+  holdings/streams so the admin can detach via Plaid support or a relink.
 
 ## Implemented by
 

@@ -243,7 +243,7 @@
 		"traces": {
 			"enabled": true,
 			"persist": false,
-			"head_sampling_rate": 1,
+			"head_sampling_rate": 0.1,
 			"destinations": ["sentry-traces"]
 		}
 	},

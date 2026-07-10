@@ -9,12 +9,13 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useOnboardingStore } from "@/stores/onboarding";
+import { flowHeaderStep, useOnboardingStore } from "@/stores/onboarding";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
 import { METHOD_FLOW_ROUTE } from "@/constants/budgetMethods";
 import { Screen } from "@/components/layout/Screen";
 import { MethodPickerCards } from "@/components/onboarding/MethodPickerCards";
+import { FlowHeader } from "@/components/onboarding/FlowHeader";
 import { ErrorState, SkeletonHeading, SkeletonText, useToast } from "@/components/ui";
 
 /**
@@ -96,15 +97,14 @@ export default function MethodPickerScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 32, paddingBottom: 32 }}>
-        <Text className="font-sans text-3xl font-bold text-foreground">
-          How do you want to budget?
-        </Text>
-        <Text className="mt-2 font-sans text-base text-muted-foreground">
-          Pick the approach that fits how you think about money. You can change it later in
-          Settings.
-        </Text>
-        <View className="mt-6">
+      <FlowHeader
+        {...flowHeaderStep("method")}
+        title="How do you want to budget?"
+        subtitle="Pick the approach that fits how you think about money. You can change it later in Settings."
+        onBack={() => router.back()}
+      />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32 }}>
+        <View>
           {picker.isLoading || resolved.isLoading || resolved.method ? (
             <View className="gap-3">
               {[0, 1, 2, 3].map((i) => (

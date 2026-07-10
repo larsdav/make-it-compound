@@ -1,4 +1,5 @@
 import type { WealthBuildingTotals } from "@/lib/wealth-building";
+import Card from "@/components/ui/Card";
 
 interface Props {
   totals:     WealthBuildingTotals;
@@ -27,20 +28,22 @@ export default function WealthBuildingCard({ totals, monthsBack }: Props) {
   const hasSplit = totals.savingCents > 0 && totals.investingCents > 0;
 
   return (
-    <section
+    <Card
+      surface={false}
+      shadow={false}
       role="region"
       aria-labelledby="wealth-building-heading"
-      className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-teal-50 p-5 dark:border-emerald-900/40 dark:from-emerald-950/30 dark:to-teal-950/20"
+      className="border border-success/20 dark:border-success/30 bg-success-soft dark:bg-success/10 p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
           <p
             id="wealth-building-heading"
-            className="text-sm font-medium text-emerald-800 dark:text-emerald-200"
+            className="text-sm font-medium text-success dark:text-mint"
           >
             Toward Your Future {windowLabel}
           </p>
-          <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-900 dark:text-emerald-50">
+          <p className="mt-1 text-3xl font-bold tabular-nums text-brand-black dark:text-ink-50">
             {fmt(totals.totalCents)}
           </p>
         </div>
@@ -50,19 +53,19 @@ export default function WealthBuildingCard({ totals, monthsBack }: Props) {
       {hasSplit && (
         <dl className="mt-4 flex gap-6 text-sm">
           <div>
-            <dt className="text-emerald-700/80 dark:text-emerald-300/80">Saved</dt>
-            <dd className="font-semibold tabular-nums text-emerald-900 dark:text-emerald-50">
+            <dt className="text-success/80 dark:text-mint/80">Saved</dt>
+            <dd className="font-semibold tabular-nums text-brand-black dark:text-ink-50">
               {fmt(totals.savingCents)}
             </dd>
           </div>
           <div>
-            <dt className="text-emerald-700/80 dark:text-emerald-300/80">Invested</dt>
-            <dd className="font-semibold tabular-nums text-emerald-900 dark:text-emerald-50">
+            <dt className="text-success/80 dark:text-mint/80">Invested</dt>
+            <dd className="font-semibold tabular-nums text-brand-black dark:text-ink-50">
               {fmt(totals.investingCents)}
             </dd>
           </div>
         </dl>
       )}
-    </section>
+    </Card>
   );
 }

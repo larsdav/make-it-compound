@@ -18,6 +18,7 @@ import {
   ZeroBasedMiniBars,
 } from "./ClientBudgetPanel";
 import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
+import Badge from "@/components/ui/Badge";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 
@@ -47,12 +48,31 @@ export interface ClientRow {
 
 function SubscriptionEndedBadge() {
   return (
-    <span
+    <Badge
+      size="xs"
+      variant="neutral-outline"
       title="This client's subscription has ended. Their data is preserved; if they resubscribe, the connection restores automatically."
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-600 dark:bg-ink-750 dark:text-ink-50/65 border border-stone-200/70 dark:border-white/8 whitespace-nowrap align-middle"
+      className="whitespace-nowrap align-middle"
     >
       Subscription ended
-    </span>
+    </Badge>
+  );
+}
+
+/** Compact, always-visible roster cue for a client who changed budget
+ *  methods (Sprint 5) — shown in the COLLAPSED row/card regardless of
+ *  `budgetSummary` (null or an unrecognized method must still surface it).
+ *  The full dismissible MethodChangedBanner stays in the expanded panel. */
+function MethodChangedBadge({ changedAt }: { changedAt: string }) {
+  return (
+    <Badge
+      size="xs"
+      variant="amber"
+      title={`Changed budget method on ${fmtDate(changedAt)} — review recommended`}
+      className="whitespace-nowrap align-middle"
+    >
+      Method changed
+    </Badge>
   );
 }
 
@@ -61,15 +81,12 @@ function HouseholdBadge({ clientName, partnerName }: { clientName: string | null
     ? `Household — ${clientName ?? "Client"} & ${partnerName}`
     : "Household";
   return (
-    <span
-      title={label}
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-off-white dark:bg-ink-750 text-brand-green dark:text-emerald-400 border border-stone-200/70 dark:border-white/8 whitespace-nowrap align-middle"
-    >
+    <Badge size="xs" variant="green-outline" title={label} className="whitespace-nowrap align-middle">
       <svg viewBox="0 0 20 20" fill="currentColor" className="h-3 w-3" aria-hidden="true">
         <path d="M10 2 2.5 8.5V17a1 1 0 0 0 1 1H8v-5h4v5h4.5a1 1 0 0 0 1-1V8.5L10 2Z" />
       </svg>
       Household
-    </span>
+    </Badge>
   );
 }
 
@@ -82,12 +99,12 @@ function customTemplateMissing(summary: ClientBudgetSummaryResponse | null): boo
 
 function CustomTemplateMissingBadge() {
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/40 whitespace-nowrap">
+    <Badge size="xs" variant="rose-outline" className="whitespace-nowrap">
       <svg viewBox="0 0 20 20" fill="currentColor" className="h-3 w-3" aria-hidden="true">
         <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625l6.28-10.875ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" />
       </svg>
       Custom template missing — action needed
-    </span>
+    </Badge>
   );
 }
 
@@ -269,6 +286,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
                     {c.subscriptionEndedAt && <SubscriptionEndedBadge />}
+                    {c.methodChangedAt && <MethodChangedBadge changedAt={c.methodChangedAt} />}
                     <SetupStatusBadge summary={c.budgetSummary} />
                     {customTemplateMissing(c.budgetSummary) && <CustomTemplateMissingBadge />}
                     <BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} />
@@ -292,13 +310,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                      (c.budgetSummary.method === "custom" && c.budgetSummary.custom) ||
                      (c.budgetSummary.method === "pay_yourself_first" && c.budgetSummary.payYourselfFirst) ||
                      (c.budgetSummary.method === "envelope" && c.budgetSummary.envelope)) && (
-                    <div className="flex items-center gap-3 mt-3">
-                      {c.budgetSummary.method === "plan_ahead" && <ThreeBucketBar summary={c.budgetSummary} />}
-                      {c.budgetSummary.method === "zero_based" && <ZeroBasedMiniBars summary={c.budgetSummary} />}
-                      {c.budgetSummary.method === "fifty_thirty_twenty" && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
-                      {c.budgetSummary.method === "custom" && <CustomMiniCards summary={c.budgetSummary} />}
-                      {c.budgetSummary.method === "pay_yourself_first" && <PayYourselfFirstBar summary={c.budgetSummary} />}
-                      {c.budgetSummary.method === "envelope" && <EnvelopeMiniBars summary={c.budgetSummary} />}
+                    <div className="flex items-center mt-3">
                       <button
                         type="button"
                         onClick={() => setExpandedId((prev) => (prev === c.customerId ? null : c.customerId))}
@@ -309,11 +321,6 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       </button>
                     </div>
                   )}
-                  {c.methodChangedAt && (
-                    <div className="mt-3">
-                      <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
-                    </div>
-                  )}
                   {c.budgetSummary && !c.budgetSummary.setupComplete && (
                     <div className="mt-2">
                       <SetupNudgeButton clientId={c.customerId} />
@@ -321,11 +328,24 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   )}
                   {expandedId === c.customerId &&
                     (c.budgetSummary?.method === "plan_ahead" || c.budgetSummary?.method === "zero_based" || c.budgetSummary?.method === "fifty_thirty_twenty" || c.budgetSummary?.method === "custom" || c.budgetSummary?.method === "pay_yourself_first" || c.budgetSummary?.method === "envelope") && (
-                    <ClientBudgetDetailPanel
-                      clientId={c.customerId}
-                      clientName={c.fullName}
-                      summary={c.budgetSummary}
-                    />
+                    <div className="mt-3">
+                      <div className="flex flex-col gap-2 mb-3">
+                        {c.budgetSummary.method === "plan_ahead" && <ThreeBucketBar summary={c.budgetSummary} />}
+                        {c.budgetSummary.method === "zero_based" && <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                        {c.budgetSummary.method === "fifty_thirty_twenty" && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
+                        {c.budgetSummary.method === "custom" && <CustomMiniCards summary={c.budgetSummary} />}
+                        {c.budgetSummary.method === "pay_yourself_first" && <PayYourselfFirstBar summary={c.budgetSummary} />}
+                        {c.budgetSummary.method === "envelope" && <EnvelopeMiniBars summary={c.budgetSummary} />}
+                        {c.methodChangedAt && (
+                          <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
+                        )}
+                      </div>
+                      <ClientBudgetDetailPanel
+                        clientId={c.customerId}
+                        clientName={c.fullName}
+                        summary={c.budgetSummary}
+                      />
+                    </div>
                   )}
                 </li>
               );
@@ -370,6 +390,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       {c.subscriptionEndedAt && (
                         <span className="ml-2"><SubscriptionEndedBadge /></span>
                       )}
+                      {c.methodChangedAt && (
+                        <span className="ml-2"><MethodChangedBadge changedAt={c.methodChangedAt} /></span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 dark:text-ink-50/65">
                       {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-ink-50/65">Never</span>}
@@ -388,15 +411,6 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       <div className="flex flex-col gap-1.5">
                         <SetupStatusBadge summary={c.budgetSummary} />
                         {customTemplateMissing(c.budgetSummary) && <CustomTemplateMissingBadge />}
-                        {isPlanAhead && c.budgetSummary?.planAhead && <ThreeBucketBar summary={c.budgetSummary} />}
-                        {isZeroBased && c.budgetSummary?.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
-                        {isFiftyThirtyTwenty && c.budgetSummary?.fiftyThirtyTwenty && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
-                        {isCustom && c.budgetSummary?.custom && <CustomMiniCards summary={c.budgetSummary} />}
-                        {isPayYourselfFirst && c.budgetSummary?.payYourselfFirst && <PayYourselfFirstBar summary={c.budgetSummary} />}
-                        {isEnvelope && c.budgetSummary?.envelope && <EnvelopeMiniBars summary={c.budgetSummary} />}
-                        {c.methodChangedAt && (
-                          <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
-                        )}
                         {c.budgetSummary && !c.budgetSummary.setupComplete && (
                           <SetupNudgeButton clientId={c.customerId} />
                         )}
@@ -436,6 +450,17 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   {expanded && hasMethodDetail && c.budgetSummary && (
                     <tr className="border-t border-stone-100 dark:border-white/8">
                       <td colSpan={7} className="px-4 pb-4">
+                        <div className="flex flex-col gap-2 mb-3">
+                          {isPlanAhead && c.budgetSummary.planAhead && <ThreeBucketBar summary={c.budgetSummary} />}
+                          {isZeroBased && c.budgetSummary.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                          {isFiftyThirtyTwenty && c.budgetSummary.fiftyThirtyTwenty && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
+                          {isCustom && c.budgetSummary.custom && <CustomMiniCards summary={c.budgetSummary} />}
+                          {isPayYourselfFirst && c.budgetSummary.payYourselfFirst && <PayYourselfFirstBar summary={c.budgetSummary} />}
+                          {isEnvelope && c.budgetSummary.envelope && <EnvelopeMiniBars summary={c.budgetSummary} />}
+                          {c.methodChangedAt && (
+                            <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
+                          )}
+                        </div>
                         <ClientBudgetDetailPanel
                           clientId={c.customerId}
                           clientName={c.fullName}
@@ -461,11 +486,11 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
   budgetedCents: number;
   spentCents: number;
 }) {
-  const styles = {
-    on_track:        "bg-emerald-100 text-emerald-700",
-    over_budget:     "bg-rose-100 text-rose-700",
-    needs_attention: "bg-amber-100 text-amber-700",
-    no_data:         "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80",
+  const variants = {
+    on_track:        "emerald",
+    over_budget:     "rose",
+    needs_attention: "amber",
+    no_data:         "neutral",
   } as const;
   const label = {
     on_track:        "On Track",
@@ -475,14 +500,14 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
   } as const;
   const showAmount = (health === "on_track" || health === "over_budget") && budgetedCents > 0;
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${styles[health]}`}>
+    <Badge size="sm" variant={variants[health]}>
       {label[health]}
       {showAmount && (
         <span className="font-normal">
           {fmtCents(spentCents)}/{fmtCents(budgetedCents)}
         </span>
       )}
-    </span>
+    </Badge>
   );
 }
 
@@ -535,10 +560,10 @@ function MethodChangedBanner({ clientName, clientId, changedAt }: {
 }
 
 function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
-  const styles = {
-    healthy:        "bg-emerald-100 text-emerald-700",
-    needs_reauth:   "bg-rose-100 text-rose-700",
-    no_connection:  "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80",
+  const variants = {
+    healthy:        "emerald",
+    needs_reauth:   "rose",
+    no_connection:  "neutral",
   } as const;
   const label = {
     healthy:        "Synced",
@@ -546,8 +571,8 @@ function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
     no_connection:  "No bank",
   } as const;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${styles[status]}`}>
+    <Badge size="sm" variant={variants[status]}>
       {label[status]}
-    </span>
+    </Badge>
   );
 }

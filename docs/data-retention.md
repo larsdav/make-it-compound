@@ -22,7 +22,7 @@ Last updated: 2026-07-01
 | **Notifications** | `notifications` (D1 / compound-notifs) | 180 days unread, 30 days dismissed | Hard-deleted by daily cron | Cron-driven retention | Operational only |
 | **Vectorize embeddings** (transactions) | `compound-embeddings` index | Until transaction is deleted | Deleted on account deletion via `deleteTransactionEmbeddings` | Account deletion | Service operation |
 | **Vectorize embeddings** (Sanity content) | `compound-embeddings` index | Until Sanity content is unpublished | Deleted on Sanity unpublish webhook | Content edit | Service operation |
-| **R2 archives** (audit, exports) | audit → object-locked bucket (`R2_AUDIT`, falls back to `R2`); exports → `compound-files` | Audit archive: **retained indefinitely** (durable tamper-evident record; no automated prune). Exports: short-lived, best-effort cleanup | Audit archive is not lifecycle-pruned today; export objects are cleaned up after download | Compliance / security | 
+| **R2 archives** (audit, exports) | audit → object-locked bucket (`R2_AUDIT`, falls back to `R2`); exports → private bucket (`R2_PRIVATE`/`compound-private`; pre-2026-07-01 objects may still be in the legacy public `R2`/`compound-files` until the one-time migration completes) | Audit archive: **retained indefinitely** (durable tamper-evident record; no automated prune). Exports: 30 days from completion (or from the request time, for a row that never completed) | Audit archive is not lifecycle-pruned today. Exports: the download LINK expires after 7 days (`DOWNLOAD_TTL_DAYS`), but the R2 object + `data_exports` row persist until the daily `purgeExpiredDataExports` sweep ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts)) hard-deletes both at the 30-day mark (object first, then the row, so a partial failure retries cleanly) | Audit: none (indefinite retention). Exports: daily cron age cutoff, `EXPORT_RETENTION_DAYS=30` | Compliance / security | 
 | **Paddle customer + subscription** | Paddle (external MoR) | Until account deletion | Customer/subscription handled via Paddle API | Account deletion | Contractual |
 | **Supabase auth user** | Supabase auth.users | Until account deletion | Hard-deleted last in the chain | Account deletion | Contractual |
 
@@ -125,6 +125,17 @@ in `lib/lifecycle/data-export.ts`.
 
 ## Changelog
 
+- 2026-07-10 — GDPR exports now actually get purged: added
+  `purgeExpiredDataExports` ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts)),
+  wired into the daily cron, which hard-deletes a `data_exports` row + its R2
+  object 30 days after completion (or the request time, if the row never
+  completed). Corrected the R2-archives row above, which previously claimed
+  "export objects are cleaned up after download" — that was never true; the
+  only existing time-based behavior was the 7-day download-LINK expiry
+  (`DOWNLOAD_TTL_DAYS`), and nothing removed the object or row before this
+  sweep shipped. Also corrected the bucket target from the public
+  `compound-files` to the private `compound-private` bucket, matching the
+  2026-07-01 R2 segregation.
 - 2026-07-01 — Reconciled the audit-log model to the actual code: there is no
   `audit_log_archive` D1 table, no 7-year hard-delete, and no anonymization on
   deletion. `audit_log` archives to R2 NDJSON at 90 days (`AUDIT_RETENTION_DAYS`)

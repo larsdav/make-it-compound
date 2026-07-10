@@ -31,20 +31,14 @@ function currentWeekKey(): string {
 }
 
 /**
- * "If you'd rounded up every purchase this week…" gamified-saving nudge —
- * mobile mirror of the web dashboard's RoundupCard (components/app/RoundupCard.tsx).
- * No bank money moves; applying just records a goal contribution through the
- * same endpoint the goal detail screen's "Add money" sheet uses. Once
- * applied, the card hides itself (SecureStore, keyed by the current week)
- * until the following week.
+ * Per-week SecureStore dismissal flag — shared by the card's own render gate
+ * and useRoundupVisible's dashboard-facing check, so both agree on whether
+ * this week's round-up has already been applied/dismissed.
  */
-export function RoundupCard() {
-  const toast = useToast();
-  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+function useRoundupDismissal() {
+  const dismissKey = `roundup_dismissed_${currentWeekKey()}`;
   const [dismissedThisWeek, setDismissedThisWeek] = useState(false);
   const [dismissLoaded, setDismissLoaded] = useState(false);
-
-  const dismissKey = `roundup_dismissed_${currentWeekKey()}`;
 
   useEffect(() => {
     void SecureStore.getItemAsync(dismissKey).then((v) => {
@@ -53,6 +47,46 @@ export function RoundupCard() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dismissKey]);
+
+  return { dismissKey, dismissedThisWeek, setDismissedThisWeek, dismissLoaded };
+}
+
+/**
+ * Whether RoundupCard would render anything right now — mirrors
+ * useWeeklyPulseVisible's pattern (WeeklyPulse.tsx) so the dashboard's "For
+ * you" carousel can decide whether to reserve a slide without duplicating
+ * the show/hide logic. Unlike a bare preview query, this also folds in the
+ * per-week SecureStore dismissal flag — invisible to the parent otherwise —
+ * so a dismissed round-up never reserves a slide that renders empty.
+ */
+export function useRoundupVisible(): boolean {
+  const roundup = useQuery({
+    queryKey: queryKeys.roundup,
+    queryFn: api.roundup.get,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const { dismissedThisWeek, dismissLoaded } = useRoundupDismissal();
+
+  if (!dismissLoaded || dismissedThisWeek) return false;
+  const data = roundup.data;
+  return Boolean(data && data.totalCents > 0 && data.eligibleGoals.length > 0);
+}
+
+/**
+ * "If you'd rounded up every purchase this week…" gamified-saving nudge —
+ * mobile mirror of the web dashboard's RoundupCard (components/app/RoundupCard.tsx).
+ * No bank money moves; applying just records a goal contribution through the
+ * same endpoint the goal detail screen's "Add money" sheet uses. Once
+ * applied, the card hides itself (SecureStore, keyed by the current week)
+ * until the following week. Sized by its parent (the dashboard's "For you"
+ * carousel slide) — carries no outer margin/padding of its own.
+ */
+export function RoundupCard() {
+  const toast = useToast();
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const { dismissKey, dismissedThisWeek, setDismissedThisWeek, dismissLoaded } =
+    useRoundupDismissal();
 
   const roundup = useQuery({
     queryKey: queryKeys.roundup,
@@ -93,68 +127,66 @@ export function RoundupCard() {
   const purchaseWord = data.txnCount === 1 ? "purchase" : "purchases";
 
   return (
-    <View className="mt-5 px-4">
-      <Card>
-        <Text
-          className="font-sans text-xs font-bold uppercase tracking-widest"
-          style={{ color: colors.warning }}
-        >
-          ✨ Round-up this week
-        </Text>
-        <View className="mt-1.5">
-          <CurrencyDisplay amountCents={data.totalCents} size="lg" />
-        </View>
-        <Text className="mt-1 font-sans text-xs text-muted-foreground">
-          {data.txnCount} {purchaseWord} rounded up to the next dollar
-          {windowLabel ? ` since ${windowLabel}` : ""}.
-        </Text>
+    <Card>
+      <Text
+        className="font-sans text-xs font-bold uppercase tracking-widest"
+        style={{ color: colors.warning }}
+      >
+        ✨ Round-up this week
+      </Text>
+      <View className="mt-1.5">
+        <CurrencyDisplay amountCents={data.totalCents} size="lg" />
+      </View>
+      <Text className="mt-1 font-sans text-xs text-muted-foreground">
+        {data.txnCount} {purchaseWord} rounded up to the next dollar
+        {windowLabel ? ` since ${windowLabel}` : ""}.
+      </Text>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="mt-3"
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {goals.map((g) => {
-            const selected = g.id === selectedGoalId;
-            return (
-              <Pressable
-                key={g.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`Put the round-up toward ${g.name}`}
-                onPress={() => setSelectedGoalId(g.id)}
-                className="flex-row items-center gap-1.5 rounded-full border px-3 active:opacity-70"
-                style={{
-                  minHeight: MIN_TOUCH_TARGET - 6,
-                  borderColor: selected ? colors.primary : colors.border,
-                  backgroundColor: selected ? colors.muted : colors.surface,
-                }}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="mt-3"
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {goals.map((g) => {
+          const selected = g.id === selectedGoalId;
+          return (
+            <Pressable
+              key={g.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Put the round-up toward ${g.name}`}
+              onPress={() => setSelectedGoalId(g.id)}
+              className="flex-row items-center gap-1.5 rounded-full border px-3 active:opacity-70"
+              style={{
+                minHeight: MIN_TOUCH_TARGET - 6,
+                borderColor: selected ? colors.primary : colors.border,
+                backgroundColor: selected ? colors.muted : colors.surface,
+              }}
+            >
+              <Text>{g.emoji ?? "🎯"}</Text>
+              <Text
+                className="font-sans text-sm font-medium"
+                style={{ color: selected ? colors.primary : colors.foreground }}
+                numberOfLines={1}
               >
-                <Text>{g.emoji ?? "🎯"}</Text>
-                <Text
-                  className="font-sans text-sm font-medium"
-                  style={{ color: selected ? colors.primary : colors.foreground }}
-                  numberOfLines={1}
-                >
-                  {g.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                {g.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-        <View className="mt-3 self-start">
-          <Button
-            size="sm"
-            loading={addToGoal.isPending}
-            disabled={!selectedGoalId}
-            onPress={() => selectedGoalId && addToGoal.mutate(selectedGoalId)}
-          >
-            Add to goal
-          </Button>
-        </View>
-      </Card>
-    </View>
+      <View className="mt-3 self-start">
+        <Button
+          size="sm"
+          loading={addToGoal.isPending}
+          disabled={!selectedGoalId}
+          onPress={() => selectedGoalId && addToGoal.mutate(selectedGoalId)}
+        >
+          Add to goal
+        </Button>
+      </View>
+    </Card>
   );
 }

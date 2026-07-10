@@ -328,7 +328,14 @@ in the linked spec.
   ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Referral program).
   The coach-refers-coach arm (2026-07-09) mirrors this exactly for `coach_subscriptions`
   (`grantCoachReferralRewardIfEligible`, parallel `coach_referrals` table 0127, monthly-only
-  100% discount — same spec section, same sandbox-test caveat). **Webhook
+  100% discount — same spec section, same sandbox-test caveat). **Discount application is
+  single-slot-aware (2026-07-10):** a Paddle sub holds ONE discount, so `applyReferralDiscount`
+  SKIPS (never overwrites) an occupied slot — rewards don't stack and a checkout promo is never
+  destroyed; a provider FAILURE fires an in-app admin alert
+  (`notifyAdminOfReferralDiscountFailure` — claim-first means nothing retries; repair manually
+  via `rewarded` rows with `*_discount_applied = 0`); the annual cap is enforced atomically
+  inside the claim UPDATE; notification copy branches per outcome (annual plans get "one
+  month's value off your next renewal", never "a free billing cycle"). **Webhook
   dedup is status-aware (2026-07-01):** a duplicate delivery only short-circuits as a true no-op
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct
@@ -375,19 +382,25 @@ in the linked spec.
   `app/(coach)/layout.tsx` already bypassed both checks at the PAGE level for
   `role='admin'` — this was a gap in the deeper action layer only. Full detail:
   [specs/coach-platform.md](specs/coach-platform.md) §Invariants.
-  **(7) engagement-cron eligibility (2026-07-09):** all seven engagement
-  producers (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
+  **(7) engagement-cron eligibility (2026-07-09; widened 2026-07-10):** all seven
+  engagement producers (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
   monthly-report, wrapped — consumer worker) select users via the shared
   `ENGAGEMENT_ELIGIBLE_SQL` + `adminEmailBind`
-  ([src/workers/cron/fanout-producer.ts](src/workers/cron/fanout-producer.ts)):
-  active/trialing sub `EXISTS` OR the two-signal admin. Their old inline
-  `JOIN subscriptions … IN ('active','trialing')` treated the founder as
-  churned — the 2026-07-06 supersede-cancel silently stopped ALL the founder's
-  engagement notifications until 2026-07-09. `ADMIN_EMAIL` is therefore now a
-  var on the CONSUMER worker too (both env blocks in
+  ([src/workers/cron/fanout-producer.ts](src/workers/cron/fanout-producer.ts)),
+  which mirrors the three `gateForApp` entitlement sources: own active/trialing
+  sub `EXISTS` OR household coverage (any member subscribed) OR an ACTIVE
+  sponsored seat (no 14-day grace for sends) OR the two-signal admin. Before
+  2026-07-10 only an own sub counted — household-covered partners and sponsored
+  clients were entitled but got no weekly score/digests; before 2026-07-09 the
+  producers' old inline `JOIN subscriptions … IN ('active','trialing')` treated
+  the founder as churned (the 2026-07-06 supersede-cancel silently stopped ALL
+  the founder's engagement notifications). `ADMIN_EMAIL` is therefore a var on
+  the CONSUMER worker too (both env blocks in
   [wrangler.consumer.jsonc](wrangler.consumer.jsonc)); unset fails closed.
   New engagement producers MUST use the shared fragment, never a bare
-  subscription join. ([specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) §fanout)
+  subscription join (real-SQL guard:
+  `__tests__/src/workers/cron/engagement-eligibility.test.ts`).
+  ([specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) §fanout)
 - **R2 storage segregation (2026-07-01).** The public `compound-files` bucket (`R2` binding —
   `assets.makeitcompound.com` serves it bucket-wide) may ONLY ever hold avatars/coach-avatars/
   brand-logos. Reports, exports, and cold archives (audit-log, webhook_events, email_events,
@@ -578,6 +591,13 @@ in the linked spec.
   enqueue with per-user `sendWindowDelaySeconds` (09:00–20:59 local shaping; NOT a
   quiet-hours gate). Deterministic notification dedupe ids MUST hash in the target
   user id — notifications.id is a global PK (the 2026-07-09 net-worth rung fix).
+  **Health score: one per household (2026-07-10).** Display surfaces resolve scores
+  ONLY via `getHouseholdScoreHistory` ([lib/health-score-read.ts](lib/health-score-read.ts))
+  — household-deduped one row/week, viewer's own row wins — never a raw
+  `budget_health_scores` query (user-scoped vs household-scoped reads showed two
+  different numbers, dashboard 47 vs Progress 79); `scoreOneUser` scopes its
+  transfer/reward exclusion household-wide (`cashflowExclusionClauseForUsers`) and
+  busts every member's Progress cache after writing.
   ([specs/engagement-and-progress.md](specs/engagement-and-progress.md))
 - **Budget-threshold alerts must match the budget page's envelope math**
   (`amount_cents + rollover_cents`, same exclusions + refund-netting;
@@ -634,17 +654,17 @@ PLAID_WEBHOOK_SECRET=
 PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month (Plaid 2026 model). Default 0.30. Legacy PLAID_COST_PER_ITEM is still read as fallback.
 PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
 PLAID_INVESTMENTS_ENABLED=          # "true" enables the Investments Holdings product (~$0.18/connected investment account/mo). Gated in lib/plaid/investments.ts. Prod=true, dev=false (set in wrangler.jsonc + wrangler.consumer.jsonc). DOUBLE-GATED by Compound Plus (2026-06-24): `syncInvestmentHoldings` no-ops for a base-tier owner even when the flag is on, so live holdings only bill for Plus subscribers (base keeps balances + manual holdings).
-PLAID_RECURRING_ENABLED=            # "true" enables the Recurring Transactions stream product (~$0.15/connected account/mo, ON TOP of transactions). The SINGLE choke point is syncRecurringStreams (lib/plaid/recurring.ts) — every caller (initial-link queue, RECURRING_* webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes through it, so the flag covers them all. PROD=true (the streams enrich bill detection: early new-subscription detection, exact next-charge dates/amounts, cross-bank patterns, "looks cancelled" signals — the heuristic in lib/recurring.ts is the graceful fallback), dev=false (sandbox). NOTE: prior to 2026-06-24 the gate was documented but never actually CHECKED, so the product billed unconditionally with no off-switch; the gate is now real, so this is the kill switch if per-account cost grows — flip BOTH workers' values together.
-PLAID_MAX_HOUSEHOLD_ACCOUNTS=       # Hard cap on connected accounts per HOUSEHOLD, enforced at /api/plaid/exchange (403, stable code `account_cap_reached`). Default 20 (≈ per-household Plaid breakeven: ~$0.49/account/mo × 20 ≈ the net revenue of one $9.99/mo Base sub). A household shares ONE sub but bills per connected account, so this is an abuse/runaway backstop set AT breakeven — worst case ~break-even, never a loss. The durable fix for large legit households is per-seat household pricing (not built yet). The cost-alert cron EMAILS at >20/household (early warning) and on negative margin (checkHouseholdMargin); this is the hard stop. Related: `/api/plaid/exchange` also soft-blocks a link that FULLY duplicates a household member's existing account (same institution + mask, non-disconnected) with `409 household_duplicate` + a "Connect anyway" (`confirmDuplicate:true`) override — stops redundant Plaid cost AND transaction double-counting; pre-existing dupes surfaced by `detectHouseholdDuplicateAccounts` (cost-alerts cron → `plaid_orphaned_items` `household_duplicate`), never auto-revoked. Detail: specs/plaid-integration.md.
+PLAID_RECURRING_ENABLED=            # "true" enables the Recurring Transactions stream product (~$0.15/connected account/mo, ON TOP of transactions). The SINGLE choke point is syncRecurringStreams (lib/plaid/recurring.ts) — every caller (initial-link queue, RECURRING_* webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes through it, so the flag covers them all. DOUBLE-GATED by Compound Plus (2026-07-10, mirroring PLAID_INVESTMENTS_ENABLED): syncRecurringStreams ALSO no-ops for a non-Plus owner even when the flag is on, and the bills read path skips stored-stream enrichment for non-Plus households (a downgrade's stale streams never surface as authoritative dates) — so the $0.15/account/mo only accrues for Plus subscribers. PROD=true (for Plus, the streams enrich bill detection: early new-subscription detection, exact next-charge dates/amounts, cross-bank patterns, "looks cancelled" signals), dev=false (sandbox). Base tier uses the heuristic detector in lib/recurring.ts (pattern-based, production-grade — previously the fallback for everyone). CAVEAT: the tier gate stops NEW product initializations; Items where recurring was already initialized may keep billing at Plaid until the Item is removed/detached — the cost-alerts product-ratchet detector lists these; ask Plaid support to detach the product. NOTE: prior to 2026-06-24 the env gate was documented but never actually CHECKED, so the product billed unconditionally with no off-switch; the gate is now real, so this is the kill switch if per-account cost grows — flip BOTH workers' values together.
+PLAID_MAX_HOUSEHOLD_ACCOUNTS=       # Hard cap on connected accounts per HOUSEHOLD, enforced at /api/plaid/exchange (403, stable code `account_cap_reached`). Default 20 (set 2026-06 when recurring billed on EVERY account: ~$0.45–0.49/account/mo × 20 ≈ the ~$8.99 net of one $9.99/mo Base sub — cap AT breakeven. Since the 2026-07-10 Plus-gating of recurring, a Base account costs ~$0.30/mo → 20 × $0.30 = $6.00 vs $8.99 net, so the cap now leaves real margin headroom; Plus at ~$0.45–0.63/account still clears its ~$15.64 net). A household shares ONE sub but bills per connected account, so this is an abuse/runaway backstop — worst case ~break-even, never a loss. The durable fix for large legit households is per-seat household pricing (not built yet). The cost-alert cron EMAILS at >20/household (early warning) and on negative margin (checkHouseholdMargin); this is the hard stop. Related: `/api/plaid/exchange` also soft-blocks a link that FULLY duplicates a household member's existing account (same institution + mask, non-disconnected) with `409 household_duplicate` + a "Connect anyway" (`confirmDuplicate:true`) override — stops redundant Plaid cost AND transaction double-counting; pre-existing dupes surfaced by `detectHouseholdDuplicateAccounts` (cost-alerts cron → `plaid_orphaned_items` `household_duplicate`), never auto-revoked. Detail: specs/plaid-integration.md.
 PLAID_DORMANT_PRUNE_ENABLED=        # Consumer worker. Weekly dormant-account sweep (src/workers/cron/dormant-accounts.ts) targets connections stuck in `needs_reauth` >90d on ACTIVE subs — billed but yielding no fresh data. DETECT-ONLY by default (surfaces to /admin/orphaned-items as status `dormant_reauth`, no email/no disconnect). Set "true" to ALSO send the user a one-time reconnect-warning email (14d grace) before admin-confirmed revoke. Distinct from the entitlement reaper (churned users) + stale-items (inactive users). Default off.
-NET_REVENUE_PER_SUB_USD=            # Consumer worker (optional). Net monthly revenue per consumer sub after processor fees, used as the margin denominator by cost-alerts.ts checkHouseholdMargin (estimated Plaid $/household ÷ this → flags margin-negative households). Default 10.90 — recalibrate to the current Base price ($9.99/mo since the 2026-06-24 repricing) net of Paddle.
+NET_REVENUE_PER_SUB_USD=            # Consumer worker (optional). Net monthly revenue per BASE consumer sub after processor fees, used as the margin denominator by cost-alerts.ts checkHouseholdMargin (estimated Plaid $/household ÷ this → flags margin-negative households). Default 8.99 (= $9.99 × 0.95 − $0.50 Paddle MoR fee; recalibrated 2026-07-10 — the old 10.90 default was stale from the $12 era and let margin-negative households pass unflagged). Now ALSO set explicitly in wrangler.consumer.jsonc (both envs); the margin check is tier-aware (Plus households use the Plus net, ~$15.64 — a code constant in the shared cost model lib/plaid/cost-model.ts, NOT env-overridable; this var overrides the BASE net only). lib/plaid/cost-model.ts is the single source of truth for all Plaid unit economics (rates, Plus-only adders, Paddle fees) — re-derive there on any repricing.
 
 # Encryption
 DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate with: openssl rand -hex 32. Code reads DATA_ENCRYPTION_KEY (see lib/encryption.ts); optional DATA_ENCRYPTION_KEY_V<N> + ENCRYPTION_KEY_VERSION support key rotation.
 
 # Sanity
-NEXT_PUBLIC_SANITY_PROJECT_ID=
-NEXT_PUBLIC_SANITY_DATASET=
+NEXT_PUBLIC_SANITY_PROJECT_ID=      # MUST also be in the committed .env.build.{prod,dev} files, not just wrangler.jsonc — NEXT_PUBLIC_* inlines at BUILD time (same rule as PADDLE_CLIENT_TOKEN). Runtime-only meant the blog/thank-you data guards compiled to `undefined` and /blog ISR-baked EMPTY on every deploy (2026-07-10 incident). Guarded by __tests__/build-env.test.ts.
+NEXT_PUBLIC_SANITY_DATASET=         # Same .env.build mirror rule as the project id.
 SANITY_API_TOKEN=
 
 # App
@@ -662,12 +682,14 @@ TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification 
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=     # Matching client widget key. Empty/unset disables the widget (dev); the client then sends the sentinel captchaToken="dev", which the server rejects in prod.
 SESSION_TIMEOUT_SECRET=             # HMAC key for the `mic-activity` idle/absolute session-timeout cookie (lib/session-timeout.ts). If UNSET the timeout check is BYPASSED — must be set in prod. `openssl rand -hex 32`.
 STEP_UP_SECRET=                     # HMAC key for the `mic-mfa-step` step-up cookie (lib/mfa/step-up.ts) gating destructive actions (account delete, MFA/recovery changes, session revoke, data export). Falls back to SESSION_TIMEOUT_SECRET; if BOTH unset the step-up gate is a no-op — set in prod. `openssl rand -hex 32`. (Behavior: specs/auth-and-sessions.md.)
+AI_DAILY_CALL_CAP=                  # Global daily Workers-AI call ceiling for the withAiBudget breaker (lib/ai/budget.ts, KV counter `ai:calls:<date>`). Default 10,000/day ≈ 200k transactions categorized — a backstop against runaway loops/retry storms, not a working ceiling; raise via this var on genuine traffic growth. The cost-alerts cron's checkAiUsage (2026-07-10) admin-alerts at 80% of this cap. All AI surfaces run under the breaker as of 2026-07-10 — a new unguarded ai.run call site is a review defect (specs/ai-features.md).
 MFA_API_ENFORCEMENT=                # /api MFA-gate rollout phase (lib/auth/api-user.ts), closing the bearer-surface MFA gap (an enrolled account's aal1 token could read /api/* data despite mandatory TOTP). "off" (default/unset/typo — fully inert) | "log" (Phase 0: compute + log `mfa_api_would_block`, never deny) | "enforce" (Phase 1: deny an enrolled aal1 caller on data routes → getApiUser returns null → normal 401). Factorless/mfa_exempt accounts unaffected; fail-OPEN on any lookup error. Read directly (also declared in schemas/env.ts for typo visibility). ROLLOUT: deploy with "log", watch tail for a clean window (no legit would-blocks), then set "enforce". Set on the MAIN worker (mobile hits it via /api/*; the consumer worker serves no user data routes). (Behavior: specs/auth-and-sessions.md.)
 
 # Resend
 RESEND_API_KEY=                     # Resend API key. Must be set on BOTH workers — the main worker sends transactional emails inline (welcome, billing, Plaid), the consumer worker sends from the email queue.
 RESEND_FROM_EMAIL=                  # Optional override for the from-address. Defaults to "noreply@makeitcompound.com".
 RESEND_WEBHOOK_SECRET=              # Svix signing secret (whsec_...) for /api/webhooks/resend. When set, the webhook becomes the source of truth for `email_send_counters` and the inline trackEmailSend() defers to it.
+RESEND_PLAN_LIMIT=                  # Monthly included send volume of the CURRENT Resend plan (set on BOTH workers). Drives the 0.95 plan-limit stop (deferrable digest mail is skipped past it) and the 80% cost-alert warning (lib/email/plan-limit.ts). DEFAULT (unset) = 3,000/mo — the FREE tier. If the account is on Pro/Scale and this stays unset, the system self-caps at ~6% of paid capacity and silently drops digest mail from ~2,850 sends/mo (log-only, `email_plan_limit_skip`). Update on every plan change; the RESEND_PLAN_LIMIT constant in lib/admin/metrics.ts mirrors the same number for the admin dashboard.
 
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=           # Booking link. Also a wrangler var on the CONSUMER worker (2026-07-09): the coach-nurture drip's email 5 renders it (falls back to /coaches when unset). See specs/background-jobs-and-workers.md §Crons (coach-nurture.ts).
@@ -692,7 +714,7 @@ PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies
 PADDLE_CLIENT_TOKEN=                 # Public client-side token for Paddle.js (@paddle/paddle-js). Used by the /checkout overlay page (app/checkout) AND the Paddle Retain init (components/billing/PaddleScript) mounted on the marketing homepage + the authenticated /app portal layout. A LIVE token authenticates both Billing and Retain; Retain features only load on live accounts. ALSO seeds the legacy ProfitWell engagement snippet in components/billing/PaddleRetainScripts.tsx (moved out of app/layout.tsx 2026-07-07 — the root-layout placement shipped paddle.js + profitwell.js on EVERY route; the component now mounts only on the marketing homepage and the /app portal layout): the snippet's pw-auth token is derived as `paddletoken_${PADDLE_CLIENT_TOKEN}` (verified against the live profitwell.js request) so the raw-HTML snippet that Paddle's Retain engagement-snippet checker greps for (id="profitwell-js" + public.profitwell.com/js/profitwell.js, loader-only per Paddle's SPA guide) is present — no separate PROFITWELL_TOKEN var needed. Set per-env in wrangler.jsonc (prod `live_…`, dev `test_…`) AND mirrored in the committed `.env.build.{prod,dev}` files — the homepage is statically prerendered since the 2026-07-07 CSP split, so the snippet must be available at BUILD time or the baked HTML omits it until the first ISR revalidation.
 PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer Base monthly ($9.99/mo — 2026-06-24 repricing, was $12)
 PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer Base annual ($99/yr — 2026-06-24 repricing, was $120)
-PADDLE_PLUS_MONTHLY_PRICE_ID=        # pri_… Compound PLUS (upper tier) monthly ($16.99/mo). Drives classifyPaddlePrice → plan_tier='plus' on the subscriptions row (migration 0107). Empty/unset = no Plus checkout + no webhook ever maps to 'plus' (tier safely stays 'base'). Tier is ORTHOGONAL to plan (billing cycle) and is NOT part of the app-access gate; it gates the Plus-only features (Ask AI; investment analysis + live Plaid holdings sync; tax-summary CSV export; automatic home valuation/AVM — monthly PDF reports are BASE, and manual investment/property entry stays free) via lib/billing/tier.ts → 402 `plus_required` (Phases 1–3 landed 2026-06-24). Set per-env in wrangler.jsonc + wrangler.consumer.jsonc.
+PADDLE_PLUS_MONTHLY_PRICE_ID=        # pri_… Compound PLUS (upper tier) monthly ($16.99/mo). Drives classifyPaddlePrice → plan_tier='plus' on the subscriptions row (migration 0107). Empty/unset = no Plus checkout + no webhook ever maps to 'plus' (tier safely stays 'base'). Tier is ORTHOGONAL to plan (billing cycle) and is NOT part of the app-access gate; it gates the Plus-only features (Ask AI; investment analysis + live Plaid holdings sync; precision bill tracking via the Plaid Recurring stream, 2026-07-10; tax-summary CSV export; automatic home valuation/AVM — monthly PDF reports and the heuristic bill detector are BASE, and manual investment/property entry stays free) via lib/billing/tier.ts → 402 `plus_required` (Phases 1–3 landed 2026-06-24). Set per-env in wrangler.jsonc + wrangler.consumer.jsonc.
 PADDLE_PLUS_ANNUAL_PRICE_ID=         # pri_… Compound PLUS annual ($169/yr). Same notes as PADDLE_PLUS_MONTHLY_PRICE_ID.
 
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
@@ -711,7 +733,7 @@ HOME_VALUE_ENABLED=                  # Master gate ("true"/"1"/"yes" = on). Off 
 HOME_VALUE_PROVIDER=                 # AVM source. Default/unset = "rentcast". getHomeValueProvider() THROWS on any other value (fail loud, never value from an unintended source) — the abstraction point for ATTOM/Zillow later.
 RENTCAST_API_KEY=                    # X-Api-Key for RentCast (self-serve; free tier of 50 calls/mo, paid plans above). Unset → estimate calls throw HomeValueError(auth) → routes return 503 provider_unavailable. Set on the MAIN worker (the monthly refresh runs there via the MAIN_APP service binding).
 RENTCAST_API_BASE_URL=               # Optional override of the RentCast base URL (tests/mocks). Default https://api.rentcast.io/v1.
-HOME_VALUE_COST_PER_LOOKUP=          # Est. USD per AVM call for the cost-alert tripwire (checkHomeValueCost). Default 0.20. Monthly spend ≈ auto-sync accounts × this.
+HOME_VALUE_COST_PER_LOOKUP=          # Est. USD per AVM call for the cost-alert tripwire (checkHomeValueCost). Default 0.20. Monthly spend ≈ auto-sync accounts × this. Preview→add/link calls dedupe via a 600s KV cache keyed on the normalized address (lib/home-value/cached-estimate.ts, 2026-07-10), so one "Add a Home" round trip costs ONE lookup, not two; the monthly refresh cron and the manual "Refresh now" paths bypass the cache on purpose.
 HOME_VALUE_REFRESH_BATCH=            # Max property accounts re-estimated per monthly sweep. Default 500.
 # Optional resilience tuning (default in code): HOME_VALUE_REQUEST_TIMEOUT_MS,
 # HOME_VALUE_RETRY_MAX, HOME_VALUE_RETRY_BASE_DELAY_MS, HOME_VALUE_RETRY_MAX_DELAY_MS.

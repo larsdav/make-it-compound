@@ -4,7 +4,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { allLedgerShards } from "@/lib/db/ledger";
 import { fmtCents } from "@/lib/format";
 import SyncButton from "./SyncButton";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
@@ -108,32 +108,34 @@ export default async function RecurringStreamsPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Recurring Streams</Heading>
-        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2 max-w-3xl">
-          Plaid-detected recurring streams across all users (most recently updated first, capped at 500).
-          Read-only debug view for the Recurring Transactions rollout — compares Plaid&apos;s detection
-          against our heuristic. {counts.total} shown · {counts.mature} mature · {counts.early} early ·
-          {" "}{counts.ended} ended · {counts.withEnt} with entity id.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="rounded-xl bg-stone-50 dark:bg-ink-750 px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Plaid coverage (sample)</p>
-            <p className="text-2xl font-bold text-brand-black dark:text-ink-50">
-              {coveragePct === null ? "—" : `${coveragePct}%`}
-            </p>
-            <p className="text-[11px] text-gray-500">
-              {sampleBacked}/{sampleBills} bills Plaid-backed · {sampledUsers.length} user{sampledUsers.length === 1 ? "" : "s"} sampled
-            </p>
-            <p className="text-[10px] text-gray-400 mt-1 max-w-xs">
-              Share of recurring bills with a matching Plaid stream. When this is reliably high,
-              the heuristic can defer to Plaid for stream-backed accounts.
-            </p>
-          </div>
-          <SyncButton />
+      <PageHeader
+        eyebrow="Admin"
+        title="Recurring Streams"
+        description={
+          <>
+            Plaid-detected recurring streams across all users (most recently updated first, capped at 500).
+            Read-only debug view for the Recurring Transactions rollout — compares Plaid&apos;s detection
+            against our heuristic. {counts.total} shown · {counts.mature} mature · {counts.early} early ·
+            {" "}{counts.ended} ended · {counts.withEnt} with entity id.
+          </>
+        }
+      />
+      <div className="mb-8 flex flex-wrap items-center gap-3">
+        <div className="rounded-xl bg-stone-50 dark:bg-ink-750 px-4 py-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Plaid coverage (sample)</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-ink-50">
+            {coveragePct === null ? "—" : `${coveragePct}%`}
+          </p>
+          <p className="text-[11px] text-gray-500">
+            {sampleBacked}/{sampleBills} bills Plaid-backed · {sampledUsers.length} user{sampledUsers.length === 1 ? "" : "s"} sampled
+          </p>
+          <p className="text-[10px] text-gray-400 mt-1 max-w-xs">
+            Share of recurring bills with a matching Plaid stream. When this is reliably high,
+            the heuristic can defer to Plaid for stream-backed accounts.
+          </p>
         </div>
-      </header>
+        <SyncButton />
+      </div>
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">

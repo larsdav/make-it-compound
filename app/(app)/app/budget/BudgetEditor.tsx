@@ -15,6 +15,7 @@ import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
+import CollapsibleSection from "@/components/ui/CollapsibleSection";
 
 type BudgetRow = {
   id: string;
@@ -51,9 +52,17 @@ interface Props {
   /** Deep-link target: when an overspend alert links to `?cover=<categoryId>`,
    *  the cover modal opens automatically for that row on mount. */
   coverCategoryId?: string;
+  /** True when the page already renders the primary editable "monthly
+   *  income" card (the method's IncomeSection, via BudgetTargetsSection) —
+   *  in that case this component's own per-category income breakdown
+   *  demotes to a compact, collapsed-by-default subsection instead of a
+   *  full competing "Income" card. Nothing about the income editing itself
+   *  changes — same rows, same actions, just collapsed by default. Defaults
+   *  to false (today's full-card behavior) for any caller that doesn't pass it. */
+  compactIncomeCard?: boolean;
 }
 
-export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart, coverCategoryId }: Props) {
+export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart, coverCategoryId, compactIncomeCard = false }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -185,18 +194,17 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {/* Income section. The "ready to assign" reframe lives in the
           <ReadyToAssign> banner on the page (single source of truth) so the
           unassigned-income figure can't disagree with itself. Each expected
-          amount is tap-to-edit in place. */}
-      {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
-        <Card bordered className="overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
-            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
-            <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-ink-50/65">
-              <span className="font-semibold text-brand-green dark:text-emerald-400">
-                {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
-              </span>
-              <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
-            </div>
-          </div>
+          amount is tap-to-edit in place.
+
+          When the page already shows the primary editable "monthly income"
+          card above (compactIncomeCard), this collapses to a compact,
+          closed-by-default subsection instead of a second full-width
+          "Income" card — same rows/actions inside, just deprioritized so the
+          two don't read as duplicate income surfaces. */}
+      {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (() => {
+        const totalReceived = Object.values(incomeByCat).reduce((s, v) => s + v, 0);
+        const totalExpected = incomeBudgets.reduce((s, b) => s + b.amount_cents, 0);
+        const rows = (
           <div className="divide-y divide-stone-50 dark:divide-white/8">
             {incomeBudgets.map(b => {
               const cat = b.categories!;
@@ -242,8 +250,44 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               </div>
             )}
           </div>
-        </Card>
-      )}
+        );
+
+        if (compactIncomeCard) {
+          return (
+            <CollapsibleSection
+              title={
+                <span className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">
+                  Income by category
+                </span>
+              }
+              trailing={
+                <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
+                  <span className="font-semibold text-brand-green dark:text-emerald-400">{fmt(totalReceived)}</span>
+                  <span>of {fmt(totalExpected)} expected</span>
+                </span>
+              }
+              className="overflow-hidden"
+              summaryPadding="compact"
+              bodyClassName=""
+            >
+              {rows}
+            </CollapsibleSection>
+          );
+        }
+
+        return (
+          <Card bordered className="overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
+              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-ink-50/65">
+                <span className="font-semibold text-brand-green dark:text-emerald-400">{fmt(totalReceived)}</span>
+                <span>of {fmt(totalExpected)} expected</span>
+              </div>
+            </div>
+            {rows}
+          </Card>
+        );
+      })()}
 
       {/* 2. Overall remaining bar */}
       <Card bordered className="px-6 py-4">

@@ -36,6 +36,7 @@ import CategoryLinksCard, { type CategoryLinkRow } from "@/components/budget/tar
 import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { listAssignableBuckets } from "@/lib/budget-methods/mapping";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import CollapsibleSection from "@/components/ui/CollapsibleSection";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -496,33 +497,29 @@ export default async function BudgetPage({
   const MAPPING_TABLE_METHODS: readonly string[] = ["zero_based", "fifty_thirty_twenty", "custom", "envelope"];
   const collapseClassicTools = method !== null && MAPPING_TABLE_METHODS.includes(method) && expenseBudgets.length === 0;
 
+  // ── "Plan" panel (UI consolidation) ────────────────────────────────────
+  // PayPeriodCard, the income surface (BudgetTargetsSection), and
+  // Ready-to-assign are the three "always-present planning" cards — none of
+  // them are the method dashboard or the classic editor, they're all just
+  // framing this month's numbers. Bundled into one collapsible panel (open
+  // by default) instead of three stacked full-width cards. Math/behavior
+  // for each is untouched; this only changes where they render.
+  const showPayPeriod = viewingCurrentMonth;
+  // Mirrors BudgetTargetsSection's own render condition for the editable
+  // IncomeSection card (excludes the partner/custom read-only branches,
+  // which render inline notices instead — see fix for the income-card
+  // duplication in BudgetEditor below).
+  const showsPrimaryIncomeCard =
+    !!methodCtx.method && methodCtx.setupComplete && !!methodCtx.setup &&
+    !methodCtx.isPartnerView && methodCtx.method !== "custom";
+  const showIncomeSurface = !!methodCtx.method && methodCtx.setupComplete && !!methodCtx.setup;
+  const showReadyToAssign = budgetableIncome > 0 || totalBudgeted > 0;
+  const showPlanPanel = showPayPeriod || showIncomeSurface || showReadyToAssign;
+
   const classicTools = (
     <>
-      {/* Ready-to-assign — the "give every dollar a job" reframe. The single
-          canonical summary surface: it's the action, not the recap. The
-          spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
-          progress bar inside BudgetEditor so the numbers can't disagree.
-          Only renders once there's income or a budget for the month. */}
-      {/* Pay-period overlay (Spec 3, Tier A) — live month only. */}
-      {viewingCurrentMonth && (
-        <PayPeriodCard
-          initialSchedule={paySchedule}
-          monthlyExpectedCents={budgetableIncome}
-          todayIso={todayIso}
-        />
-      )}
-
-      <ReadyToAssign
-        incomeCents={budgetableIncome}
-        receivedCents={totalIncome}
-        budgetedCents={totalBudgeted}
-        upcomingCents={upcomingReserved.totalCents}
-        upcomingLabels={upcomingReserved.labels}
-        // "Give every dollar a job" is zero-based vocabulary — pages framed
-        // for another method get neutral copy under their method section.
-        methodTone={method === null || method === "zero_based" ? "zero_based" : "neutral"}
-      />
-
+      {/* The spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
+          progress bar inside BudgetEditor so the numbers can't disagree. */}
       <BudgetEditor
         budgets={expenseBudgets}
         incomeBudgets={incomeBudgets}
@@ -535,6 +532,12 @@ export default async function BudgetPage({
         month={activeMonth}
         monthStart={monthStart}
         coverCategoryId={cover}
+        // The Plan panel above already shows the editable "monthly income"
+        // card (IncomeSection) when one applies — demote this editor's own
+        // per-category income breakdown to a compact, collapsed-by-default
+        // subsection so the two don't read as two competing "Income" cards.
+        // Nothing about the income editing itself changes.
+        compactIncomeCard={showsPrimaryIncomeCard}
       />
 
       {/* Sinking funds — per-category savings targets with a suggested monthly
@@ -647,12 +650,47 @@ export default async function BudgetPage({
         />
       )}
 
-      {/* Income card + read-only notices (partner view / coach-managed
-          custom). Method targets are edited inline on the dashboards above;
-          the income card broadcasts targets-refresh events so they
-          reconcile after a save. Renders nothing without a completed
-          setup. */}
-      <BudgetTargetsSection ctx={methodCtx} />
+      {/* "Plan" panel (fix for the 10-stacked-cards audit finding): the
+          pay-period overlay, the editable monthly-income card (partner/
+          custom read-only notices included), and Ready-to-assign — bundled
+          into one collapsible panel, open by default, instead of three
+          separate full-width cards. Method targets are edited inline on the
+          dashboards above; the income card broadcasts targets-refresh events
+          so they reconcile after a save. */}
+      {showPlanPanel && (
+        <CollapsibleSection
+          title="Plan"
+          defaultOpen
+          bodyClassName="px-0 pb-5 pt-1 space-y-4 border-t border-stone-100 dark:border-white/8 [&>*]:mx-5"
+        >
+            {/* Pay-period overlay (Spec 3, Tier A) — live month only. */}
+            {showPayPeriod && (
+              <PayPeriodCard
+                initialSchedule={paySchedule}
+                monthlyExpectedCents={budgetableIncome}
+                todayIso={todayIso}
+              />
+            )}
+
+            <BudgetTargetsSection ctx={methodCtx} />
+
+            {/* Ready-to-assign — the "give every dollar a job" reframe. The
+                single canonical summary surface: it's the action, not the
+                recap. Only renders once there's income or a budget for the
+                month. */}
+            <ReadyToAssign
+              incomeCents={budgetableIncome}
+              receivedCents={totalIncome}
+              budgetedCents={totalBudgeted}
+              upcomingCents={upcomingReserved.totalCents}
+              upcomingLabels={upcomingReserved.labels}
+              // "Give every dollar a job" is zero-based vocabulary — pages
+              // framed for another method get neutral copy under their
+              // method section.
+              methodTone={method === null || method === "zero_based" ? "zero_based" : "neutral"}
+            />
+        </CollapsibleSection>
+      )}
 
       {/* Category-links manager (migration 0098): the "one dropdown" rules —
           which ledger category auto-assigns which bucket. */}
@@ -677,26 +715,24 @@ export default async function BudgetPage({
           this grid IS that method's day-to-day surface. */}
       {collapseClassicTools ? (
         // A ?cover= deep link targets the classic editor — arrive expanded.
-        <details
-          open={cover ? true : undefined}
-          className="group rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 shadow-sm"
-        >
-          <summary className="cursor-pointer list-none px-5 py-4 flex items-center justify-between min-h-[44px]">
+        <CollapsibleSection
+          title={
             <span>
-              <span className="text-sm font-bold text-brand-black dark:text-ink-50">
-                Category budgets (optional)
+              <span className="block text-sm font-bold text-brand-black dark:text-ink-50">
+                Category budgets, sinking funds &amp; more (optional)
               </span>
-              <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
+              <span className="block text-xs font-normal text-gray-500 dark:text-ink-50/65 mt-0.5">
                 Your method already tracks spending above. Open this to ALSO set classic
-                per-category monthly limits with rollover — an extra layer, not required.
+                per-category monthly limits with rollover, plus sinking funds for irregular
+                costs — extra layers, not required.
               </span>
             </span>
-            <span aria-hidden className="text-gray-400 transition-transform group-open:rotate-90">›</span>
-          </summary>
-          <div className="px-0 pb-5 pt-1 space-y-6 border-t border-stone-100 dark:border-white/8 [&>*]:mx-5">
+          }
+          defaultOpen={!!cover}
+          bodyClassName="px-0 pb-5 pt-1 space-y-6 border-t border-stone-100 dark:border-white/8 [&>*]:mx-5"
+        >
             {classicTools}
-          </div>
-        </details>
+        </CollapsibleSection>
       ) : (
         classicTools
       )}

@@ -31,19 +31,29 @@
  *      renewals/updates and duplicate deliveries are no-ops.
  *
  * Caps & guards mirror the consumer program: COACH_REFERRAL_ANNUAL_CAP
- * rewarded rows per referrer per rolling year (over-cap → `capped`, never
+ * rewarded rows per referrer per rolling year (enforced INSIDE the claim
+ * UPDATE — concurrent grants can't overshoot; over-cap → `capped`, never
  * rewarded later); the reward NEVER fires on trial start. Discounts go
  * through the billing-provider abstraction (provider.applyReferralDiscount is
  * subscription-generic — a Paddle discount attaches to any subscription) —
  * the webhook remains the only writer of `coach_subscriptions` rows; a
- * discount is provider-side state. NOTE: the 100% discount applies to the
+ * discount is provider-side state. The provider holds ONE discount slot per
+ * subscription and never overwrites an occupied one — a skipped/failed side
+ * is recorded in `*_discount_applied`, the notification copy says the truth,
+ * and a provider FAILURE alerts the admin (claim-first means nothing
+ * retries). NOTE: the 100% discount applies to the
  * whole next invoice, which for a coach carrying sponsored-seat OVERAGE also
  * comps that month's overage quantity — documented + accepted for v1
  * (specs/subscriptions-and-billing.md §Referral program).
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { ensureReferralCode, getReferrerByCode } from "@/lib/referrals";
+import {
+  ensureReferralCode,
+  getReferrerByCode,
+  notifyAdminOfReferralDiscountFailure,
+  type ReferralDiscountOutcome,
+} from "@/lib/referrals";
 import { notify } from "@/lib/notifications";
 import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
@@ -179,34 +189,32 @@ export async function grantCoachReferralRewardIfEligible(
       .first<{ id: string; referrer_user_id: string; code: string }>();
     if (!referral) return;
 
+    // CLAIM the row (pending → rewarded) with the rolling-year cap enforced
+    // INSIDE the same UPDATE — one atomic write covers both races: concurrent
+    // deliveries for this referee (loser sees changes = 0, row no longer
+    // pending) and two different referred coaches converting at once (the
+    // subquery blocks the claim that would overshoot the cap).
     const yearAgo = new Date(Date.now() - 365 * 86_400_000).toISOString();
-    const capRow = await env.DB_CORE
-      .prepare(
-        `SELECT COUNT(*) AS cnt FROM coach_referrals
-         WHERE referrer_user_id = ? AND status = 'rewarded' AND rewarded_at >= ?`,
-      )
-      .bind(referral.referrer_user_id, yearAgo)
-      .first<{ cnt: number }>();
-    if ((capRow?.cnt ?? 0) >= COACH_REFERRAL_ANNUAL_CAP) {
-      await env.DB_CORE
-        .prepare(`UPDATE coach_referrals SET status = 'capped' WHERE id = ? AND status = 'pending'`)
-        .bind(referral.id)
-        .run();
-      log.info("coach_referral_capped", { referralId: referral.id });
-      return;
-    }
-
-    // CLAIM the row first (pending → rewarded) so two concurrent webhook
-    // deliveries can't double-apply discounts; the loser sees changes = 0.
     const claim = await env.DB_CORE
       .prepare(
         `UPDATE coach_referrals SET status = 'rewarded',
            rewarded_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND status = 'pending'`,
+         WHERE id = ? AND status = 'pending'
+           AND (SELECT COUNT(*) FROM coach_referrals
+                WHERE referrer_user_id = ? AND status = 'rewarded' AND rewarded_at >= ?) < ?`,
       )
-      .bind(referral.id)
+      .bind(referral.id, referral.referrer_user_id, yearAgo, COACH_REFERRAL_ANNUAL_CAP)
       .run();
-    if ((claim.meta?.changes ?? 0) === 0) return;
+    if ((claim.meta?.changes ?? 0) === 0) {
+      // Duplicate delivery already claimed it (row no longer pending) or the
+      // cap blocked the claim (row still pending — stamp `capped` for audit).
+      const capped = await env.DB_CORE
+        .prepare(`UPDATE coach_referrals SET status = 'capped' WHERE id = ? AND status = 'pending'`)
+        .bind(referral.id)
+        .run();
+      if ((capped.meta?.changes ?? 0) > 0) log.info("coach_referral_capped", { referralId: referral.id });
+      return;
+    }
 
     const [refereeSub, referrerSub] = await Promise.all([
       loadPaidCoachSub(env, refereeCoachId),
@@ -218,51 +226,72 @@ export async function grantCoachReferralRewardIfEligible(
 
     // Coach plans are monthly-only, so both sides take the "monthly" (100%
     // off next billing period) shape of the subscription-generic discount.
-    let refereeApplied = false;
-    if (refereeSub) {
+    const applyTo = async (
+      side: "referee" | "referrer",
+      sub: { ref: string } | null,
+    ): Promise<ReferralDiscountOutcome> => {
+      if (!sub) return "no_paid_sub";
       try {
-        await provider.applyReferralDiscount(refereeSub.ref, "monthly");
-        refereeApplied = true;
+        const res = await provider.applyReferralDiscount(sub.ref, "monthly");
+        if (res.applied) return "applied";
+        // Single provider discount slot occupied — skipped, never overwritten.
+        log.warn("coach_referral_discount_skipped_existing", { referralId: referral.id, side });
+        return "existing_discount";
       } catch (err) {
-        log.error("coach_referral_referee_discount_failed", { referralId: referral.id, err });
+        log.error("coach_referral_discount_failed", { referralId: referral.id, side, err });
+        await notifyAdminOfReferralDiscountFailure(env, {
+          program: "coach", referralId: referral.id, side, subscriptionRef: sub.ref,
+        });
+        return "provider_error";
       }
-    }
-    let referrerApplied = false;
-    if (referrerSub) {
-      try {
-        await provider.applyReferralDiscount(referrerSub.ref, "monthly");
-        referrerApplied = true;
-      } catch (err) {
-        log.error("coach_referral_referrer_discount_failed", { referralId: referral.id, err });
-      }
-    }
+    };
+
+    const refereeOutcome  = await applyTo("referee", refereeSub);
+    const referrerOutcome = await applyTo("referrer", referrerSub);
 
     await env.DB_CORE
       .prepare(
         `UPDATE coach_referrals SET referee_discount_applied = ?, referrer_discount_applied = ?
          WHERE id = ?`,
       )
-      .bind(refereeApplied ? 1 : 0, referrerApplied ? 1 : 0, referral.id)
+      .bind(refereeOutcome === "applied" ? 1 : 0, referrerOutcome === "applied" ? 1 : 0, referral.id)
       .run();
 
     // Bell + push both sides (type `system` + subtype — same shape as the
     // consumer reward; billing-ish, so NOT gated by the milestones pref).
+    // Copy tells the truth per outcome — a free month is only promised when
+    // the discount is actually attached.
+    const referrerBody =
+      referrerOutcome === "applied"
+        ? "A coach you referred is now on a paid plan — your next month of Compound for Coaches is on us."
+        : referrerOutcome === "existing_discount"
+          ? "A coach you referred is now on a paid plan! Your subscription already carries a discount, so this reward couldn't be stacked on top of it."
+          : referrerOutcome === "provider_error"
+            ? "A coach you referred is now on a paid plan! We hit a snag applying your free month — our team is on it."
+            : "A coach you referred is now on a paid plan! Your free month applies once you're on an active coach plan.";
     await notify({
       userId:    referral.referrer_user_id,
       type:      "system",
       title:     "Your coach referral just paid off 🎉",
-      body: referrerApplied
-        ? "A coach you referred is now on a paid plan — your next month of Compound for Coaches is on us."
-        : "A coach you referred is now on a paid plan! Your free month applies once you're on an active coach plan.",
+      body:      referrerBody,
       actionUrl: "/coach/settings?tab=refer",
       metadata:  { subtype: "coach_referral_reward", referral_id: referral.id },
       dedupeId:  `coach-referral-reward-${referral.id}-referrer`,
     }, env).catch(() => null);
+
+    const refereeBody =
+      refereeOutcome === "applied"
+        ? "You joined through another coach's link, so your next month of Compound for Coaches is on us. It'll show on your upcoming invoice automatically."
+        : refereeOutcome === "existing_discount"
+          ? "You joined through another coach's link! Your subscription already carries a discount, so we've kept that one in place — the referral reward can't be stacked on top of it."
+          : "You joined through another coach's link! We hit a snag applying your welcome reward — our team is on it.";
     await notify({
       userId:    refereeCoachId,
       type:      "system",
-      title:     "Welcome gift: a free month 🎉",
-      body:      "You joined through another coach's link, so your next month of Compound for Coaches is on us. It'll show on your upcoming invoice automatically.",
+      title: refereeOutcome === "applied"
+        ? "Welcome gift: a free month 🎉"
+        : "Thanks for joining through another coach 🎉",
+      body:      refereeBody,
       actionUrl: "/coach/settings?tab=billing",
       metadata:  { subtype: "coach_referral_reward", referral_id: referral.id },
       dedupeId:  `coach-referral-reward-${referral.id}-referee`,
@@ -275,14 +304,14 @@ export async function grantCoachReferralRewardIfEligible(
       resourceType: "coach_referral",
       resourceId:   referral.id,
       success:      true,
-      metadata:     { refereeApplied, referrerApplied },
+      metadata:     { refereeOutcome, referrerOutcome },
     });
     track(env, "referral_rewarded", {
       userId:   referral.referrer_user_id,
       coachId:  referral.referrer_user_id,
       metadata: { audience: "coach" },
     });
-    log.info("coach_referral_rewarded", { referralId: referral.id, refereeApplied, referrerApplied });
+    log.info("coach_referral_rewarded", { referralId: referral.id, refereeOutcome, referrerOutcome });
   } catch (err) {
     log.error("grant_coach_referral_failed", { refereeCoachId, err });
   }

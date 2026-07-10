@@ -119,11 +119,8 @@ export default function MfaScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="" />
-      <View className="flex-1 px-6 pt-12">
-        <Text className="mb-2 font-sans text-3xl font-bold text-foreground">
-          Enter your 6-digit code
-        </Text>
+      <Header title="Enter your 6-digit code" />
+      <View className="flex-1 px-6 pt-8">
         <Text className="mb-8 font-sans text-base text-muted-foreground">
           Open your authenticator app and enter the code for Compound.
         </Text>

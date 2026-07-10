@@ -85,7 +85,7 @@ export default function UpgradeToPlus({
         {feature} Is a Plus Feature
       </h2>
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
-        {description ?? "Upgrade to Compound Plus to unlock advanced planning, investing, and tax tools."}
+        {description ?? "Upgrade to Compound Plus to unlock advanced planning, investing, bill-tracking, and tax tools."}
       </p>
       <Button type="button" onClick={upgrade} loading={loading} variant="primary" size="md">
         {loading ? "Starting checkout…" : "Upgrade to Plus"}

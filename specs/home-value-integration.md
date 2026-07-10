@@ -109,10 +109,12 @@ source('initial'|'auto'|'manual_refresh'), created_at`. Indexed by
 
 **Preview** — `POST /api/home-value/estimate` `{ line1, city?, state?, postalCode? }`:
 fetches an estimate, persists nothing (so the user sees the number first). Rate
-limited per user + IP (each call costs a lookup).
+limited per user + IP (each call costs a lookup). Estimate lookup is de-duped
+against an immediately-following Link/Add call — see §Cost.
 
 **Link** — `POST /api/accounts/[id]/home-value` `{ address }`: confirms the
-account is an eligible property, fetches an estimate, persists the encrypted
+account is an eligible property, fetches an estimate (de-duped against a prior
+Preview for the same address — see §Cost), persists the encrypted
 address + first `initial` estimate row + the balance, enables auto-sync. 201
 with the link status. **Re-POSTing on an already-linked property re-points it
 to the new address and re-estimates** — this is the "Change address" path (the
@@ -166,6 +168,34 @@ One auto refresh per account per month, so monthly spend ≈ auto-sync accounts 
 estimated $/mo and per-user outliers (>10 auto-sync properties). Manual refreshes
 add a per-user/account rate-limited amount on top.
 
+**Preview→commit de-dupe cache (2026-07-10 cost audit).** The "preview, then
+commit" flows — `previewHomeValue` → `addHomeWithValue`/`linkHomeValue` (web
+Server Actions) and their REST mirrors (`POST /api/home-value/estimate` →
+`POST /api/accounts/[id]/home-value`) — were each independently billing a
+provider lookup for the IDENTICAL address seconds apart (an "Add a Home" cost
+double-billing every home added). `estimateByAddressCached`
+([lib/home-value/cached-estimate.ts](../lib/home-value/cached-estimate.ts))
+wraps `getHomeValueProvider().estimateByAddress()` in a KV read-through cache
+(`env.KV_CACHE`, **TTL 600s**) so a preview immediately followed by a commit
+costs exactly one provider call. Key = `homeval:` + a SHA-256 hash of the
+NORMALIZED address (lowercased, trimmed, whitespace-collapsed
+`line1|city|state|postalCode`, using the already schema-parsed fields).
+Deliberately **NOT per-user** — an AVM estimate is a provider figure for an
+address, not user-specific data, so two household members (or a web preview
+followed by a mobile commit, or vice versa) requesting the same address within
+the window also dedupe onto one provider call; this falls out of the key
+shape rather than being a behavior any caller depends on. Only a **successful**
+estimate is cached — a thrown `HomeValueError` (rate-limited, not-found,
+transient, …) always propagates uncached, so the very next attempt retries the
+live provider instead of replaying a failure for the TTL. The Plus-tier gate,
+rate limits, and account ownership/eligibility checks all run at every call
+site **before** the cache lookup — the cache sits strictly inside those gates
+and can never be used to bypass one. **Not used** by the monthly refresh cron
+([lib/home-value/refresh.ts](../lib/home-value/refresh.ts)) or the manual
+"Refresh now" action/route (`refreshHomeValue`,
+`POST /api/accounts/[id]/home-value/sync`) — both exist specifically to fetch
+a fresh value on demand, so they call the provider directly, uncached.
+
 ## Web ↔ Mobile parity
 
 REST surface is the shared contract (shapes in
@@ -179,7 +209,9 @@ REST surface is the shared contract (shapes in
 - Provider: [lib/home-value/provider.ts](../lib/home-value/provider.ts),
   [index.ts](../lib/home-value/index.ts),
   [providers/rentcast.ts](../lib/home-value/providers/rentcast.ts),
-  [http.ts](../lib/home-value/http.ts), [refresh.ts](../lib/home-value/refresh.ts)
+  [http.ts](../lib/home-value/http.ts), [refresh.ts](../lib/home-value/refresh.ts),
+  [cached-estimate.ts](../lib/home-value/cached-estimate.ts) (preview→commit
+  de-dupe cache — see §Cost)
 - Mutations: [lib/mutations/home-value.ts](../lib/mutations/home-value.ts)
 - Routes: `app/api/home-value/estimate`, `app/api/accounts/[id]/home-value`
   (+ `/sync`), `app/api/jobs/home-value-refresh`

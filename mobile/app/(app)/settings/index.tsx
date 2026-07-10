@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { ScrollView, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
@@ -19,10 +19,9 @@ import { ApiError } from "@/lib/api";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { StepUpSheet } from "@/components/StepUpSheet";
-import { ActionSheet, useToast } from "@/components/ui";
+import { ActionSheet, SegmentedControl, SettingsRow, SettingsSection, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { useTheme, type ThemeMode } from "@/contexts/ThemeContext";
-import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const PLAN_LABEL: Record<string, string> = {
   free_trial: "Free trial",
@@ -31,96 +30,26 @@ const PLAN_LABEL: Record<string, string> = {
   legacy_free: "Free (legacy)",
 };
 
-function Row({
-  label,
-  value,
-  onPress,
-  right,
-  danger = false,
-}: {
-  label: string;
-  value?: string | null;
-  onPress?: () => void;
-  right?: React.ReactNode;
-  danger?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole={onPress ? "button" : undefined}
-      onPress={onPress}
-      disabled={!onPress}
-      className={`flex-row items-center justify-between border-b border-border px-4 ${onPress ? "active:bg-muted" : ""}`}
-      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
-    >
-      <Text
-        className="flex-1 font-sans text-base"
-        style={{ color: danger ? colors.danger : colors.foreground }}
-      >
-        {label}
-      </Text>
-      {right ??
-        (value !== undefined ? (
-          <Text className="font-sans text-sm text-muted-foreground" numberOfLines={1}>
-            {value ?? "—"}
-          </Text>
-        ) : (
-          <Text className="font-sans text-lg text-muted-foreground">›</Text>
-        ))}
-    </Pressable>
-  );
-}
-
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
 
-/** Segmented System/Light/Dark picker. "System" follows the device theme. */
-function AppearancePicker() {
+/** Theme row — label + System/Light/Dark segmented control. "System" follows
+ *  the device theme. */
+function AppearanceRow() {
   const { mode, setMode } = useTheme();
   return (
     <View
-      className="flex-row items-center border-b border-border px-4 py-2"
-      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
+      className="flex-row items-center justify-between border-b border-border px-4 py-2"
+      style={{ backgroundColor: colors.surface }}
     >
       <Text className="flex-1 font-sans text-base" style={{ color: colors.foreground }}>
         Theme
       </Text>
-      <View className="flex-row overflow-hidden rounded-lg border border-border">
-        {THEME_OPTIONS.map((opt) => {
-          const selected = mode === opt.value;
-          return (
-            <Pressable
-              key={opt.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                setMode(opt.value);
-              }}
-              className={selected ? "bg-primary" : "bg-surface"}
-              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 14 }}
-            >
-              <Text
-                className="font-sans text-sm font-medium"
-                style={{ color: selected ? colors.onPrimary : colors.mutedForeground }}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <SegmentedControl options={THEME_OPTIONS} value={mode} onChange={setMode} accessibilityLabel="Theme" />
     </View>
-  );
-}
-
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-      {children}
-    </Text>
   );
 }
 
@@ -201,83 +130,91 @@ export default function SettingsScreen() {
     <Screen>
       <Header title="Settings" />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        <SectionTitle>Account</SectionTitle>
-        <Row label="Profile" onPress={() => router.push("/(app)/settings/profile")} />
-        <Row label="Email" value={user?.email ?? "—"} />
-        <Row label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
+        <SettingsSection title="Account" topClassName="mt-2">
+          <SettingsRow label="Profile" onPress={() => router.push("/(app)/settings/profile")} />
+          <SettingsRow label="Email" value={user?.email ?? "—"} />
+          <SettingsRow
+            label={memberCount > 1 ? `${memberCount} members` : "Just you"}
+            onPress={() => router.push("/(app)/settings/household")}
+          />
+          <SettingsRow label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
+        </SettingsSection>
 
-        <SectionTitle>Subscription</SectionTitle>
-        <Row
-          label={PLAN_LABEL[subscription?.plan ?? ""] ?? "No plan"}
-          value={
-            subscription?.currentPeriodEndsAt
-              ? `Renews ${formatDate(subscription.currentPeriodEndsAt)}`
-              : subscription?.trialEndsAt
-                ? `Trial ends ${formatDate(subscription.trialEndsAt)}`
-                : null
-          }
-        />
-        <Row label="Plan Details" onPress={() => router.push("/(app)/settings/subscription")} />
+        <SettingsSection title="Subscription">
+          <SettingsRow
+            label={PLAN_LABEL[subscription?.plan ?? ""] ?? "No plan"}
+            value={
+              subscription?.currentPeriodEndsAt
+                ? `Renews ${formatDate(subscription.currentPeriodEndsAt)}`
+                : subscription?.trialEndsAt
+                  ? `Trial ends ${formatDate(subscription.trialEndsAt)}`
+                  : null
+            }
+          />
+          <SettingsRow label="Plan Details" onPress={() => router.push("/(app)/settings/subscription")} />
+        </SettingsSection>
 
-        <SectionTitle>Household</SectionTitle>
-        <Row
-          label={memberCount > 1 ? `${memberCount} members` : "Just you"}
-          onPress={() => router.push("/(app)/settings/household")}
-          right={<Text className="font-sans text-lg text-muted-foreground">›</Text>}
-        />
+        <SettingsSection title="Money">
+          <SettingsRow label="Budget Method" onPress={() => router.push("/(app)/settings/budget-method")} />
+          {/* Budget targets are edited from the Budget tab (web parity,
+              2026-06-12) — the screens live on, reached from there. */}
+          <SettingsRow label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
+          <SettingsRow label="Auto-Categorization Rules" onPress={() => router.push("/(app)/settings/rules")} />
+          <SettingsRow
+            label="Never Auto-Categorize"
+            onPress={() => router.push("/(app)/settings/auto-categorize")}
+          />
+          <SettingsRow label="Pay Schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
+          <SettingsRow label="Tax Summary" onPress={() => router.push("/(app)/taxes")} />
+          <SettingsRow label="Interest Paid" onPress={() => router.push("/(app)/interest")} />
+          <SettingsRow label="Compound Calculator" onPress={() => router.push("/(app)/calculator")} />
+        </SettingsSection>
 
-        <SectionTitle>Money</SectionTitle>
-        <Row label="Budget Method" onPress={() => router.push("/(app)/settings/budget-method")} />
-        {/* Budget targets are edited from the Budget tab (web parity,
-            2026-06-12) — the screens live on, reached from there. */}
-        <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
-        <Row label="Auto-Categorization Rules" onPress={() => router.push("/(app)/settings/rules")} />
-        <Row label="Never Auto-Categorize" onPress={() => router.push("/(app)/settings/auto-categorize")} />
-        <Row label="Pay Schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
-        <Row label="Tax Summary" onPress={() => router.push("/(app)/taxes")} />
-        <Row label="Interest Paid" onPress={() => router.push("/(app)/interest")} />
-        <Row label="Compound Calculator" onPress={() => router.push("/(app)/calculator")} />
+        <SettingsSection title="Preferences">
+          <AppearanceRow />
+          <SettingsRow
+            label="Notification Preferences"
+            onPress={() => router.push("/(app)/settings/notifications")}
+          />
+        </SettingsSection>
 
-        <SectionTitle>Appearance</SectionTitle>
-        <AppearancePicker />
+        <SettingsSection title="Security">
+          <SettingsRow
+            label={`${biometric.label} unlock`}
+            right={
+              <Switch
+                value={biometric.enabled}
+                disabled={!biometric.isAvailable}
+                onValueChange={(v) => void biometric.setEnabled(v)}
+                trackColor={{ true: colors.primary }}
+              />
+            }
+          />
+          <SettingsRow label="Active Sessions" onPress={() => router.push("/(app)/settings/security")} />
+        </SettingsSection>
 
-        <SectionTitle>Security</SectionTitle>
-        <Row
-          label={`${biometric.label} unlock`}
-          right={
-            <Switch
-              value={biometric.enabled}
-              disabled={!biometric.isAvailable}
-              onValueChange={(v) => void biometric.setEnabled(v)}
-              trackColor={{ true: colors.primary }}
-            />
-          }
-        />
-        <Row label="Active Sessions" onPress={() => router.push("/(app)/settings/security")} />
-
-        <SectionTitle>Notifications</SectionTitle>
-        <Row label="Notification Preferences" onPress={() => router.push("/(app)/settings/notifications")} />
-
-        <SectionTitle>Data</SectionTitle>
-        <Row label={exporting ? "Preparing export..." : "Export this month (CSV)"} onPress={() => void exportData()} />
-        <Row
-          label={archiveRequesting ? "Requesting archive..." : "Request full data archive"}
-          onPress={() => setArchiveFormatOpen(true)}
-        />
-        <Row label="Delete my account" danger onPress={() => setDeleteWarnOpen(true)} />
-
-        <SectionTitle>Legal</SectionTitle>
-        <Row
-          label="Privacy Policy"
-          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
-        />
-        <Row
-          label="Terms of Service"
-          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
-        />
-
-        <SectionTitle>About</SectionTitle>
-        <Row label="Version" value={`${version} (${profile ? "signed in" : "guest"})`} />
+        <SettingsSection title="Data & Legal">
+          <SettingsRow
+            label={exporting ? "Preparing export..." : "Export this month (CSV)"}
+            onPress={() => void exportData()}
+          />
+          <SettingsRow
+            label={archiveRequesting ? "Requesting archive..." : "Request full data archive"}
+            onPress={() => setArchiveFormatOpen(true)}
+          />
+          <SettingsRow label="Delete my account" danger onPress={() => setDeleteWarnOpen(true)} />
+          <SettingsRow
+            label="Privacy Policy"
+            external
+            onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
+          />
+          <SettingsRow
+            label="Terms of Service"
+            external
+            onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
+          />
+          <SettingsRow label="Version" value={`${version} (${profile ? "signed in" : "guest"})`} />
+        </SettingsSection>
       </ScrollView>
 
       <ActionSheet

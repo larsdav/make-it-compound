@@ -14,8 +14,17 @@
  *   • Users with > 5 active Plaid Items (outlier per user)
  *   • Households with > 20 connected accounts on one shared subscription
  *     (count-based early warning)
- *   • Households whose estimated Plaid $/mo (by product mix) reaches their net
- *     subscription revenue — margin-NEGATIVE households (the actionable signal)
+ *   • Households whose estimated Plaid $/mo (by product mix AND resolved plan
+ *     tier — Recurring/Investments only bill on Plus households) reaches
+ *     their tier's net subscription revenue — margin-NEGATIVE households
+ *     (the actionable signal)
+ *   • Non-Plus users/households still showing Plaid-sourced investment
+ *     holdings or recurring-stream rows — Plaid bills these PRODUCTS at the
+ *     Item level until explicitly detached, so a Plus→Base downgrade doesn't
+ *     stop the charge just because our code stopped calling them (detect-only)
+ *   • Workers AI daily-call budget (lib/ai/budget.ts) crossing 80% of its cap
+ *     on today's or yesterday's count — catches a runaway loop/retry storm
+ *     before every AI surface silently degrades to its deterministic fallback
  *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
  *     still active — we keep paying Plaid for nothing)
  *   • Zero-account "zombie" Plaid Items (active Item, no accounts — a re-link
@@ -43,11 +52,35 @@ import { writeMetric } from "@/lib/analytics/metric";
 import { resendPlanLimit } from "@/lib/email/plan-limit";
 import { decryptAccountMask } from "@/lib/encryption";
 import { isEntitledToApp, type OwnSubRow } from "@/lib/billing/entitlement";
+import { allLedgerShards } from "@/lib/db/ledger";
+import {
+  type PlaidCostEnvVars,
+  type PlaidCostRates,
+  resolvePlaidCostRates,
+  estimateHouseholdPlaidCost,
+  isHouseholdMarginNegative,
+  isGrantingPlusTier,
+  HOUSEHOLD_MARGIN_ALERT_FRACTION,
+} from "@/lib/plaid/cost-model";
+
+// Re-exported for backward compatibility — these used to be defined locally
+// in this file; lib/plaid/cost-model.ts is now the single source of truth
+// (shared with lib/admin/metrics.ts, which reads the same env flags from
+// process.env instead of a Worker env object).
+export {
+  resolvePlaidCostRates,
+  estimateHouseholdPlaidCost,
+  isHouseholdMarginNegative,
+  type PlaidCostRates,
+};
 
 const log = logger.child({ module: "cron.cost-alerts" });
 
-export interface CostAlertEnv {
+export interface CostAlertEnv extends PlaidCostEnvVars {
   DB_CORE:               D1Database;
+  /** compound-ledger — used by detectPlaidProductRatchet (account_holdings,
+   *  recurring_streams), via allLedgerShards(env) — never read directly. */
+  DB_LEDGER:             D1Database;
   DB_AUDIT:              D1Database;
   /** compound-cache — used by checkEnrichFailures to surface Plaid Enrich
    *  health. */
@@ -57,17 +90,13 @@ export interface CostAlertEnv {
   ADMIN_ALERT_EMAIL?:    string;
   ANALYTICS?:            import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:          string;
-  // Plaid cost model — used by checkHouseholdMargin to estimate $/household.
-  PLAID_COST_PER_ACCOUNT?:   string; // USD/account/mo base (default 0.30)
-  PLAID_RECURRING_ENABLED?:  string; // "true" → +0.15/account
-  PLAID_INVESTMENTS_ENABLED?: string; // "true" → +0.18/investment account
-  /** Net monthly revenue per consumer sub (after processor fees) used as the
-   *  margin denominator. Override per-pricing; default 10.90 — recalibrate to the
-   *  current Base price ($9.99/mo as of the 2026-06-24 repricing) net of Paddle. */
-  NET_REVENUE_PER_SUB_USD?:  string;
   // Home-value (AVM) integration cost model — used by checkHomeValueCost.
   HOME_VALUE_ENABLED?:        string; // "true" → integration live
   HOME_VALUE_COST_PER_LOOKUP?: string; // USD per AVM call (default 0.20)
+  /** Workers AI daily-call cap override — mirrors lib/ai/budget.ts's
+   *  AI_DAILY_CALL_CAP (default 10,000; duplicated, not imported — see
+   *  checkAiUsage). Used only by checkAiUsage. */
+  AI_DAILY_CALL_CAP?: string;
 }
 
 interface Alert {
@@ -100,20 +129,16 @@ const PLAID_ITEMS_PER_USER    = 5;
  * on the owner's one subscription but links their own Plaid accounts, so cost
  * scales per-member while revenue is flat — the per-user item check above
  * (keyed on user_id) misses this entirely. At $0.30/account, 20 accounts ≈
- * $6/mo of Plaid against a single $9.99 sub (~60% of revenue). A legit maxed
- * 6-person household sits near here; anything well past it is worth a look.
+ * $6/mo of Plaid against a single $9.99 Base sub (~60-70% of net revenue).
+ * The household cap is 2 members (a couple — MAX_HOUSEHOLD_MEMBERS in
+ * lib/household.ts, lowered from 6 on 2026-06-24); a generous 2-person
+ * household at ~10 accounts each still sits well under this threshold, so 20
+ * is already a meaningful outlier regardless of household size.
  */
 const HOUSEHOLD_ACCOUNTS_THRESHOLD = 20;
-/** Plaid per-account monthly rates (fallbacks; PLAID_COST_PER_ACCOUNT overrides
- *  the base). Recurring/Investments are added only when their flag is on. */
-const PLAID_BASE_COST_DEFAULT    = 0.30;
-const PLAID_RECURRING_COST       = 0.15;
-const PLAID_INVESTMENTS_COST     = 0.18;
-/** Default net monthly revenue per consumer sub (after ~Paddle fees). */
-const NET_REVENUE_PER_SUB_DEFAULT = 10.90;
-/** Alert when a household's estimated Plaid cost reaches this fraction of its
- *  net revenue. 1.0 = cost ≥ revenue → the household is margin-negative. */
-const HOUSEHOLD_MARGIN_ALERT_FRACTION = 1.0;
+// Plaid per-account rates, the Paddle fee constants, and the household margin
+// fraction now live in lib/plaid/cost-model.ts (imported above) — the single
+// source of truth shared with lib/admin/metrics.ts.
 const D1_WARN_BYTES           = 8 * 1024 ** 3;   // 8 GB
 const D1_SHARD_BYTES          = 9.5 * 1024 ** 3; // 9.5 GB
 /** Home-value AVM cost: per-lookup USD (RentCast-ish) + account-count tripwires.
@@ -123,6 +148,18 @@ const HOME_VALUE_ACCOUNT_TRIPWIRES       = [250, 1_000, 5_000];
 /** Per-user auto-sync property outlier — more than this is worth a look (a
  *  normal user has 1, maybe a handful for a small landlord). */
 const HOME_VALUE_PER_USER_THRESHOLD = 10;
+/** Workers AI daily-call budget usage tripwire (checkAiUsage) — 80%, same
+ *  threshold convention as the other usage checks in this file. */
+const AI_USAGE_THRESHOLD = 0.80;
+/**
+ * Mirrors lib/ai/budget.ts's DEFAULT_DAILY_CALL_CAP. That constant isn't
+ * exported (a deliberate, self-contained circuit breaker module we don't
+ * modify), so this is a documented duplication, not a shared import — keep
+ * the two values in sync by hand if the real cap default ever changes.
+ */
+const AI_DAILY_CALL_CAP_DEFAULT = 10_000;
+/** Bound on distinct users scanned per table by detectPlaidProductRatchet. */
+const RATCHET_SCAN_LIMIT = 500;
 
 function currentPeriodMonth(): string {
   return new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -136,6 +173,10 @@ async function checkPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void
     .first<{ n: number }>();
   const count = row?.n ?? 0;
   writeMetric(env, "cost.plaid_items", { value: count });
+  // Conservative blended per-account rate (rates.otherCost = the Plus-tier
+  // rate) — this check doesn't know each account's tier, so it assumes the
+  // worst case rather than understating spend.
+  const rates = resolvePlaidCostRates(env);
   for (const t of PLAID_ITEM_TRIPWIRES) {
     if (count >= t) {
       alerts.push({
@@ -143,7 +184,7 @@ async function checkPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void
         threshold: t,
         observed:  count,
         subject:   `Plaid Items crossed ${t.toLocaleString()}`,
-        body:      `<p>You now have <strong>${count.toLocaleString()}</strong> active Plaid Items, crossing the ${t.toLocaleString()} tripwire. Re-evaluate the per-Item Plaid contract — at $0.30/account and ~4 accounts/Item, this is roughly <strong>$${(count * 4 * 0.30).toFixed(0)}/mo</strong> in Plaid spend.</p>`,
+        body:      `<p>You now have <strong>${count.toLocaleString()}</strong> active Plaid Items, crossing the ${t.toLocaleString()} tripwire. Re-evaluate the per-Item Plaid contract — at up to $${rates.otherCost.toFixed(2)}/account (conservative estimate, assumes Plus-tier product adders) and ~4 accounts/Item, this is roughly <strong>$${(count * 4 * rates.otherCost).toFixed(0)}/mo</strong> in Plaid spend.</p>`,
       });
     }
   }
@@ -242,13 +283,15 @@ async function checkUsersOverItemThreshold(env: CostAlertEnv, alerts: Alert[]): 
 }
 
 /**
- * Per-household connected-account check. A household bundles up to 6 people on
- * ONE subscription, each able to link their own Plaid accounts — so a single
+ * Per-household connected-account check. A household bundles up to
+ * MAX_HOUSEHOLD_MEMBERS (2 — a couple, see lib/household.ts) people on ONE
+ * subscription, each able to link their own Plaid accounts — so a single
  * paying sub can carry many times the cost of a solo user. checkUsersOverItemThreshold
  * is keyed on user_id and cannot see this, so we aggregate by household scope
  * here. Lists households whose total connected accounts exceed the threshold.
  */
 async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const rates = resolvePlaidCostRates(env);
   const res = await env.DB_CORE
     .prepare(
       `SELECT p.household_id AS household_id, COUNT(*) AS accounts
@@ -270,7 +313,7 @@ async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Prom
   const list = outliers
     .map(
       (o) =>
-        `<li><code>${o.household_id}</code> — ${o.accounts} accounts ≈ $${(o.accounts * 0.30).toFixed(2)}/mo Plaid on one sub</li>`,
+        `<li><code>${o.household_id}</code> — ${o.accounts} accounts ≈ $${(o.accounts * rates.otherCost).toFixed(2)}/mo Plaid (conservative estimate) on one sub</li>`,
     )
     .join("");
   alerts.push({
@@ -285,79 +328,67 @@ async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Prom
 /**
  * Margin-based household check — the ACTIONABLE complement to the count-based
  * one above. Rather than alerting on a raw account count, it estimates each
- * household's Plaid $/mo from its actual product mix (base + recurring on every
- * account, + investments on investment accounts) and flags households whose
- * estimated cost reaches HOUSEHOLD_MARGIN_ALERT_FRACTION of net revenue — i.e.
- * the households actually LOSING money, not just the big ones. This is the
- * signal that matters: a 25-account household of cheap depository accounts may
- * still be fine, while a 16-account household heavy on investment accounts can
- * be underwater.
+ * household's Plaid $/mo from its actual product mix AND resolved plan tier
+ * (base rate on every account; the Recurring adder on every account and the
+ * Investments adder on investment accounts ONLY for a Plus-tier household —
+ * both products are Plus-gated, see lib/plaid/cost-model.ts) and flags
+ * households whose estimated cost reaches HOUSEHOLD_MARGIN_ALERT_FRACTION of
+ * their TIER'S net revenue (Base $8.99 vs Plus $15.64) — i.e. the households
+ * actually LOSING money, not just the big ones. Tier resolves from the
+ * household OWNER's subscription (mirrors lib/billing/tier.ts's cold path);
+ * unresolvable (no owner subscriptions row) conservatively falls back to
+ * Base pricing, so the alarm never fires LATER than it should. This is the
+ * signal that matters: a 25-account Base household of cheap depository
+ * accounts may still be fine, while a 16-account Plus household heavy on
+ * investment accounts can be underwater.
  */
-/** Per-account monthly Plaid rates derived from the env cost model. */
-export interface PlaidCostRates {
-  /** $/mo for a non-investment account (base + recurring if enabled). */
-  otherCost:  number;
-  /** $/mo for an investment account (base + recurring + investments). */
-  investCost: number;
-  /** Net monthly revenue per consumer sub (margin denominator). */
-  netRevenue: number;
-}
-
-/** Resolve the cost model from env (testable seam for checkHouseholdMargin). */
-export function resolvePlaidCostRates(env: CostAlertEnv): PlaidCostRates {
-  const base = (() => {
-    const n = env.PLAID_COST_PER_ACCOUNT ? Number(env.PLAID_COST_PER_ACCOUNT) : NaN;
-    return Number.isFinite(n) && n > 0 ? n : PLAID_BASE_COST_DEFAULT;
-  })();
-  const recurring   = env.PLAID_RECURRING_ENABLED === "true"   ? PLAID_RECURRING_COST   : 0;
-  const investments = env.PLAID_INVESTMENTS_ENABLED === "true" ? PLAID_INVESTMENTS_COST : 0;
-  const netRevenue  = (() => {
-    const n = env.NET_REVENUE_PER_SUB_USD ? Number(env.NET_REVENUE_PER_SUB_USD) : NaN;
-    return Number.isFinite(n) && n > 0 ? n : NET_REVENUE_PER_SUB_DEFAULT;
-  })();
-  return { otherCost: base + recurring, investCost: base + recurring + investments, netRevenue };
-}
-
-/** Estimated monthly Plaid $ for a household given its account mix. */
-export function estimateHouseholdPlaidCost(
-  otherAccounts:  number,
-  investAccounts: number,
-  rates:          PlaidCostRates,
-): number {
-  return otherAccounts * rates.otherCost + investAccounts * rates.investCost;
-}
-
-/** True when a household's estimated Plaid cost reaches the margin alarm. */
-export function isHouseholdMarginNegative(estCost: number, rates: PlaidCostRates): boolean {
-  return estCost >= rates.netRevenue * HOUSEHOLD_MARGIN_ALERT_FRACTION;
-}
-
-async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+// Exported (like detectOrphanedPlaidItems below) so it's directly unit-
+// testable with a mocked D1 env, rather than only through the full
+// checkCostThresholds orchestration.
+export async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   const rates = resolvePlaidCostRates(env);
-  const { otherCost, investCost, netRevenue } = rates;
 
   const res = await env.DB_CORE
     .prepare(
       `SELECT p.household_id AS household_id,
+              s.status AS owner_status, s.plan_tier AS owner_plan_tier,
               SUM(CASE WHEN a.type = 'investment' THEN 1 ELSE 0 END) AS invest_accounts,
               SUM(CASE WHEN a.type != 'investment' THEN 1 ELSE 0 END) AS other_accounts
        FROM accounts a
-       JOIN profiles p     ON p.id = a.user_id
-       JOIN plaid_items pi ON pi.id = a.plaid_item_id
+       JOIN profiles p           ON p.id = a.user_id
+       JOIN plaid_items pi       ON pi.id = a.plaid_item_id
+       JOIN households h         ON h.id = p.household_id
+       LEFT JOIN subscriptions s ON s.user_id = h.owner_id
        WHERE pi.status = 'active'
          AND p.household_id IS NOT NULL
        GROUP BY p.household_id
        LIMIT 500`,
     )
-    .all<{ household_id: string; invest_accounts: number; other_accounts: number }>();
+    .all<{
+      household_id: string; owner_status: string | null; owner_plan_tier: string | null;
+      invest_accounts: number; other_accounts: number;
+    }>();
 
   const negative = (res.results ?? [])
-    .map((r) => ({
-      household_id: r.household_id,
-      accounts:     (r.invest_accounts ?? 0) + (r.other_accounts ?? 0),
-      estCost:      estimateHouseholdPlaidCost(r.other_accounts ?? 0, r.invest_accounts ?? 0, rates),
-    }))
-    .filter((r) => isHouseholdMarginNegative(r.estCost, rates))
+    .map((r) => {
+      // No resolvable owner sub → conservatively treat as Base (lower net
+      // revenue trips the alarm earlier, never later — see docstring above).
+      const isPlus = isGrantingPlusTier({ status: r.owner_status, plan_tier: r.owner_plan_tier });
+      const tierRates: PlaidCostRates = {
+        ...rates,
+        otherCost:  isPlus ? rates.otherCostPlus  : rates.otherCostBase,
+        investCost: isPlus ? rates.investCostPlus : rates.investCostBase,
+        netRevenue: isPlus ? rates.netRevenuePlus : rates.netRevenueBase,
+      };
+      return {
+        household_id: r.household_id,
+        tier:         isPlus ? ("plus" as const) : ("base" as const),
+        accounts:     (r.invest_accounts ?? 0) + (r.other_accounts ?? 0),
+        estCost:      estimateHouseholdPlaidCost(r.other_accounts ?? 0, r.invest_accounts ?? 0, tierRates),
+        tierRates,
+      };
+    })
+    .filter((r) => isHouseholdMarginNegative(r.estCost, r.tierRates))
     .sort((a, b) => b.estCost - a.estCost)
     .slice(0, 20);
 
@@ -365,17 +396,17 @@ async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): Promise
   if (negative.length === 0) return;
 
   const list = negative
-    .map(
-      (o) =>
-        `<li><code>${o.household_id}</code> — ${o.accounts} accounts ≈ <strong>$${o.estCost.toFixed(2)}/mo</strong> Plaid vs $${netRevenue.toFixed(2)} net revenue (margin ${(((netRevenue - o.estCost) / netRevenue) * 100).toFixed(0)}%)</li>`,
-    )
+    .map((o) => {
+      const nr = o.tierRates.netRevenue;
+      return `<li><code>${o.household_id}</code> — ${o.tier} tier, ${o.accounts} accounts ≈ <strong>$${o.estCost.toFixed(2)}/mo</strong> Plaid vs $${nr.toFixed(2)} net revenue (margin ${(((nr - o.estCost) / nr) * 100).toFixed(0)}%)</li>`;
+    })
     .join("");
   alerts.push({
     metric:    "household_margin_negative",
     threshold: HOUSEHOLD_MARGIN_ALERT_FRACTION,
     observed:  negative.length,
     subject:   `${negative.length} household(s) Plaid-margin negative`,
-    body:      `<p>These households' estimated Plaid cost has reached or exceeded their net subscription revenue — they're losing money on aggregation. This is the actionable signal (cost vs revenue, by product mix), not just a raw account count. Consider per-seat household pricing or a tighter cap:</p><ul>${list}</ul><p style="font-size:12px;color:#5B7567">Cost model: $${otherCost.toFixed(2)}/non-investment + $${investCost.toFixed(2)}/investment account, vs $${netRevenue.toFixed(2)} net/sub.</p>`,
+    body:      `<p>These households' estimated Plaid cost has reached or exceeded their net subscription revenue — they're losing money on aggregation. This is the actionable signal (cost vs revenue, by product mix AND plan tier — the Recurring/Investments adders only apply to Plus households; a household with no resolvable owner subscription is conservatively treated as Base), not just a raw account count. Consider per-seat household pricing or a tighter cap:</p><ul>${list}</ul><p style="font-size:12px;color:#5B7567">Cost model — Base: $${rates.otherCostBase.toFixed(2)}/non-investment + $${rates.investCostBase.toFixed(2)}/investment account vs $${rates.netRevenueBase.toFixed(2)} net/sub. Plus: $${rates.otherCostPlus.toFixed(2)}/non-investment + $${rates.investCostPlus.toFixed(2)}/investment account vs $${rates.netRevenuePlus.toFixed(2)} net/sub.</p>`,
   });
 }
 
@@ -635,6 +666,136 @@ async function detectHouseholdDuplicateAccounts(env: CostAlertEnv, alerts: Alert
   }
 }
 
+interface RatchetCandidate {
+  userId:           string;
+  holdingsAccounts: number;
+  recurringStreams: number;
+}
+
+/**
+ * Plaid product-ratchet detector (detect-only, never auto-revoke). Plaid
+ * bills subscription PRODUCTS (Investments Holdings, Recurring Transactions)
+ * at the ITEM level for as long as the Item exists — a Plus→Base downgrade
+ * stops OUR code from calling either product (lib/plaid/investments.ts +
+ * lib/plaid/recurring.ts both gate on isPlusTier), but does NOT detach the
+ * product at Plaid, which keeps billing per-account regardless. This sweep
+ * finds non-Plus users who still have (a) Plaid-sourced investment holdings
+ * (account_holdings.source = 'plaid') or (b) any recurring_streams rows — both
+ * compound-ledger tables, whose mere presence is evidence the product is
+ * still live on Plaid's side — and emails the admin a list so they can ask
+ * Plaid support to detach the product, or have the user disconnect/relink the
+ * Item. Detect-only, like detectOrphanedPlaidItems / the household-duplicate
+ * detector above: picking the wrong Item to revoke is worse than a manual
+ * review.
+ *
+ * Iterates allLedgerShards(env) (lib/db/ledger.ts) rather than reading
+ * env.DB_LEDGER directly — this is cross-user maintenance, exactly the case
+ * that helper exists for, and keeps this sweep correct if/when the ledger
+ * shards (today it's a single-element array, so behavior is unchanged).
+ */
+// Exported for direct unit testing (same rationale as checkHouseholdMargin above).
+export async function detectPlaidProductRatchet(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const holdingsByUser  = new Map<string, number>();
+  const recurringByUser = new Map<string, number>();
+  for (const shard of allLedgerShards(env)) {
+    const [holdingsRes, recurringRes] = await Promise.all([
+      shard
+        .prepare(
+          `SELECT user_id, COUNT(*) AS n
+           FROM account_holdings
+           WHERE source = 'plaid'
+           GROUP BY user_id
+           ORDER BY n DESC
+           LIMIT ?`,
+        )
+        .bind(RATCHET_SCAN_LIMIT)
+        .all<{ user_id: string; n: number }>(),
+      shard
+        .prepare(
+          `SELECT user_id, COUNT(*) AS n
+           FROM recurring_streams
+           GROUP BY user_id
+           ORDER BY n DESC
+           LIMIT ?`,
+        )
+        .bind(RATCHET_SCAN_LIMIT)
+        .all<{ user_id: string; n: number }>(),
+    ]);
+    for (const r of holdingsRes.results ?? []) {
+      holdingsByUser.set(r.user_id, (holdingsByUser.get(r.user_id) ?? 0) + r.n);
+    }
+    for (const r of recurringRes.results ?? []) {
+      recurringByUser.set(r.user_id, (recurringByUser.get(r.user_id) ?? 0) + r.n);
+    }
+  }
+
+  const candidateIds = [...new Set([...holdingsByUser.keys(), ...recurringByUser.keys()])];
+  if (candidateIds.length === 0) return;
+
+  // account_holdings/recurring_streams live in compound-ledger; subscriptions/
+  // households/profiles live in compound-core — no cross-DB JOIN, so
+  // batch-resolve tier back on DB_CORE (own sub OR household-owner's sub,
+  // mirroring lib/billing/tier.ts's cold path).
+  const nonPlusUsers: RatchetCandidate[] = [];
+  const CHUNK = 90;
+  for (let i = 0; i < candidateIds.length; i += CHUNK) {
+    const batch = candidateIds.slice(i, i + CHUNK);
+    const ph = batch.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT p.id AS user_id,
+                s.status AS status, s.plan_tier AS plan_tier,
+                os.status AS owner_status, os.plan_tier AS owner_plan_tier
+         FROM profiles p
+         LEFT JOIN subscriptions s  ON s.user_id = p.id
+         LEFT JOIN households h     ON h.id = p.household_id
+         LEFT JOIN subscriptions os ON os.user_id = h.owner_id
+         WHERE p.id IN (${ph})`,
+      )
+      .bind(...batch)
+      .all<{
+        user_id: string; status: string | null; plan_tier: string | null;
+        owner_status: string | null; owner_plan_tier: string | null;
+      }>();
+
+    for (const row of results ?? []) {
+      const isPlus =
+        isGrantingPlusTier({ status: row.status, plan_tier: row.plan_tier }) ||
+        isGrantingPlusTier({ status: row.owner_status, plan_tier: row.owner_plan_tier });
+      if (isPlus) continue;
+      nonPlusUsers.push({
+        userId:           row.user_id,
+        holdingsAccounts: holdingsByUser.get(row.user_id)  ?? 0,
+        recurringStreams: recurringByUser.get(row.user_id) ?? 0,
+      });
+    }
+  }
+
+  writeMetric(env, "cost.plaid_product_ratchet", { value: nonPlusUsers.length });
+  if (nonPlusUsers.length === 0) return;
+
+  const shown = nonPlusUsers.slice(0, 20);
+  const list = shown
+    .map((u) => {
+      const parts: string[] = [];
+      if (u.holdingsAccounts > 0) parts.push(`${u.holdingsAccounts} Plaid-synced holding row(s)`);
+      if (u.recurringStreams > 0) parts.push(`${u.recurringStreams} recurring stream(s)`);
+      return `<li><code>${u.userId}</code> — ${parts.join(", ")}</li>`;
+    })
+    .join("");
+  const more = nonPlusUsers.length > shown.length
+    ? `<p>...and ${nonPlusUsers.length - shown.length} more.</p>`
+    : "";
+
+  alerts.push({
+    metric:    "plaid_product_ratchet",
+    threshold: 1,
+    observed:  nonPlusUsers.length,
+    subject:   `${nonPlusUsers.length} non-Plus user(s) still billing Plaid Investments/Recurring`,
+    body:      `<p><strong>${nonPlusUsers.length}</strong> user(s) are on Base tier (no Plus sub of their own or via a household owner) but still have Plaid-sourced investment holdings and/or recurring-stream rows — evidence the Investments and/or Recurring Transactions PRODUCT is still active on their Plaid Item and billing (~$0.18/investment-account and ~$0.15/account per month respectively), even though our code stopped calling either product after their Plus→Base downgrade. Plaid bills subscription products at the Item level until explicitly detached — ask Plaid support to detach the product, or have the user disconnect/relink the affected Item(s):</p><ul>${list}</ul>${more}`,
+  });
+}
+
 /**
  * Home-value (AVM) spend monitor. Counts auto-sync property accounts (each
  * costs one provider lookup per monthly refresh) and surfaces (a) account-count
@@ -690,6 +851,52 @@ async function checkHomeValueCost(env: CostAlertEnv, alerts: Alert[]): Promise<v
       observed:  rows[0]!.n,
       subject:   `${rows.length} user(s) over ${HOME_VALUE_PER_USER_THRESHOLD} auto-sync properties`,
       body:      `<p>These users have more than ${HOME_VALUE_PER_USER_THRESHOLD} auto-sync property accounts — verify they aren't abusing the AVM lookups:</p><ul>${list}</ul>`,
+    });
+  }
+}
+
+function aiCallsCounterKey(date: Date): string {
+  return `ai:calls:${date.toISOString().slice(0, 10)}`;
+}
+
+function resolveAiDailyCallCap(env: CostAlertEnv): number {
+  const n = env.AI_DAILY_CALL_CAP ? Number(env.AI_DAILY_CALL_CAP) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : AI_DAILY_CALL_CAP_DEFAULT;
+}
+
+/**
+ * Workers AI daily-call-cap tripwire. lib/ai/budget.ts is the runtime circuit
+ * breaker every AI feature routes through (withAiBudget/withUserBudget) — it
+ * tracks a UTC-day KV counter `ai:calls:<YYYY-MM-DD>` against AI_DAILY_CALL_CAP
+ * (default 10,000) and silently serves each feature's deterministic fallback
+ * once the cap is hit, so nothing breaks at 100%. This check reads that SAME
+ * counter/cap (kept in sync by hand — see AI_DAILY_CALL_CAP_DEFAULT's comment)
+ * purely to ALERT the admin at 80% utilization on today's OR yesterday's
+ * count, so a runaway loop / retry storm / prompt-injection-amplified fan-out
+ * is caught before every AI surface degrades for the rest of the day.
+ */
+// Exported for direct unit testing (same rationale as checkHouseholdMargin above).
+export async function checkAiUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const cap = resolveAiDailyCallCap(env);
+  const today     = new Date();
+  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+  const [todayRaw, yesterdayRaw] = await Promise.all([
+    env.KV_CACHE.get(aiCallsCounterKey(today)),
+    env.KV_CACHE.get(aiCallsCounterKey(yesterday)),
+  ]);
+  const todayCount     = parseInt(todayRaw     ?? "0", 10) || 0;
+  const yesterdayCount = parseInt(yesterdayRaw ?? "0", 10) || 0;
+  const peak = Math.max(todayCount, yesterdayCount);
+  const pct  = cap > 0 ? peak / cap : 0;
+  writeMetric(env, "cost.ai_calls", { value: peak, value2: Math.round(pct * 100) });
+
+  if (pct >= AI_USAGE_THRESHOLD) {
+    alerts.push({
+      metric:    "ai_usage_pct",
+      threshold: AI_USAGE_THRESHOLD,
+      observed:  pct,
+      subject:   `Workers AI usage at ${Math.round(pct * 100)}% of the daily cap`,
+      body:      `<p>The Workers AI daily-call budget (lib/ai/budget.ts) hit <strong>${peak.toLocaleString()}</strong> call(s) against a cap of ${cap.toLocaleString()} (today: ${todayCount.toLocaleString()}, yesterday: ${yesterdayCount.toLocaleString()}) — ${Math.round(pct * 100)}% utilization. Every AI surface already has a deterministic fallback, so nothing breaks at 100%, but investigate before features start silently degrading (a runaway loop, retry storm, or prompt-injection-amplified fan-out are the usual causes).</p>`,
     });
   }
 }
@@ -1019,12 +1226,14 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     detectOrphanedPlaidItems(env, alerts),
     detectZeroAccountItems(env, alerts),
     detectHouseholdDuplicateAccounts(env, alerts),
+    detectPlaidProductRatchet(env, alerts),
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
     checkArchiveStall(env, alerts),
     checkReaperHealth(env, alerts),
     checkUsersWithoutBudgetSetup(env, alerts),
     checkHomeValueCost(env, alerts),
+    checkAiUsage(env, alerts),
   ]);
 
   for (const alert of alerts) {

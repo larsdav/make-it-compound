@@ -99,6 +99,14 @@ jest.mock("@/lib/recurring-overrides", () => ({
   })),
 }));
 
+// Plaid stream merge is Compound Plus-gated (2026-07-10, see
+// recurring-plus-gate.test.ts for the gate itself) — this file is about the
+// dead-stream money-math bug, not the tier gate, so default to Plus so the
+// stream fixtures above still merge.
+jest.mock("@/lib/billing/tier", () => ({
+  isPlusTier: jest.fn().mockResolvedValue(true),
+}));
+
 import { computeRecurring, computeRecurringIncome } from "@/lib/recurring";
 
 const env = createMockEnv() as unknown as CompoundEnv;

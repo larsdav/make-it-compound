@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
@@ -53,10 +53,7 @@ export default async function AdminSubscriptionsPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Subscriptions</Heading>
-      </header>
+      <PageHeader eyebrow="Admin" title="Subscriptions" />
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
         {Object.entries(counts).map(([status, count]) => (
@@ -99,6 +96,9 @@ export default async function AdminSubscriptionsPage() {
         </table>
         </div>
       </Card>
+      {subs.length === 500 && (
+        <p className="text-xs text-gray-400 mt-2">Showing the most recent 500.</p>
+      )}
     </div>
   );
 }

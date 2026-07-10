@@ -235,11 +235,14 @@ export default function SignInForm({
         Use a password instead
       </button>
       {/* Passwords are opt-in and only exist AFTER a first magic-link sign-in
-          (set in Settings → Security) — say so, so a new user doesn't try to
-          sign in with a password they were never able to create. */}
+          (set in Settings → Security) — say so, so a user doesn't wonder why
+          there's no password field yet. This explains the link/password
+          toggle only — account-creation copy lives one level up on the
+          /login page ("New here? Create an account") so the two messages
+          don't collide in the same view (2026-07-10 UI audit). */}
       <p className="text-[11px] text-gray-400 text-center leading-relaxed">
-        New here? Sign in with an email link first — you can add a password
-        later in Settings → Security.
+        No password yet? That&apos;s normal — add one in Settings → Security
+        after signing in with a link.
       </p>
     </form>
   );

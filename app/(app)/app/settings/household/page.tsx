@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import { HouseholdMembersPanel } from "../HouseholdMembersPanel";
 import { HouseholdSharePanel } from "../HouseholdSharePanel";
 import { MAX_ACTIVE_LINKS_PER_USER } from "@/lib/household-share";
@@ -55,6 +56,7 @@ export default async function HouseholdSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
+      <SettingsSubpageHeader title="Household" />
       <HouseholdMembersPanel
         currentUserId={user.id}
         isOwner={!householdRow || householdRow.owner_id === user.id}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import CancelSubscriptionFlow from "../billing/CancelSubscriptionFlow";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
@@ -77,18 +77,12 @@ export default async function CancelSettingsPage() {
     : null;
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <Link
-          href="/app/settings/billing"
-          className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 mb-3 transition-colors"
-        >
-          <span aria-hidden="true">←</span>
-          Back to billing
-        </Link>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <Heading level={2}>Cancel Subscription</Heading>
-      </div>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+      <SettingsSubpageHeader
+        title="Cancel Subscription"
+        backHref="/app/settings/billing"
+        backLabel="Back to billing"
+      />
 
       <Card bordered className="p-6 space-y-3">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">What you&apos;ll lose</h2>

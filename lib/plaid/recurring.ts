@@ -13,6 +13,17 @@
  *
  * Pricing: $0.15 per connected account/month on top of transactions.
  *
+ * Double-gated (2026-07-10) — bank-powered recurring/bill-stream detection
+ * is a Compound Plus feature, mirroring syncInvestmentHoldings
+ * (lib/plaid/investments.ts) exactly: (1) the `PLAID_RECURRING_ENABLED` env
+ * flag must be "true", AND (2) the item owner must resolve 'plus' via
+ * isPlusTier (lib/billing/tier.ts). Either gate failing no-ops the sync —
+ * no Plaid call, no billing. Base-tier bill detection falls back to the
+ * (already production-grade) heuristic in lib/recurring.ts, which ALSO
+ * stops merging any previously-synced streams for a base-tier user — see
+ * that file's loadPlaidStreams — so a Plus→Base downgrade can't leave a
+ * stale "exact" next-charge date looking authoritative.
+ *
  * The sync is a full replacement per item (not cursor-based) — Plaid
  * returns the complete current set of streams on every call. We upsert
  * everything returned and mark any previously-known streams for that
@@ -247,6 +258,11 @@ export async function syncRecurringStreams(
     // This is the single choke point: every caller (initial-link queue,
     // webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes
     // through here, so the gate covers all of them. Flip the flag to enable.
+    //
+    // DOUBLE GATE (2026-07-10): even with the flag on, a base-tier owner is
+    // stopped by the Compound Plus tier check below (right after the item
+    // loads, mirroring syncInvestmentHoldings) — both gates must pass for the
+    // billable Plaid call to fire. See the file header for the full rationale.
     return stats;
   }
 
@@ -261,6 +277,20 @@ export async function syncRecurringStreams(
 
   if (!item) {
     log.warn("recurring_item_not_found", { plaidItemId });
+    return stats;
+  }
+
+  // Compound Plus gate (2026-07-10) — bank-powered recurring/bill-stream
+  // detection is a Plus feature, and each connected account bills ~$0.15/mo
+  // once this product initializes at Plaid. A base-tier owner never triggers
+  // the billable /transactions/recurring/get call; the (already production-
+  // grade) heuristic detector in lib/recurring.ts is the fallback, and the
+  // user can upgrade. Mirrors syncInvestmentHoldings's gate exactly, including
+  // resolving against the item OWNER (household tier inheritance applies
+  // inside isPlusTier).
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  if (!(await isPlusTier(item.user_id, env))) {
+    log.info("recurring_sync_skipped_base_tier", { plaidItemId, userId: item.user_id });
     return stats;
   }
 

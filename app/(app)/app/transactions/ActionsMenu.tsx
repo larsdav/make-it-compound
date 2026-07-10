@@ -76,6 +76,10 @@ export default function ActionsMenu({ month, categories, accounts, hasTransactio
             Export CSV
           </a>
 
+          {/* Transactions-list export for the selected month — deliberately NOT
+              called a "monthly report": the canonical monthly report (summary +
+              PDF, cron-generated) lives at /app/reports, and the two must not
+              be confusable (2026-07-10 UI audit, redundant report paths). */}
           {hasTransactions ? (
             <a
               href={`/api/transactions/export-pdf?month=${month}`}
@@ -86,7 +90,7 @@ export default function ActionsMenu({ month, categories, accounts, hasTransactio
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              PDF monthly report
+              Export current month (PDF)
             </a>
           ) : (
             <span
@@ -96,7 +100,7 @@ export default function ActionsMenu({ month, categories, accounts, hasTransactio
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              PDF monthly report
+              Export current month (PDF)
             </span>
           )}
         </div>

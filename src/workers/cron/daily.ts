@@ -34,6 +34,7 @@ import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 import { runVectorizeBackfillCron } from "./vectorize-backfill";
 import { withTimeout } from "@/lib/resilience";
 import { requirePrivateR2, r2GetPrivate } from "@/lib/r2-private";
+import { purgeExpiredDataExports } from "@/lib/lifecycle/export-purge";
 import { sha256Hex } from "@/lib/crypto";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
@@ -183,6 +184,10 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     archiveOldTransactions(env),
     cleanupNotifications(env),
     cleanupLogs(env),
+    // GDPR export R2 object + data_exports row purge (>30 days from
+    // completion, or request time if never completed) — the download route
+    // only 410s the LINK at 7 days; nothing removed the object/row until now.
+    purgeExpiredDataExports(env),
     checkCostThresholds(env),
     checkCronHeartbeats(env),
     checkAuditChainIntegrity(env),

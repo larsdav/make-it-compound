@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   Text,
@@ -20,6 +19,7 @@ import {
   BottomSheet,
   Button,
   Badge,
+  Chip,
   CurrencyDisplay,
   DateField,
   EmptyState,
@@ -30,7 +30,6 @@ import {
 } from "@/components/ui";
 import { TransactionsSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
-import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 type ListItem = { kind: "header"; date: string } | { kind: "txn"; txn: Transaction };
 
@@ -153,17 +152,17 @@ export default function ClientTransactionsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
         >
-          <Chip label="All" active={activeCategoryId === null} onPress={() => setActiveCategoryId(null)} />
+          <Chip label="All" selected={activeCategoryId === null} onPress={() => setActiveCategoryId(null)} />
           <Chip
             label={appliedRange.from || appliedRange.to ? "Date range ✓" : "Date range"}
-            active={Boolean(appliedRange.from || appliedRange.to)}
+            selected={Boolean(appliedRange.from || appliedRange.to)}
             onPress={() => setDateSheetOpen(true)}
           />
           {/* Server sentinel for category_id IS NULL — matches the consumer
               transactions screen + the web filter. */}
           <Chip
             label="Uncategorized"
-            active={activeCategoryId === "uncategorized"}
+            selected={activeCategoryId === "uncategorized"}
             onPress={() =>
               setActiveCategoryId((cur) => (cur === "uncategorized" ? null : "uncategorized"))
             }
@@ -172,7 +171,7 @@ export default function ClientTransactionsScreen() {
             <Chip
               key={c.id}
               label={`${c.icon ?? ""} ${c.name}`.trim()}
-              active={activeCategoryId === c.id}
+              selected={activeCategoryId === c.id}
               onPress={() => setActiveCategoryId((cur) => (cur === c.id ? null : c.id))}
             />
           ))}
@@ -362,30 +361,5 @@ function DetailRow({ label, value }: { label: string; value: string }) {
       <Text className="font-sans text-sm text-muted-foreground">{label}</Text>
       <Text className="ml-4 flex-1 text-right font-sans text-sm text-foreground">{value}</Text>
     </View>
-  );
-}
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      className="items-center justify-center rounded-full px-4"
-      style={{
-        minHeight: MIN_TOUCH_TARGET - 8,
-        backgroundColor: active ? colors.primary : colors.surface,
-        borderWidth: 1,
-        borderColor: active ? colors.primary : colors.border,
-      }}
-    >
-      <Text
-        className="font-sans text-sm font-medium"
-        style={{ color: active ? colors.onPrimary : colors.foreground }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }

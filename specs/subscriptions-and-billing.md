@@ -350,6 +350,20 @@ consumer app and that households share one subscription.
     users still add a property + a MANUAL value for free; the auto-track
     affordances (`HomeValuePanel`, `AddHomeForm`) show a "Plus"-badged paywall.
     Toggle/detach (no provider cost) stay ungated.
+  - **Bank-powered recurring/bill-stream detection (2026-07-10)** — the Plaid
+    Recurring Transactions product (~$0.15/account/mo on top of the $0.30
+    base, a ~50% surcharge) is double-gated. The sync
+    (`syncRecurringStreams`, `lib/plaid/recurring.ts`) no-ops for a base-tier
+    item owner (no Plaid call, no billing — same pattern as holdings sync
+    above), AND the read-side merge (`loadPlaidStreams`, `lib/recurring.ts`)
+    also excludes a base-tier user's streams, so a Plus→Base downgrade can't
+    leave a stale "exact" next-charge date or "possibly cancelled" signal
+    looking current. Base users keep the (production-grade) heuristic
+    bill/subscription detector on the same bills/subscriptions/forecast
+    surfaces — just without Plaid-verified dates and cross-bank stream
+    corroboration. The manual trigger `/api/plaid/recurring/sync` 402s
+    `plus_required` for a base caller before attempting any work. Full detail:
+    [plaid-integration.md](plaid-integration.md) §Recurring streams.
 
   Web base users see `<UpgradeToPlus>` (gold = premium); the CTA starts a Plus
   checkout. A gated affordance must NEVER be a plain link/navigation to the 402
@@ -369,7 +383,10 @@ consumer app and that households share one subscription.
 - **Monthly report PDF is BASE, not Plus (2026-06-24).** `/api/reports/monthly/
   [month]/pdf` is open to all users — the analytics page's client-side jsPDF
   "Download PDF report" was already free, so gating only the server route was
-  inconsistent. `ReportsList`'s Download PDF link works for everyone.
+  inconsistent. `ReportsList`'s Download PDF link works for everyone. (The
+  analytics page's own generator was deleted 2026-07-10 — `MonthlyReportButton`
+  is now a plain link to `/app/reports`, which was already the free surface
+  this bullet is about.)
 - **DEFERRED (boundary is a product decision):** forecast (basic-free vs
   long-range-Plus) and analytics (current-month-free vs lens/Sankey-Plus) splits
   are not yet gated — gate them once the exact free/Plus line is set, and keep
@@ -669,7 +686,39 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   (recorded in `referrer_discount_applied`; a local-trial/lapsed referrer
   misses that side and the notification says so). Over-cap
   (`REFERRAL_ANNUAL_CAP = 12` rewarded/rolling year) → status `capped`, no
-  discounts, row kept for audit.
+  discounts, row kept for audit — **the cap is enforced INSIDE the claim
+  UPDATE** (a `COUNT(*)` subquery in its WHERE, 2026-07-10), so two referees
+  converting concurrently can't push the referrer past it; a cap-blocked
+  claim (changes = 0, row still pending) is stamped `capped` by the follow-up
+  write, while a duplicate-delivery loss stamps nothing.
+- **Single discount slot — never overwrite (2026-07-10).** A Paddle
+  subscription holds ONE discount; PATCHing a new one silently REPLACES
+  whatever is attached (a recurring checkout promo, an earlier still-unused
+  referral reward — destroyed once the one-time discount consumes the slot).
+  `applyReferralDiscount` therefore GETs the sub first and resolves
+  `{ applied: false, skippedReason: "existing_discount" }` on an occupied
+  slot instead of overwriting. Consequences, all recorded honestly: a
+  referrer's rewards do NOT stack — a second referral converting before the
+  first discount is consumed skips its referrer side (KNOWN v1 LIMITATION:
+  the un-stacked month is forfeited, `referrer_discount_applied = 0`, the
+  notification says so; a deferred-application queue is the eventual fix);
+  and a referee who checked out with a promo code keeps the promo, not the
+  referral gift. Per-side outcomes (`applied | no_paid_sub |
+  existing_discount | provider_error`) land in the audit metadata; the
+  `*_discount_applied` flags mean "applied" only.
+- **Provider failure alerts the admin (2026-07-10).** Claim-first means a
+  thrown `applyReferralDiscount` is NEVER retried (the row is already
+  `rewarded`, the grant never throws, the webhook acks). A failure therefore
+  fires `notifyAdminOfReferralDiscountFailure` (`lib/referrals.ts`, shared by
+  both arms) — an in-app `system` notification to the role-resolved admin
+  naming the program/side/subscription ref (dedupe
+  `referral-discount-failed-<program>-<referralId>-<side>`) — for a manual
+  apply in the Paddle dashboard. Failed sides are findable as `rewarded` rows
+  with `*_discount_applied = 0`. A slot-occupied SKIP is expected behavior
+  and does NOT alert. Notification copy branches per outcome — a free
+  cycle/month is only ever promised when the discount actually attached, and
+  ANNUAL-plan copy says "one month's value off your next annual renewal"
+  (the prorated 1/12), never "a free billing cycle".
 - **Comms**: `notify()` both sides (type `system` + `metadata.subtype
   "referral_reward"` — no notifications CHECK migration; NOT gated by the
   milestones pref), audit `referral.rewarded`, analytics
@@ -723,8 +772,13 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   next-billing-period shape. Referee side needs their live coach sub; the
   referrer side applies only with an active/trialing coach sub at grant time
   (recorded in `*_discount_applied`). Cap `COACH_REFERRAL_ANNUAL_CAP = 12`
-  rewarded/rolling year → `capped`. The webhook remains the sole writer of
-  `coach_subscriptions`. **Sandbox-test the discount call on a coach sub
+  rewarded/rolling year → `capped` — enforced INSIDE the claim UPDATE like
+  the consumer arm (2026-07-10). The webhook remains the sole writer of
+  `coach_subscriptions`. **The single-discount-slot rule, per-side outcome
+  recording, honest copy branching, and the admin alert on provider failure
+  all mirror the consumer arm** (see §Referral program above — same
+  `notifyAdminOfReferralDiscountFailure`, `program: "coach"`).
+  **Sandbox-test the discount call on a coach sub
   before relying on it in prod** (same caveat as the consumer discount).
   KNOWN OVER-GRANT (accepted v1): the 100% discount applies to the whole
   next invoice, so a coach carrying sponsored-seat OVERAGE also gets that

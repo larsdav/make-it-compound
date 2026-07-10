@@ -13,24 +13,27 @@ import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
+import { TabHeader } from "@/components/layout/TabHeader";
 import { DashboardSkeleton } from "@/components/skeletons";
-import { WeeklyPulse } from "@/components/WeeklyPulse";
+import { WeeklyPulse, useWeeklyPulseVisible } from "@/components/WeeklyPulse";
 import { OutstandingInvoiceBanner } from "@/components/OutstandingInvoiceBanner";
-import { CoachTasksCard } from "@/components/CoachTasksCard";
-import { HomeworkCard } from "@/components/HomeworkCard";
+import { CoachTasksCard, useCoachTasksVisible } from "@/components/CoachTasksCard";
+import { HomeworkCard, useHomeworkVisible } from "@/components/HomeworkCard";
 import { HealthScoreCard } from "@/components/HealthScoreCard";
 import { GettingStartedChecklist } from "@/components/GettingStartedChecklist";
-import { RoundupCard } from "@/components/RoundupCard";
+import { RoundupCard, useRoundupVisible } from "@/components/RoundupCard";
 import { MethodSection } from "@/components/method-dashboard";
 import {
   Button,
   Card,
   CategoryCard,
   CurrencyDisplay,
+  DismissButton,
   EmptyState,
   ErrorState,
   InsightCard,
   ProgressArc,
+  SectionLabel,
   TransactionRow,
   useToast,
 } from "@/components/ui";
@@ -40,6 +43,11 @@ import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 const COACH_NUDGE_KEY = "coach_nudge_dismissed_at";
 const NUDGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const DASHBOARD_STALE_MS = 5 * 60 * 1000;
+/** Fixed width for each "For you" carousel slide (RoundupCard/CoachTasksCard/
+ *  HomeworkCard/WeeklyPulse — none of which define their own width, since
+ *  they're normally block-level). InsightCard manages its own 260px width
+ *  already, so it isn't wrapped. */
+const FOR_YOU_CARD_WIDTH = 300;
 
 /** Account types whose balance counts against net worth. */
 
@@ -98,6 +106,21 @@ export default function DashboardScreen() {
     queryFn: () => api.netWorth.snapshots(),
     staleTime: 30 * 60 * 1000,
   });
+
+  // ── "For you" carousel visibility ────────────────────────────────────────
+  // Each hook mirrors the exact queryKey/queryFn/staleTime the corresponding
+  // card component uses internally, so TanStack Query dedupes them into the
+  // SAME cached request (no extra network calls) — we only read the cache
+  // here to decide whether a slide is worth allocating, so the carousel
+  // never shows a blank slide for a card that's about to render null.
+  // useRoundupVisible additionally folds in RoundupCard's SecureStore
+  // per-week dismissal flag, which a bare query can't see.
+  const hasWeeklyPulse = useWeeklyPulseVisible();
+  const hasRoundup = useRoundupVisible();
+  const hasCoachTasks = useCoachTasksVisible();
+  const hasHomework = useHomeworkVisible();
+  const hasSpendingInsights = (insightsQuery.data?.insights.length ?? 0) > 0;
+  const hasForYouContent = hasWeeklyPulse || hasRoundup || hasCoachTasks || hasHomework || hasSpendingInsights;
 
   useEffect(() => {
     if (dashboard.dataUpdatedAt) lastFetchedAt.current = dashboard.dataUpdatedAt;
@@ -222,6 +245,9 @@ export default function DashboardScreen() {
     !d.hasCoach &&
     (nudgeDismissedAt === null || Date.now() - nudgeDismissedAt > NUDGE_COOLDOWN_MS);
 
+  const hasSafeToSpend = typeof d.safeToSpendCents === "number" && typeof d.safePerDayCents === "number";
+  const hasIncome = d.totalIncomeCents > 0 || d.safeToSpendSource === "pay_yourself_first";
+
   return (
     <Screen>
       <ScrollView
@@ -242,210 +268,131 @@ export default function DashboardScreen() {
         }
       >
         {/* Header */}
-        <View className="flex-row items-center justify-between px-4 py-2">
-          <Text className="flex-1 font-sans text-xl font-bold text-foreground" numberOfLines={1}>
-            {greeting()}
-            {firstName ? `, ${firstName}` : ""}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
-            }
-            onPress={() => router.push("/(app)/notifications")}
-            className="items-center justify-center active:opacity-70"
-            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
-          >
-            <Text className="text-2xl">🔔</Text>
-            {unreadCount > 0 ? (
-              <View
-                className="absolute right-1 top-1 items-center justify-center rounded-full px-1"
-                style={{ minWidth: 16, height: 16, backgroundColor: colors.danger }}
+        <TabHeader
+          title={`${greeting()}${firstName ? `, ${firstName}` : ""}`}
+          right={
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
+                }
+                onPress={() => router.push("/(app)/notifications")}
+                className="items-center justify-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
               >
-                <Text className="font-sans text-[10px] font-bold text-white">
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            onPress={() => router.push("/(app)/settings")}
-            className="items-center justify-center active:opacity-70"
-            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
-          >
-            <Text className="text-2xl">⚙️</Text>
-          </Pressable>
-        </View>
+                <Text className="text-2xl">🔔</Text>
+                {unreadCount > 0 ? (
+                  <View
+                    className="absolute right-1 top-1 items-center justify-center rounded-full px-1"
+                    style={{ minWidth: 16, height: 16, backgroundColor: colors.danger }}
+                  >
+                    <Text className="font-sans text-[10px] font-bold text-white">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                onPress={() => router.push("/(app)/settings")}
+                className="items-center justify-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+              >
+                <Text className="text-2xl">⚙️</Text>
+              </Pressable>
+            </>
+          }
+        />
 
-        {/* Post-onboarding setup checklist — hides itself once dismissed,
-            all done, or once the essentials (bank/budget/goal) are done. */}
-        <GettingStartedChecklist />
-
-        {/* Serving cached data while the refetch fails (offline / server
-            blip) — say how old it is rather than replacing data with an
-            error screen. Pull-to-refresh retries. */}
-        {dashboard.isError ? (
-          <View
-            className="mx-4 mb-2 rounded-xl px-3 py-2"
-            style={{ backgroundColor: colors.warningSurface }}
-          >
-            <Text className="font-sans text-xs" style={{ color: colors.warning }}>
-              Showing saved data — last updated{" "}
-              {new Date(dashboard.dataUpdatedAt).toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-              . Pull to refresh.
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Unpaid coach invoice(s) — top-of-dashboard, not dismissible
-            (web parity: components/app/OutstandingInvoiceBanner.tsx). */}
-        <OutstandingInvoiceBanner />
-
-        {/* Household partner view (Gap 2): following the owner's budget. */}
-        {budgetMethod.isSharedBudget ? (
-          <View className="mx-4 mb-2 rounded-2xl px-4 py-2.5" style={{ backgroundColor: colors.muted }}>
-            <Text className="font-sans text-xs text-muted-foreground">
-              👥 Viewing{" "}
-              {budgetMethod.sharedBudgetOwnerName
-                ? `${budgetMethod.sharedBudgetOwnerName}'s`
-                : "your partner's"}{" "}
-              budget — you share one plan
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Monthly summary */}
+        {/* Hero — safe-to-spend is the headline; the month-progress arc is a
+            secondary element inside the SAME card (previously two competing
+            hero cards). */}
         <View className="px-4">
           <Card>
-            <View className="items-center py-2">
-              <Text className="font-sans text-sm text-muted-foreground">Spent this month</Text>
-              <CurrencyDisplay amountCents={d.totalSpentCents} size="display" />
-              <View className="mt-3">
-                <ProgressArc percent={pctUsed} color={arcColor}>
-                  <Text className="font-sans text-lg font-bold text-foreground">
-                    {Math.round(pctUsed)}%
-                  </Text>
-                  <Text className="font-sans text-xs text-muted-foreground">
-                    {pyfArc ? "of available" : "of budget"}
-                  </Text>
-                </ProgressArc>
+            <View className="flex-row items-center">
+              <View className="flex-1 pr-3">
+                {hasSafeToSpend ? (
+                  hasIncome ? (
+                    <>
+                      <Text
+                        className="font-sans text-xs font-bold uppercase tracking-widest"
+                        style={{ color: d.safeToSpendCents! >= 0 ? colors.success : colors.danger }}
+                      >
+                        {d.safeToSpendSource === "pay_yourself_first"
+                          ? d.safeToSpendCents! >= 0 ? "Available to spend" : "Past your available"
+                          : d.safeToSpendCents! >= 0 ? "Safe to spend" : "Over your plan"}
+                      </Text>
+                      <CurrencyDisplay
+                        amountCents={Math.abs(d.safeToSpendCents!)}
+                        size="display"
+                        style={d.safeToSpendCents! < 0 ? { color: colors.danger } : undefined}
+                      />
+                      <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                        {d.safeToSpendCents! >= 0
+                          ? d.safeToSpendSource === "pay_yourself_first"
+                            ? `≈ ${formatCurrency(Math.max(0, d.safePerDayCents!), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left — savings came out first`
+                            : `≈ ${formatCurrency(Math.max(0, d.safePerDayCents!), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left after upcoming bills and goals`
+                          : d.safeToSpendSource === "pay_yourself_first"
+                            ? `Spent past ${d.monthLabel}'s available amount`
+                            : `Committed more than ${d.monthLabel}'s income`}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                        Safe to spend
+                      </Text>
+                      <Text className="font-sans text-2xl font-bold text-muted-foreground">—</Text>
+                      <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                        No income detected this month yet
+                      </Text>
+                    </>
+                  )
+                ) : (
+                  <>
+                    <Text className="font-sans text-sm text-muted-foreground">Spent this month</Text>
+                    <CurrencyDisplay amountCents={d.totalSpentCents} size="display" />
+                  </>
+                )}
               </View>
-              <Text className="mt-3 font-sans text-xs text-muted-foreground">
-                {d.daysLeft} {d.daysLeft === 1 ? "day" : "days"} left in {d.monthLabel}
-              </Text>
+              <ProgressArc percent={pctUsed} color={arcColor} size={80} strokeWidth={8}>
+                <Text className="font-sans text-base font-bold text-foreground">
+                  {Math.round(pctUsed)}%
+                </Text>
+                <Text className="font-sans text-[10px] text-muted-foreground">
+                  {pyfArc ? "available" : "budget"}
+                </Text>
+              </ProgressArc>
             </View>
+            {/* The arc communicates a %, not a dollar amount — this caption
+                keeps the actual spend visible even when safe-to-spend is the
+                headline (previously only shown in the no-safe-to-spend
+                fallback branch above). */}
+            {hasSafeToSpend ? (
+              <Text className="mt-3 font-sans text-xs text-muted-foreground">
+                {formatCurrency(d.totalSpentCents, { compact: true })} spent ·{" "}
+                {formatCurrency(arcDenomCents, { compact: true })} {pyfArc ? "available" : "budgeted"} this
+                month
+              </Text>
+            ) : null}
+            <Text
+              className={`font-sans text-xs text-muted-foreground ${hasSafeToSpend ? "mt-1" : "mt-3"}`}
+            >
+              {d.daysLeft} {d.daysLeft === 1 ? "day" : "days"} left in {d.monthLabel}
+            </Text>
           </Card>
         </View>
 
-        {/* Safe to spend — mirror of the web hero's anchor metric: income −
-            spend − upcoming bills − goal earmarks. Hidden entirely when the
-            server predates the field (deploy ordering). */}
-        {typeof d.safeToSpendCents === "number" && typeof d.safePerDayCents === "number" ? (
-        <View className="mt-4 px-4">
-          <Card style={{ backgroundColor: colors.muted }}>
-            {d.totalIncomeCents > 0 || d.safeToSpendSource === "pay_yourself_first" ? (
-              <>
-                <Text
-                  className="font-sans text-xs font-bold uppercase tracking-widest"
-                  style={{ color: d.safeToSpendCents >= 0 ? colors.success : colors.danger }}
-                >
-                  {d.safeToSpendSource === "pay_yourself_first"
-                    ? d.safeToSpendCents >= 0 ? "Available to spend" : "Past your available"
-                    : d.safeToSpendCents >= 0 ? "Safe to spend" : "Over your plan"}
-                </Text>
-                <CurrencyDisplay
-                  amountCents={Math.abs(d.safeToSpendCents)}
-                  size="lg"
-                  style={d.safeToSpendCents < 0 ? { color: colors.danger } : undefined}
-                />
-                <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
-                  {d.safeToSpendCents >= 0
-                    ? d.safeToSpendSource === "pay_yourself_first"
-                      ? `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left — savings came out first`
-                      : `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left after upcoming bills and goals`
-                    : d.safeToSpendSource === "pay_yourself_first"
-                      ? `Spent past ${d.monthLabel}'s available amount`
-                      : `Committed more than ${d.monthLabel}'s income`}
-                </Text>
-              </>
-            ) : (
-              <>
-                <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                  Safe to spend
-                </Text>
-                <Text className="font-sans text-xl font-bold text-muted-foreground">—</Text>
-                <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
-                  No income detected this month yet
-                </Text>
-              </>
-            )}
-          </Card>
-        </View>
-        ) : null}
-
-        {/* Quick stats (2×2: income / expenses / saved / net worth) */}
-        <View className="mt-4 gap-3 px-4">
-          <View className="flex-row gap-3">
-            <Card style={{ flex: 1 }}>
-              <Text className="font-sans text-xs text-muted-foreground">Income</Text>
-              <CurrencyDisplay amountCents={d.totalIncomeCents} size="md" style={{ color: colors.success }} />
-            </Card>
-            <Card style={{ flex: 1 }}>
-              <Text className="font-sans text-xs text-muted-foreground">Expenses</Text>
-              <CurrencyDisplay amountCents={d.totalSpentCents} size="md" style={{ color: colors.danger }} />
-            </Card>
-          </View>
-          <View className="flex-row gap-3">
-            <Card style={{ flex: 1 }}>
-              <Text className="font-sans text-xs text-muted-foreground">Saved</Text>
-              <CurrencyDisplay
-                amountCents={d.savedCents}
-                size="md"
-                style={{ color: d.savedCents >= 0 ? colors.success : colors.danger }}
-              />
-            </Card>
-            <Card style={{ flex: 1 }} onPress={() => router.push("/(app)/net-worth")}>
-              <Text className="font-sans text-xs text-muted-foreground">Net worth →</Text>
-              <CurrencyDisplay
-                amountCents={netWorthCents}
-                size="md"
-                style={{ color: netWorthCents >= 0 ? colors.foreground : colors.danger }}
-              />
-              {(() => {
-                const prev = netWorthQuery.data?.previous?.netWorthCents;
-                if (prev === undefined || prev === null) return null;
-                const delta = netWorthCents - prev;
-                if (delta === 0) return null;
-                return (
-                  <Text
-                    className="mt-0.5 font-sans text-xs font-medium"
-                    style={{ color: delta > 0 ? colors.success : colors.danger }}
-                  >
-                    {delta > 0 ? "↑" : "↓"} {formatCurrency(Math.abs(delta), { compact: true })} this month
-                  </Text>
-                );
-              })()}
-            </Card>
-          </View>
-        </View>
-
-        {/* Health score preview — taps through to the full Progress screen. */}
-        <View className="mt-4">
-          <HealthScoreCard />
-        </View>
-
-        {/* Quick links to the secondary money screens */}
+        {/* Quick links to the secondary money screens — directly below the
+            hero, ahead of the checklist/banners/stats. */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, gap: 8, alignItems: "center" }}
           style={{ flexGrow: 0, height: MIN_TOUCH_TARGET }}
-          className="mt-4"
+          className="mt-5"
         >
           {(
             [
@@ -477,6 +424,90 @@ export default function DashboardScreen() {
           ))}
         </ScrollView>
 
+        {/* Post-onboarding setup checklist — hides itself once dismissed,
+            all done, or once the essentials (bank/budget/goal) are done. */}
+        <GettingStartedChecklist />
+
+        {/* Serving cached data while the refetch fails (offline / server
+            blip) — say how old it is rather than replacing data with an
+            error screen. Pull-to-refresh retries. */}
+        {dashboard.isError ? (
+          <View
+            className="mt-5 mx-4 rounded-xl px-3 py-2"
+            style={{ backgroundColor: colors.warningSurface }}
+          >
+            <Text className="font-sans text-xs" style={{ color: colors.warning }}>
+              Showing saved data — last updated{" "}
+              {new Date(dashboard.dataUpdatedAt).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+              . Pull to refresh.
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Unpaid coach invoice(s) — top-of-dashboard, not dismissible
+            (web parity: components/app/OutstandingInvoiceBanner.tsx). */}
+        <OutstandingInvoiceBanner />
+
+        {/* Household partner view (Gap 2): following the owner's budget. */}
+        {budgetMethod.isSharedBudget ? (
+          <View className="mt-5 mx-4 rounded-2xl px-4 py-2.5" style={{ backgroundColor: colors.muted }}>
+            <Text className="font-sans text-xs text-muted-foreground">
+              👥 Viewing{" "}
+              {budgetMethod.sharedBudgetOwnerName
+                ? `${budgetMethod.sharedBudgetOwnerName}'s`
+                : "your partner's"}{" "}
+              budget — you share one plan
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Quick stats (Income / Saved / Net worth — "Expenses" dropped, it
+            repeated the hero's spend number). */}
+        <View className="mt-5 flex-row gap-3 px-4">
+          <Card style={{ flex: 1 }}>
+            <Text className="font-sans text-xs text-muted-foreground">Income</Text>
+            <CurrencyDisplay amountCents={d.totalIncomeCents} size="md" style={{ color: colors.success }} />
+          </Card>
+          <Card style={{ flex: 1 }}>
+            <Text className="font-sans text-xs text-muted-foreground">Saved</Text>
+            <CurrencyDisplay
+              amountCents={d.savedCents}
+              size="md"
+              style={{ color: d.savedCents >= 0 ? colors.success : colors.danger }}
+            />
+          </Card>
+          <Card style={{ flex: 1 }} onPress={() => router.push("/(app)/net-worth")}>
+            <Text className="font-sans text-xs text-muted-foreground">Net worth →</Text>
+            <CurrencyDisplay
+              amountCents={netWorthCents}
+              size="md"
+              style={{ color: netWorthCents >= 0 ? colors.foreground : colors.danger }}
+            />
+            {(() => {
+              const prev = netWorthQuery.data?.previous?.netWorthCents;
+              if (prev === undefined || prev === null) return null;
+              const delta = netWorthCents - prev;
+              if (delta === 0) return null;
+              return (
+                <Text
+                  className="mt-0.5 font-sans text-xs font-medium"
+                  style={{ color: delta > 0 ? colors.success : colors.danger }}
+                >
+                  {delta > 0 ? "↑" : "↓"} {formatCurrency(Math.abs(delta), { compact: true })} this month
+                </Text>
+              );
+            })()}
+          </Card>
+        </View>
+
+        {/* Health score preview — taps through to the full Progress screen. */}
+        <View className="mt-5">
+          <HealthScoreCard />
+        </View>
+
         {/* Method-aware budget section (zero-based / 50-30-20 / custom; also
             the setup-in-progress + choose-method cards). */}
         <MethodSection />
@@ -485,9 +516,7 @@ export default function DashboardScreen() {
             section for methods that have their own. */}
         {hasMethodSection ? null : (
         <View className="mt-5">
-          <Text className="mb-2 px-4 font-sans text-base font-semibold text-foreground">
-            Top categories
-          </Text>
+          <SectionLabel topClassName="mt-0">Top categories</SectionLabel>
           {d.topCategories.length === 0 ? (
             <View className="px-4">
               <Card>
@@ -534,10 +563,9 @@ export default function DashboardScreen() {
         )}
 
         {/* Recent transactions */}
-        <View className="mt-5 px-4">
-          <Text className="mb-2 font-sans text-base font-semibold text-foreground">
-            Recent transactions
-          </Text>
+        <View className="mt-5">
+          <SectionLabel topClassName="mt-0">Recent transactions</SectionLabel>
+          <View className="px-4">
           <Card style={{ paddingHorizontal: 0, paddingVertical: 4 }}>
             {d.recentTransactions.length === 0 ? (
               <EmptyState
@@ -569,32 +597,42 @@ export default function DashboardScreen() {
               </>
             )}
           </Card>
+          </View>
         </View>
 
-        {/* Weekly AI insight + win (server-cached weekly; dismiss syncs to web) */}
-        <WeeklyPulse />
-
-        {/* "Round up this week" nudge — renders nothing once applied for the
-            week or when there's nothing to round up / no goal to apply it to. */}
-        <RoundupCard />
-
-        {/* Coach-assigned action items + goal proposals (renders nothing without a coach) */}
-        <CoachTasksCard />
-
-        {/* Coach-assigned homework (renders nothing without open assignments) */}
-        <HomeworkCard />
-
-        {/* Spending insights — only when the server found something to say */}
-        {(insightsQuery.data?.insights.length ?? 0) > 0 ? (
+        {/* "For you" — WeeklyPulse, RoundupCard, CoachTasksCard, HomeworkCard,
+            and spending insights used to be five separate stacked sections;
+            now they share one horizontally-scrolling slot. Each card keeps
+            its own internal logic/dismissal; the visibility flags above just
+            decide whether a slide is worth allocating. */}
+        {hasForYouContent ? (
           <View className="mt-5">
-            <Text className="mb-2 px-4 font-sans text-base font-semibold text-foreground">
-              Insights
-            </Text>
+            <SectionLabel topClassName="mt-0">For you</SectionLabel>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 16 }}
+              contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
             >
+              {hasWeeklyPulse ? (
+                <View style={{ width: FOR_YOU_CARD_WIDTH }}>
+                  <WeeklyPulse />
+                </View>
+              ) : null}
+              {hasRoundup ? (
+                <View style={{ width: FOR_YOU_CARD_WIDTH }}>
+                  <RoundupCard />
+                </View>
+              ) : null}
+              {hasCoachTasks ? (
+                <View style={{ width: FOR_YOU_CARD_WIDTH }}>
+                  <CoachTasksCard />
+                </View>
+              ) : null}
+              {hasHomework ? (
+                <View style={{ width: FOR_YOU_CARD_WIDTH }}>
+                  <HomeworkCard />
+                </View>
+              ) : null}
               {insightsQuery.data?.insights.map((ins) => (
                 <InsightCard key={ins.id} insight={ins} />
               ))}
@@ -633,20 +671,7 @@ export default function DashboardScreen() {
                 <Text className="flex-1 pr-2 font-sans text-base font-semibold text-foreground">
                   Get more from Compound — work with a financial coach
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss"
-                  onPress={dismissNudge}
-                  className="items-center justify-center active:opacity-70"
-                  style={{
-                    minHeight: MIN_TOUCH_TARGET,
-                    minWidth: MIN_TOUCH_TARGET,
-                    marginTop: -8,
-                    marginRight: -8,
-                  }}
-                >
-                  <Text className="font-sans text-lg text-muted-foreground">✕</Text>
-                </Pressable>
+                <DismissButton onPress={dismissNudge} accessibilityLabel="Dismiss coach nudge" />
               </View>
               <Text className="mt-1 font-sans text-sm text-muted-foreground">
                 A coach sees your numbers (view-only) and helps you hit your goals faster.
@@ -659,12 +684,6 @@ export default function DashboardScreen() {
             </Card>
           </View>
         ) : null}
-
-        <Text className="mt-6 px-4 text-center font-sans text-xs text-muted-foreground">
-          {pyfArc
-            ? `${formatCurrency(arcDenomCents, { compact: true })} available after savings for ${d.monthLabel}`
-            : `${formatCurrency(d.totalBudgetedCents, { compact: true })} budgeted for ${d.monthLabel}`}
-        </Text>
       </ScrollView>
     </Screen>
   );

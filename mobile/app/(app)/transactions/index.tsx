@@ -37,6 +37,7 @@ import {
   ActionSheet,
   BottomSheet,
   Button,
+  Chip,
   CurrencyInput,
   DateField,
   EmptyState,
@@ -162,6 +163,10 @@ export default function TransactionsScreen() {
   // Account filter — client-side filter over loaded pages.
   const [accountFilterOpen, setAccountFilterOpen] = useState(false);
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
+
+  // Category filter sheet — replaces the old per-category chip row with ONE
+  // "Category" chip (mirrors the Account-filter sheet pattern below).
+  const [categoryFilterOpen, setCategoryFilterOpen] = useState(false);
 
   // Multi-select (bulk actions) state.
   const [selectMode, setSelectMode] = useState(false);
@@ -526,6 +531,12 @@ export default function TransactionsScreen() {
   }, [txns.isRefetching]);
 
   const activeAccountName = activeAccountId ? (accountById.get(activeAccountId)?.name ?? null) : null;
+  // Real category currently selected (excludes the "uncategorized" sentinel,
+  // which keeps its own dedicated structural chip).
+  const activeCategory =
+    activeCategoryId && activeCategoryId !== "uncategorized"
+      ? categories.find((c) => c.id === activeCategoryId)
+      : null;
 
   return (
     <Screen>
@@ -551,24 +562,24 @@ export default function TransactionsScreen() {
             {selectedIds.size < visibleTxnIds.length ? (
               <Chip
                 label={`Select all (${visibleTxnIds.length})`}
-                active={false}
+                selected={false}
                 onPress={selectAll}
               />
             ) : (
               <Chip
                 label="Deselect all"
-                active={false}
+                selected={false}
                 onPress={deselectAll}
               />
             )}
             <Chip
               label="Categorize"
-              active={false}
+              selected={false}
               onPress={() => selectedIds.size > 0 && setBulkCategorizeOpen(true)}
             />
             <Chip
               label="Mark one-off"
-              active={false}
+              selected={false}
               onPress={() =>
                 selectedIds.size > 0 &&
                 bulk.mutate({ op: "exclude", ids: [...selectedIds], excluded: true })
@@ -576,7 +587,7 @@ export default function TransactionsScreen() {
             />
             <Chip
               label="Delete"
-              active={false}
+              selected={false}
               onPress={() => selectedIds.size > 0 && setBulkDeleteConfirm(true)}
             />
           </View>
@@ -640,39 +651,36 @@ export default function TransactionsScreen() {
         >
           <Chip
             label="All"
-            active={activeCategoryId === null}
+            selected={activeCategoryId === null}
             onPress={() => setActiveCategoryId(null)}
           />
           <Chip
             label={appliedRange.from || appliedRange.to ? "Date range ✓" : "Date range"}
-            active={Boolean(appliedRange.from || appliedRange.to)}
+            selected={Boolean(appliedRange.from || appliedRange.to)}
             onPress={() => setDateSheetOpen(true)}
           />
           {/* Account filter chip — opens the account picker sheet. */}
           <Chip
             label={activeAccountId ? (activeAccountName ?? "Account") : "Account"}
-            active={Boolean(activeAccountId)}
+            selected={Boolean(activeAccountId)}
             onPress={() => setAccountFilterOpen(true)}
           />
           {/* Server sentinel for category_id IS NULL — same filter the web
               transactions page exposes. */}
           <Chip
             label="Uncategorized"
-            active={activeCategoryId === "uncategorized"}
+            selected={activeCategoryId === "uncategorized"}
             onPress={() =>
               setActiveCategoryId((cur) => (cur === "uncategorized" ? null : "uncategorized"))
             }
           />
-          {categories.map((c) => (
-            <Chip
-              key={c.id}
-              label={`${c.icon ?? ""} ${c.name}`.trim()}
-              active={activeCategoryId === c.id}
-              onPress={() =>
-                setActiveCategoryId((cur) => (cur === c.id ? null : c.id))
-              }
-            />
-          ))}
+          {/* Category filter — ONE chip opening a picker sheet (replaces the
+              old per-category chip row), mirroring the Account-filter sheet. */}
+          <Chip
+            label={activeCategory ? `${activeCategory.icon ?? ""} ${activeCategory.name}`.trim() : "Category"}
+            selected={Boolean(activeCategory)}
+            onPress={() => setCategoryFilterOpen(true)}
+          />
         </ScrollView>
       </View>
       </>
@@ -817,7 +825,7 @@ export default function TransactionsScreen() {
           <View className="flex-row flex-wrap gap-2 pb-6">
             <Chip
               label="All accounts"
-              active={activeAccountId === null}
+              selected={activeAccountId === null}
               onPress={() => {
                 setActiveAccountId(null);
                 setAccountFilterOpen(false);
@@ -827,10 +835,39 @@ export default function TransactionsScreen() {
               <Chip
                 key={a.id}
                 label={a.mask ? `${a.name} ··${a.mask}` : a.name}
-                active={activeAccountId === a.id}
+                selected={activeAccountId === a.id}
                 onPress={() => {
                   setActiveAccountId(a.id);
                   setAccountFilterOpen(false);
+                }}
+              />
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Category filter sheet — same pattern as the Account-filter sheet
+          above; replaces the old always-visible per-category chip row. */}
+      <BottomSheet isOpen={categoryFilterOpen} onClose={() => setCategoryFilterOpen(false)} snapPoints={[0.5, 0.8]}>
+        <View className="px-4">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Filter by category</Text>
+          <View className="flex-row flex-wrap gap-2 pb-6">
+            <Chip
+              label="All categories"
+              selected={activeCategoryId === null}
+              onPress={() => {
+                setActiveCategoryId(null);
+                setCategoryFilterOpen(false);
+              }}
+            />
+            {categories.map((c) => (
+              <Chip
+                key={c.id}
+                label={`${c.icon ?? ""} ${c.name}`.trim()}
+                selected={activeCategoryId === c.id}
+                onPress={() => {
+                  setActiveCategoryId(c.id);
+                  setCategoryFilterOpen(false);
                 }}
               />
             ))}
@@ -947,10 +984,10 @@ export default function TransactionsScreen() {
           <View className="mt-3 flex-row gap-2">
             <Chip
               label="Expense"
-              active={!newIsIncome}
+              selected={!newIsIncome}
               onPress={() => setNewIsIncome(false)}
             />
-            <Chip label="Income" active={newIsIncome} onPress={() => setNewIsIncome(true)} />
+            <Chip label="Income" selected={newIsIncome} onPress={() => setNewIsIncome(true)} />
           </View>
           <View className="mt-4">
             <DateField label="Date" value={newDate} maximumDate={new Date()} onChange={setNewDate} />
@@ -964,7 +1001,7 @@ export default function TransactionsScreen() {
                 <Chip
                   key={a.id}
                   label={a.mask ? `${a.name} ··${a.mask}` : a.name}
-                  active={newAccountId === a.id}
+                  selected={newAccountId === a.id}
                   onPress={() => setNewAccountId(a.id)}
                 />
               ))}
@@ -1072,32 +1109,5 @@ function SuggestionBanner({
         </Pressable>
       </View>
     </View>
-  );
-}
-
-// ── Chip ─────────────────────────────────────────────────────────────────────
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      className="items-center justify-center rounded-full px-4"
-      style={{
-        minHeight: MIN_TOUCH_TARGET - 8,
-        backgroundColor: active ? colors.primary : colors.surface,
-        borderWidth: 1,
-        borderColor: active ? colors.primary : colors.border,
-      }}
-    >
-      <Text
-        className="font-sans text-sm font-medium"
-        style={{ color: active ? colors.onPrimary : colors.foreground }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }

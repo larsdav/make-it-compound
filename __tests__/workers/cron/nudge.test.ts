@@ -8,7 +8,13 @@
  * bug). The figure is now method-aware, sourced from the setup's method_data.
  */
 
-import { bodyFor, type BudgetStatus } from "@/src/workers/cron/nudge";
+import {
+  bodyFor,
+  shouldSend,
+  generateSubject,
+  type BudgetStatus,
+  type NudgeEnv,
+} from "@/src/workers/cron/nudge";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import type { BudgetSetupRow } from "@/lib/budget-methods/setup";
 
@@ -116,5 +122,148 @@ describe("bodyFor", () => {
     const body = bodyFor(status({ hasBudget: false, budgetedCents: 0 }));
     expect(body).toContain("spent so far");
     expect(body).not.toContain("$0");
+  });
+});
+
+/**
+ * shouldSend (2026-07-10) — the per-user dedup threshold is now
+ * frequency-aware: a 'biweekly' subscriber must wait ~13 days between
+ * nudges, not the old hardcoded 6-day threshold that gave them weekly
+ * volume regardless of their notification_preferences choice.
+ */
+describe("shouldSend", () => {
+  function daysAgoIso(days: number): string {
+    return new Date(Date.now() - days * 86_400_000).toISOString();
+  }
+
+  function makeCoreDb(row: { last_sent: string | null; nudge_frequency: string } | null) {
+    const first = jest.fn().mockResolvedValue(row);
+    const bind = jest.fn().mockReturnValue({ first });
+    const prepare = jest.fn().mockReturnValue({ bind });
+    return { db: { prepare } as unknown as NudgeEnv["DB_CORE"], prepare, bind, first };
+  }
+
+  it("sends when the user has never been nudged before, regardless of frequency", async () => {
+    const { db } = makeCoreDb({ last_sent: null, nudge_frequency: "biweekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(true);
+  });
+
+  it("withholds a 'weekly' user nudged 5 days ago (below the 6-day threshold)", async () => {
+    const { db } = makeCoreDb({ last_sent: daysAgoIso(5), nudge_frequency: "weekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(false);
+  });
+
+  it("sends a 'weekly' user nudged 7 days ago (past the 6-day threshold)", async () => {
+    const { db } = makeCoreDb({ last_sent: daysAgoIso(7), nudge_frequency: "weekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(true);
+  });
+
+  it("withholds a 'biweekly' user nudged 10 days ago — the old hardcoded 6-day rule would have wrongly re-sent here", async () => {
+    const { db } = makeCoreDb({ last_sent: daysAgoIso(10), nudge_frequency: "biweekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(false);
+  });
+
+  it("sends a 'biweekly' user nudged 14 days ago (past the 13-day threshold)", async () => {
+    const { db } = makeCoreDb({ last_sent: daysAgoIso(14), nudge_frequency: "biweekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(true);
+  });
+
+  it("treats an unrecognized/missing frequency the same as 'weekly' (6-day threshold)", async () => {
+    // Simulates the SQL's own COALESCE(..., 'weekly') default for a user with
+    // no notification_preferences row — the mock stands in for what the query
+    // itself would resolve to.
+    const { db } = makeCoreDb({ last_sent: daysAgoIso(7), nudge_frequency: "weekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    expect(await shouldSend("user-1", env)).toBe(true);
+  });
+
+  it("queries with a COALESCE 'weekly' default and binds the user id for both scalar subqueries", async () => {
+    const { db, prepare, bind } = makeCoreDb({ last_sent: null, nudge_frequency: "weekly" });
+    const env = { DB_CORE: db } as unknown as NudgeEnv;
+    await shouldSend("user-42", env);
+    const sql = prepare.mock.calls[0]![0] as string;
+    expect(sql).toContain("COALESCE");
+    expect(sql).toContain("'weekly'");
+    expect(bind).toHaveBeenCalledWith("user-42", "user-42");
+  });
+});
+
+/**
+ * generateSubject (2026-07-10) — the AI subject-line call is now wrapped in
+ * withAiBudget (lib/ai/budget.ts), mirroring lib/coach/session-brief.ts's
+ * wrapper pattern. Uses the REAL withAiBudget (not mocked) against a fake KV
+ * so the daily-cap exhaustion path is exercised end-to-end, not just wired.
+ */
+describe("generateSubject", () => {
+  const STATUS: BudgetStatus = {
+    method:         "plan_ahead",
+    daysElapsed:    15,
+    totalDays:      30,
+    spentCents:     100_000,
+    budgetedCents:  200_000,
+    hasBudget:      true,
+    budgetNoun:     "budget",
+    remainingCents: 100_000,
+    pace:           "on",
+  };
+  // templatedSubject()'s "on"-pace copy — not exported, so this literal
+  // mirrors src/workers/cron/nudge.ts's templatedSubject() switch case.
+  const TEMPLATED_ON = "Halfway check-in — you're on track, Sam";
+
+  function makeKv(stored: string | null) {
+    return {
+      get: jest.fn().mockResolvedValue(stored),
+      put: jest.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  function makeEnv(kvStored: string | null, aiRun: jest.Mock): NudgeEnv {
+    return { AI: { run: aiRun }, KV_CACHE: makeKv(kvStored) } as unknown as NudgeEnv;
+  }
+
+  const origCap = process.env.AI_DAILY_CALL_CAP;
+  afterEach(() => {
+    if (origCap === undefined) delete process.env.AI_DAILY_CALL_CAP;
+    else process.env.AI_DAILY_CALL_CAP = origCap;
+  });
+
+  it("skips the model entirely when useAi is false (inactive user)", async () => {
+    const aiRun = jest.fn();
+    const env = makeEnv("0", aiRun);
+    const subject = await generateSubject(env, "Sam", STATUS, false);
+    expect(subject).toBe(TEMPLATED_ON);
+    expect(aiRun).not.toHaveBeenCalled();
+  });
+
+  it("returns the AI-generated subject when the daily budget has room", async () => {
+    process.env.AI_DAILY_CALL_CAP = "1000";
+    const aiRun = jest.fn().mockResolvedValue({ response: "Your March check-in" });
+    const env = makeEnv("0", aiRun);
+    const subject = await generateSubject(env, "Sam", STATUS, true);
+    expect(subject).toBe("Your March check-in");
+    expect(aiRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the deterministic templated subject when the global AI budget is exhausted, without calling the model", async () => {
+    process.env.AI_DAILY_CALL_CAP = "1";
+    const aiRun = jest.fn().mockResolvedValue({ response: "should never be seen" });
+    const env = makeEnv("1", aiRun); // counter already at the cap
+    const subject = await generateSubject(env, "Sam", STATUS, true);
+    expect(subject).toBe(TEMPLATED_ON);
+    expect(aiRun).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the templated subject when the model call throws (pre-existing failure behavior, preserved)", async () => {
+    process.env.AI_DAILY_CALL_CAP = "1000";
+    const aiRun = jest.fn().mockRejectedValue(new Error("model unavailable"));
+    const env = makeEnv("0", aiRun);
+    const subject = await generateSubject(env, "Sam", STATUS, true);
+    expect(subject).toBe(TEMPLATED_ON);
+    expect(aiRun).toHaveBeenCalledTimes(1);
   });
 });

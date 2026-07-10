@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Badge from "@/components/ui/Badge";
 import { reviewTestimonial } from "./actions";
 
@@ -39,15 +39,18 @@ export default async function AdminTestimonialsPage() {
   const approvedCount = rows.filter((r) => r.status === "approved").length;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Heading level={1}>Testimonials</Heading>
-        <p className="mt-1 text-sm text-gray-500 dark:text-ink-50/65">
-          {approvedCount} approved · the homepage section shows once there are 3+
-          (and NEXT_PUBLIC_SHOW_TESTIMONIALS=true). Rejecting an approved story
-          unpublishes it.
-        </p>
-      </div>
+    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <PageHeader
+        eyebrow="Admin"
+        title="Testimonials"
+        description={
+          <>
+            {approvedCount} approved · the homepage section shows once there are 3+
+            (and NEXT_PUBLIC_SHOW_TESTIMONIALS=true). Rejecting an approved story
+            unpublishes it.
+          </>
+        }
+      />
 
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-ink-50/65">

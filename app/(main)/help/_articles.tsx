@@ -383,8 +383,9 @@ export const ARTICLES: HelpArticle[] = [
           Two billing cycles — monthly or annual — across two tiers, Base and
           Compound Plus. Annual saves roughly 17% per month versus paying
           monthly. Plus adds the advanced tools (Ask Compound AI, investment
-          analysis, tax export, and automatic home valuation); core budgeting,
-          accounts, and monthly reports are included on Base.
+          analysis, precision bank-powered bill tracking, tax export, and
+          automatic home valuation); core budgeting, accounts, pattern-based
+          subscription detection, and monthly reports are included on Base.
         </p>
         <h3>Managing Your Subscription</h3>
         <p>
@@ -617,6 +618,15 @@ export const ARTICLES: HelpArticle[] = [
           Detection needs at least <strong>3 months of transaction history</strong> to
           spot most patterns. If you just connected a bank, expect the list to fill in
           over a few weeks.
+        </p>
+        <h3>Sharper Detection on Compound Plus</h3>
+        <p>
+          On <strong>Compound Plus</strong>, Compound additionally reads your
+          bank&apos;s own recurring-payments stream through Plaid — exact
+          next-charge dates and amounts, first-charge catches for brand-new
+          subscriptions, and bank-confirmed cancellation signals — layered on
+          top of the pattern engine described above. Base plans use the pattern
+          engine alone.
         </p>
         <h3>Price-Hike Flagging</h3>
         <p>

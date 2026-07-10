@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
 import Heading from "@/components/ui/Heading";
+import Accordion from "@/components/ui/Accordion";
+import PageHero from "@/components/layout/PageHero";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import { SITE_URL } from "@/lib/constants";
 import {
@@ -22,40 +24,77 @@ export const metadata: Metadata = {
 };
 
 
-const COACH_FEATURES = [
-  "Live read-only dashboard for every client",
-  "Encrypted, coach-private session notes",
-  "One-click client invitation system",
-  "Sponsored client seats — your plan covers your clients' app subscriptions",
-  "Per-client cash-flow trends and budget-health scores",
-  "Assign each client a budgeting method — or build your own custom framework",
-  "Client activity feed between sessions",
-  "Full transparency log — clients see every access",
-  "Your own Compound app included (no extra subscription)",
-  "Cancel any time",
+// Clustered under labeled sub-headings (2026-07-10 UI audit) so a 10- and an
+// 11-item flat checkmark list each read as digestible groups. Every original
+// item is preserved — just grouped.
+const COACH_FEATURE_GROUPS: { label: string; items: string[] }[] = [
+  {
+    label: "Live client data",
+    items: [
+      "Live read-only dashboard for every client",
+      "Per-client cash-flow trends and budget-health scores",
+      "Full transparency log — clients see every access",
+    ],
+  },
+  {
+    label: "Coaching workflow",
+    items: [
+      "Encrypted, coach-private session notes",
+      "One-click client invitation system",
+      "Assign each client a budgeting method — or build your own custom framework",
+      "Client activity feed between sessions",
+    ],
+  },
+  {
+    label: "Plan & billing",
+    items: [
+      "Sponsored client seats — your plan covers your clients' app subscriptions",
+      "Your own Compound app included (no extra subscription)",
+      "Cancel any time",
+    ],
+  },
 ];
 
 // Everything in the entry tier. The Plus-only surfaces (Ask AI, investing
-// projections, tax export) live in PLUS_EXTRAS — keep this split in sync with
-// the server gate (lib/billing/tier.ts). Monthly report PDFs are BASE.
-const BASE_FEATURES = [
-  "Connect unlimited bank accounts via Plaid",
-  "Auto-categorize transactions with AI",
-  "Six budgeting methods — envelope, zero-based, 50/30/20, and more",
-  "Monthly budgets with rollover and cover-from-category",
-  "One subscription covers your whole household",
-  "Savings goals, debt payoff, sinking funds",
-  "12-week cash-flow forecast",
-  "Spending analytics & net-worth tracking",
-  "Year-end tax category map",
-  "Optional read-only access for a coach",
-  "Export your data any time",
+// projections, precision bank-powered bill tracking, automatic home valuation,
+// tax export) live in PLUS_EXTRAS — keep this split in sync with the server
+// gate (lib/billing/tier.ts). Monthly report PDFs and the pattern-based
+// subscription detector are BASE.
+const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
+  {
+    label: "Everyday budgeting",
+    items: [
+      "Connect unlimited bank accounts via Plaid",
+      "Auto-categorize transactions with AI",
+      "Six budgeting methods — envelope, zero-based, 50/30/20, and more",
+      "Monthly budgets with rollover and cover-from-category",
+    ],
+  },
+  {
+    label: "Planning & goals",
+    items: [
+      "Savings goals, debt payoff, sinking funds",
+      "12-week cash-flow forecast",
+      "Spending analytics & net-worth tracking",
+      "Year-end tax category map",
+    ],
+  },
+  {
+    label: "Account & sharing",
+    items: [
+      "One subscription covers your whole household",
+      "Optional read-only access for a coach",
+      "Export your data any time",
+    ],
+  },
 ];
 
 // The Plus-only extras, enforced server-side by `plan_tier='plus'`.
 const PLUS_EXTRAS = [
   "Ask Compound — AI answers about your spending, budgets, and goals",
   "Investment & retirement projections",
+  "Precision bill tracking — exact due dates and amounts straight from your bank",
+  "Automatic home value tracking, refreshed monthly",
   "Year-end tax summary export for your accountant",
 ];
 
@@ -109,23 +148,23 @@ export default function PricingPage() {
   return (
     <main className="bg-brand-cream min-h-screen">
       {/* ── Hero ──────────────────────────────────────────── */}
-      <section className="px-6 pt-16 pb-12 text-center">
-        <p className="text-xs font-bold text-gold-deep uppercase tracking-widest mb-3">Coach plans</p>
-        <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
-          Pricing Built Around Your Client Load.
-        </h1>
-        <p className="text-lg text-gray-600 max-w-xl mx-auto">
-          Apply to join — we review every application within 2 business days. 34-day free trial once approved; a card is required to start, but you&rsquo;re not charged until the trial ends.
-        </p>
-        <p className="mt-5 text-sm">
-          <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
+      <PageHero
+        eyebrow="Coach Plans"
+        headline="Pricing Built Around Your Client Load."
+        subtitle="Apply to join — we review every application within 2 business days. 34-day free trial once approved; a card is required to start, but you're not charged until the trial ends."
+        align="center"
+        footnote={
+          <Link
+            href="/coaches/demo"
+            className="text-sm font-semibold text-gold-light underline underline-offset-4 hover:text-gold transition-colors"
+          >
             See a sample client dashboard first — no signup →
           </Link>
-        </p>
-      </section>
+        }
+      />
 
       {/* ── Coach tiers ───────────────────────────────────── */}
-      <section className="px-6 pb-16">
+      <section className="px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
         <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
           {COACH_TIERS.map((tier) => (
             <div
@@ -165,20 +204,29 @@ export default function PricingPage() {
         </div>
 
         <div className="max-w-2xl mx-auto mt-10 bg-white rounded-2xl p-8 shadow-sm">
-          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Every Coach Plan Includes</h3>
-          <ul className="space-y-2.5">
-            {COACH_FEATURES.map((f) => (
-              <li key={f} className="flex items-start gap-3 text-sm text-gray-700">
-                <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
-                {f}
-              </li>
+          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-6">Every Coach Plan Includes</h3>
+          <div className="space-y-5">
+            {COACH_FEATURE_GROUPS.map((group) => (
+              <div key={group.label}>
+                <p className="text-xs font-semibold text-brand-green uppercase tracking-wider mb-2">
+                  {group.label}
+                </p>
+                <ul className="space-y-2.5">
+                  {group.items.map((f) => (
+                    <li key={f} className="flex items-start gap-3 text-sm text-gray-700">
+                      <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       </section>
 
       {/* ── Individuals (Base vs Plus) ────────────────────── */}
-      <section className="px-6 pb-16">
+      <section className="px-4 sm:px-6 lg:px-8 pb-16 lg:pb-24">
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-10">
             <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-3">For Individuals</p>
@@ -208,14 +256,23 @@ export default function PricingPage() {
               >
                 Start Free Trial
               </Link>
-              <ul className="space-y-2.5 text-sm text-gray-700 mt-6">
-                {BASE_FEATURES.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5">
-                    <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
-                    {f}
-                  </li>
+              <div className="space-y-4 mt-6">
+                {BASE_FEATURE_GROUPS.map((group) => (
+                  <div key={group.label}>
+                    <p className="text-xs font-semibold text-brand-green uppercase tracking-wider mb-2">
+                      {group.label}
+                    </p>
+                    <ul className="space-y-2.5 text-sm text-gray-700">
+                      {group.items.map((f) => (
+                        <li key={f} className="flex items-start gap-2.5">
+                          <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
 
             {/* Plus */}
@@ -224,7 +281,7 @@ export default function PricingPage() {
                 Most features
               </span>
               <h3 className="text-xl font-bold text-paper mb-1">Plus</h3>
-              <p className="text-sm text-paper/70 mb-4">Base, plus AI, investing, and tax tools.</p>
+              <p className="text-sm text-paper/70 mb-4">Base, plus AI, investing, bill, and tax tools.</p>
               <p className="mb-1">
                 <span className="text-4xl font-bold text-paper">${PLUS_MONTHLY_USD}</span>
                 <span className="text-paper/70 text-sm ml-1">/mo</span>
@@ -255,7 +312,7 @@ export default function PricingPage() {
       </section>
 
       {/* ── Privacy / trust ──────────────────────────────── */}
-      <section className="px-6 pb-16">
+      <section className="px-4 sm:px-6 lg:px-8 pb-16 lg:pb-24">
         <div className="max-w-4xl mx-auto bg-gradient-deep-evergreen rounded-3xl p-8 lg:p-12 text-center">
           <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-3">Your data is yours</p>
           <Heading level={2} className="text-paper mb-3">
@@ -281,19 +338,11 @@ export default function PricingPage() {
       </section>
 
       {/* ── FAQ ──────────────────────────────────────────── */}
-      <section className="px-6 pb-24">
+      <section className="px-4 sm:px-6 lg:px-8 pb-20 lg:pb-28">
         <div className="max-w-2xl mx-auto">
           <Heading level={2} className="text-center mb-8">Frequently Asked Questions</Heading>
-          <div className="space-y-3">
-            {FAQ.map((item) => (
-              <details key={item.q} className="bg-white rounded-xl p-5 shadow-sm group">
-                <summary className="font-semibold text-brand-black cursor-pointer list-none flex justify-between items-center">
-                  {item.q}
-                  <span className="text-gray-400 group-open:rotate-180 transition-transform" aria-hidden="true">▾</span>
-                </summary>
-                <p className="text-sm text-gray-600 mt-3 leading-relaxed">{item.a}</p>
-              </details>
-            ))}
+          <div className="bg-white rounded-2xl shadow-sm px-6 lg:px-8">
+            <Accordion items={FAQ.map((item) => ({ question: item.q, answer: item.a }))} />
           </div>
         </div>
       </section>

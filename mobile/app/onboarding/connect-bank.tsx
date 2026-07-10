@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { usePlaidLink } from "@/hooks/usePlaidLink";
-import { useOnboardingStore } from "@/stores/onboarding";
+import { flowHeaderStep, useOnboardingStore } from "@/stores/onboarding";
 import { trackEvent } from "@/lib/analytics";
 import { Screen } from "@/components/layout/Screen";
 import { Button, ErrorState } from "@/components/ui";
+import { FlowHeader } from "@/components/onboarding/FlowHeader";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 export default function ConnectBankScreen() {
@@ -80,10 +81,20 @@ export default function ConnectBankScreen() {
     });
   };
 
+  const header = (
+    <FlowHeader
+      {...flowHeaderStep("connect-bank")}
+      title="Connect your bank"
+      subtitle="Bank-level encryption. Read-only access. We can never move money."
+      onBack={() => router.back()}
+    />
+  );
+
   if (failed) {
     return (
       <Screen>
-        <View className="flex-1 justify-center">
+        {header}
+        <View className="flex-1 justify-center px-6">
           <ErrorState
             title="Bank connection didn't finish"
             body="No changes were made. You can retry, or skip and connect later from the Accounts tab."
@@ -106,19 +117,16 @@ export default function ConnectBankScreen() {
 
   return (
     <Screen>
-      <View className="flex-1 justify-center px-6">
+      {header}
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: 24 }}
+      >
         <Text className="text-5xl">🔒</Text>
-        <Text className="mt-5 font-sans text-3xl font-bold text-foreground">
-          Connect your bank
-        </Text>
-        <Text className="mt-3 font-sans text-base text-muted-foreground">
-          Bank-level encryption. Read-only access. We can never move money.
-        </Text>
-        <View className="mt-8">
-          <Button size="lg" onPress={connect} loading={isOpening || exchanging}>
-            Connect my bank
-          </Button>
-        </View>
+      </ScrollView>
+      <View className="px-6 pb-6">
+        <Button size="lg" onPress={connect} loading={isOpening || exchanging}>
+          Connect my bank
+        </Button>
         <Pressable
           accessibilityRole="button"
           onPress={skip}

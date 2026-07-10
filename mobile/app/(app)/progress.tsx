@@ -237,48 +237,49 @@ export default function ProgressScreen() {
               <ScoreSparkline history={scoreHistory} color={scoreColor} />
             </Card>
 
-            {/* Streak cards */}
-            <View className="flex-row gap-3">
-              <Card style={{ flex: 1 }}>
-                <Text className="font-sans text-xs font-semibold text-muted-foreground">
-                  Weeks in the green
-                </Text>
-                <Text className="mt-2 font-sans text-2xl font-bold text-foreground">
-                  {greenWeeks.current}
-                </Text>
-                <Text className="mt-1 font-sans text-xs text-muted-foreground">
-                  Best streak {greenWeeks.best} · {greenWeeks.threshold}+ counts as green
-                </Text>
-              </Card>
-              {monthsUnderBudget.available ? (
-                <Card style={{ flex: 1 }}>
+            {/* Streak: weeks in the green */}
+            <Card>
+              <Text className="font-sans text-xs font-semibold text-muted-foreground">
+                Weeks in the green
+              </Text>
+              <Text className="mt-2 font-sans text-2xl font-bold text-foreground">
+                {greenWeeks.current}
+              </Text>
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                Best streak {greenWeeks.best} · {greenWeeks.threshold}+ counts as green
+              </Text>
+            </Card>
+
+            {/* Streak: months under budget, merged with the dot-grid history */}
+            {monthsUnderBudget.available ? (
+              <Card>
+                <View className="flex-row items-center justify-between">
                   <Text className="font-sans text-xs font-semibold text-muted-foreground">
                     Months under budget
                   </Text>
-                  <Text className="mt-2 font-sans text-2xl font-bold text-foreground">
-                    {monthsUnderBudget.current}
-                  </Text>
-                  <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                  <Text className="font-sans text-xs text-muted-foreground">
                     Best {monthsUnderBudget.best}
                   </Text>
-                </Card>
-              ) : null}
-            </View>
-
-            {monthsUnderBudget.available && monthsUnderBudget.months.length > 0 ? (
-              <Card>
-                <Text className="font-sans text-xs font-semibold text-muted-foreground">
-                  Last {monthsUnderBudget.months.length} months
-                </Text>
-                <View className="mt-3 flex-row flex-wrap" style={{ gap: 10 }}>
-                  {monthsUnderBudget.months.map((m) => (
-                    <MonthDot key={m.month} status={m.onBudget} />
-                  ))}
                 </View>
-                <Text className="mt-3 font-sans text-xs text-muted-foreground">
-                  A skipped or over-budget month doesn&apos;t erase the streak that came before it
-                  — every month you show up counts.
+                <Text className="mt-1 font-sans text-2xl font-bold text-foreground">
+                  {monthsUnderBudget.current}
                 </Text>
+                {monthsUnderBudget.months.length > 0 ? (
+                  <>
+                    <Text className="mb-2 mt-4 font-sans text-xs font-semibold text-muted-foreground">
+                      Last {monthsUnderBudget.months.length} months
+                    </Text>
+                    <View className="flex-row flex-wrap" style={{ gap: 10 }}>
+                      {monthsUnderBudget.months.map((m) => (
+                        <MonthDot key={m.month} status={m.onBudget} />
+                      ))}
+                    </View>
+                    <Text className="mt-3 font-sans text-xs text-muted-foreground">
+                      A skipped or over-budget month doesn&apos;t erase the streak that came
+                      before it — every month you show up counts.
+                    </Text>
+                  </>
+                ) : null}
               </Card>
             ) : null}
 

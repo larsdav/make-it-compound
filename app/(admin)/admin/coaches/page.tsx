@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { listAllCoaches, pendingApplicationCount } from "@/lib/coach/access";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import TextLink from "@/components/ui/TextLink";
 
@@ -35,20 +35,20 @@ export default async function AdminCoachesPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Coaches</Heading>
-        <p className="text-sm text-gray-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
-        {pendingCount > 0 && (
-          <Link
-            href="/admin/coaches/applications"
-            className="inline-flex items-center gap-2 mt-3 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
-          >
-            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-xs font-bold">{pendingCount}</span>
-            pending application{pendingCount === 1 ? "" : "s"} awaiting review →
-          </Link>
-        )}
-      </header>
+      <PageHeader
+        eyebrow="Admin"
+        title="Coaches"
+        description={`${coaches.length} coach${coaches.length === 1 ? "" : "es"} on the platform`}
+      />
+      {pendingCount > 0 && (
+        <Link
+          href="/admin/coaches/applications"
+          className="inline-flex items-center gap-2 mb-10 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+        >
+          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-xs font-bold">{pendingCount}</span>
+          pending application{pendingCount === 1 ? "" : "s"} awaiting review →
+        </Link>
+      )}
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">

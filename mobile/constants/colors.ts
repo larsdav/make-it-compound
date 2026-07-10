@@ -63,6 +63,11 @@ export const colorsLight = {
   warningSurface: lightTokens.budgetWarningBg,
   /** Danger at ~8% alpha — wash behind destructive/reauth callouts. */
   dangerSurface: "#C0392B14",
+  /** Evergreen-tint wash behind success/positive callouts (Badge success
+   *  variant, InlineAlert success) — mirrors warningSurface's pattern so
+   *  success reads as distinctly tinted rather than the same neutral wash
+   *  as default/info. */
+  successSurface: sharedBrand.evergreenTint10,
   /** Modal/backdrop scrim — ink at ~60% alpha. */
   backdrop: "#11281F99",
   /** Card shadow color (ink; opacity set per-shadow). */
@@ -95,6 +100,9 @@ export const colorsDark: Record<ColorToken, string> = {
   onPrimary: darkTokens.textOnBrand,
   warningSurface: darkTokens.budgetWarningBg,
   dangerSurface: darkTokens.budgetOverBg,
+  /** Mint-tint wash at the same alpha as the dark warningSurface idiom
+   *  (mint #5FC79B → rgba). */
+  successSurface: "rgba(95, 199, 155, 0.12)",
   backdrop: darkTokens.bgOverlay,
   shadow: sharedBrand.black,
   ripple: "rgba(95, 199, 155, 0.13)",

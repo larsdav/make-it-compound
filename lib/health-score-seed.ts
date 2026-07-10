@@ -13,7 +13,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import type { ScoreComponents } from "@/lib/health-score";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 
 export interface HealthScorePayload {
   score:         number | null;
@@ -29,22 +29,12 @@ export async function getSeededHealthScore(
   env:    CompoundEnv,
 ): Promise<HealthScorePayload | null> {
   try {
-    // Household-shared scope: budgets + spend are shared, so the most recent
-    // score from any member represents the household (matches the route).
-    const scope = await getHouseholdReadScope(userId, env);
-    const sc = householdScopeSql(scope, "user_id");
-    const { results } = await env.DB_CORE
-      .prepare(
-        `SELECT score, score_date, components, narrative
-         FROM budget_health_scores
-         WHERE ${sc.whereClause}
-         ORDER BY score_date DESC
-         LIMIT 2`,
-      )
-      .bind(...sc.binds)
-      .all<{ score: number; score_date: string; components: string; narrative: string | null }>();
+    // Household-deduped history via the shared resolver (one row per week,
+    // viewer's own row preferred) — identical to what the route serves, so a
+    // seeded card and a client-fetched card can never disagree.
+    const results = await getHouseholdScoreHistory(userId, env, 2);
 
-    if (!results || results.length === 0) return null;
+    if (results.length === 0) return null;
     const [latest, previous] = results;
     // Narrative not yet generated → defer to the client fetch. Seeding the
     // score without it would leave the narrative blank forever, since a
@@ -57,7 +47,7 @@ export async function getSeededHealthScore(
       delta:         previous ? latest!.score - previous.score : null,
       narrative:     latest!.narrative,
       components:    JSON.parse(latest!.components) as ScoreComponents,
-      scoreDate:     latest!.score_date,
+      scoreDate:     latest!.scoreDate,
     };
   } catch {
     return null;

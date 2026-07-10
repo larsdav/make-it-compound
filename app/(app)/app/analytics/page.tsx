@@ -9,7 +9,6 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { resolveGrossSavings } from "@/lib/savings/rate";
 import { suggestPretaxAccounts } from "@/lib/savings/detect-pretax";
 import RealSavingsRateCard from "@/components/app/RealSavingsRateCard";
@@ -90,8 +89,6 @@ export default async function AnalyticsPage({
   const sc2 = householdScopeSql(scope, "user_id");
   const sc3 = householdScopeSql(scope, "user_id");
   const sc4 = householdScopeSql(scope, "user_id");
-  const sc5 = householdScopeSql(scope, "user_id");
-  const sc5b = householdScopeSql(scope, "user_id");
   const sc6 = householdScopeSql(scope, "user_id");
   const sc7 = householdScopeSql(scope, "user_id");
 
@@ -134,7 +131,7 @@ export default async function AnalyticsPage({
   // now so it resolves in parallel instead of serially at the tail.
   const methodLensPromise = computeMethodLens(env, userId).catch(() => null);
 
-  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
     ledgerForUser(userId, env)
       .prepare(
         `SELECT substr(date,1,7) AS month,
@@ -172,19 +169,6 @@ export default async function AnalyticsPage({
       )
       .bind(...sc4.binds, sixMonthsAgo, ...xSc.binds)
       .all<TrendRaw>(),
-    env.DB_CORE
-      .prepare(
-        // Exclude accounts whose Plaid Item is disconnected so trend
-        // lines don't carry a removed bank's last-known balance forward.
-        `SELECT type, subtype, current_balance_cents FROM accounts
-         WHERE ${sc5.whereClause}
-           AND (plaid_item_id IS NULL
-                OR plaid_item_id NOT IN (
-                  SELECT id FROM plaid_items WHERE ${sc5b.whereClause} AND status = 'disconnected'
-                ))`,
-      )
-      .bind(...sc5.binds, ...sc5b.binds)
-      .all<{ type: string; subtype: string; current_balance_cents: number }>(),
     getCategoriesForScope(scope.userIds, env),
     // Top-merchant aggregation. Group key prefers the Enrich `entity_id`
     // (stable across description jitter) and falls back to the raw
@@ -230,7 +214,6 @@ export default async function AnalyticsPage({
 
   const cashFlowRows = cashFlowAgg.results ?? [];
   const yoyCashFlowRows = yoyCashFlowAgg.results ?? [];
-  const accounts = accountsRes.results ?? [];
 
   // Hydrate categories onto the spend + trend rows. Categories already
   // come pre-shaped from getCategoriesForUser (KV-cached).
@@ -436,72 +419,96 @@ export default async function AnalyticsPage({
     .slice(0, 10);
   const topMerchantsTotal = topMerchants.reduce((s, m) => s + m.cents, 0);
 
-  // ── Net worth for PDF report ──────────────────────────────────
-  const { assetsCents: totalAssets, debtsCents: totalDebt } = computeNetWorthFromAccounts(
-    (accounts ?? []).map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
-  );
-  const currentMonth = months[months.length - 1]!;
   const currentCashFlow = cashFlow[cashFlow.length - 1];
 
   // Method lens — best-effort; a method-resolution failure never breaks
   // analytics.
   const methodLens = await methodLensPromise;
 
-  const reportData = {
-    month: currentMonth.label,
-    netWorth: totalAssets - totalDebt,
-    totalAssets,
-    totalDebt,
-    totalIncome: currentCashFlow?.income ?? 0,
-    totalSpent: currentCashFlow?.expense ?? 0,
-    totalBudgeted: 0,
-    savingsRate: savingsRate[savingsRate.length - 1]?.rate ?? null,
-    topCategories: topCategories.slice(0, 5),
-    cashFlow,
-  };
-
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader
         eyebrow="Planning"
         title="Spending Insights"
-        action={<MonthlyReportButton data={reportData} />}
+        action={<MonthlyReportButton />}
       />
 
-      {/* Your real savings rate — the reveal: net cash-flow rate animated up to
-          the true gross rate including pre-paycheck saving. */}
-      <RealSavingsRateCard
-        breakdown={grossBreakdown}
-        monthsLabel={trailingMonths > 0 ? `${trailingMonths}-mo avg` : undefined}
-        detectedAccountLabels={pretaxNudge?.accountLabels}
-      />
+      {/* ── Overview ───────────────────────────────────────────────────
+          Labeled sections (2026-07-10 UI audit): 8+ undifferentiated cards
+          grouped under small headings so the page scans as Overview →
+          Cash flow → Trends → Merchants. */}
+      <section aria-labelledby="analytics-overview-heading" className="space-y-4">
+        <h2
+          id="analytics-overview-heading"
+          className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65"
+        >
+          Overview
+        </h2>
 
-      {/* Method lens — current-month spending in the user's budget method's
-          own terms (50/30/20 adherence / plan-ahead buckets / PYF available-
-          to-spend). Null for zero-based/custom (their dashboards already
-          itemize per bucket) and for users without a completed setup. */}
-      <MethodLensCard lens={methodLens} />
+        {/* Your real savings rate — the reveal: net cash-flow rate animated up
+            to the true gross rate including pre-paycheck saving. */}
+        <RealSavingsRateCard
+          breakdown={grossBreakdown}
+          monthsLabel={trailingMonths > 0 ? `${trailingMonths}-mo avg` : undefined}
+          detectedAccountLabels={pretaxNudge?.accountLabels}
+        />
 
-      {/* Money-flow Sankey — income → categories → saved, for the current
-          month. Pure SVG (no Recharts chunk). Uses the same current-month
-          income/expense + top-category aggregation computed above. */}
-      <CashflowSankey
-        incomeCents={currentCashFlow?.income ?? 0}
-        expenseCents={currentCashFlow?.expense ?? 0}
-        categories={topCategories.map((c) => ({ name: c.name, color: c.color, cents: c.total }))}
-      />
+        {/* Method lens — current-month spending in the user's budget method's
+            own terms (50/30/20 adherence / plan-ahead buckets / PYF available-
+            to-spend). Null for zero-based/custom (their dashboards already
+            itemize per bucket) and for users without a completed setup. */}
+        <MethodLensCard lens={methodLens} />
+      </section>
 
-      <SpendingCharts
-        cashFlow={cashFlow}
-        yoyCashFlow={yoyCashFlow}
-        topCategories={topCategories}
-        trendData={trendData}
-        top5Cats={top5Cats}
-        avgCategories={avgCategories}
-        savingsRate={savingsRate}
-        trailingRate={trailingRate}
-        trailingMonths={trailingMonths}
-      />
+      {/* ── Cash flow ─────────────────────────────────────────────────── */}
+      <section aria-labelledby="analytics-cashflow-heading" className="space-y-4">
+        <h2
+          id="analytics-cashflow-heading"
+          className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65"
+        >
+          Cash Flow
+        </h2>
+
+        {/* Money-flow Sankey — income → categories → saved, for the current
+            month. Pure SVG (no Recharts chunk). Uses the same current-month
+            income/expense + top-category aggregation computed above. */}
+        <CashflowSankey
+          incomeCents={currentCashFlow?.income ?? 0}
+          expenseCents={currentCashFlow?.expense ?? 0}
+          categories={topCategories.map((c) => ({ name: c.name, color: c.color, cents: c.total }))}
+        />
+      </section>
+
+      {/* ── Trends ────────────────────────────────────────────────────── */}
+      <section aria-labelledby="analytics-trends-heading" className="space-y-4">
+        <h2
+          id="analytics-trends-heading"
+          className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65"
+        >
+          Trends
+        </h2>
+
+        <SpendingCharts
+          cashFlow={cashFlow}
+          yoyCashFlow={yoyCashFlow}
+          topCategories={topCategories}
+          trendData={trendData}
+          top5Cats={top5Cats}
+          avgCategories={avgCategories}
+          savingsRate={savingsRate}
+          trailingRate={trailingRate}
+          trailingMonths={trailingMonths}
+        />
+      </section>
+
+      {/* ── Merchants ─────────────────────────────────────────────────── */}
+      <section aria-labelledby="analytics-merchants-heading" className="space-y-4">
+      <h2
+        id="analytics-merchants-heading"
+        className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65"
+      >
+        Merchants
+      </h2>
 
       {/* ── Top Merchants ──
           Aggregated by normalized merchant key so "AMZN MKTP US*1A2B3"
@@ -590,6 +597,7 @@ export default async function AnalyticsPage({
           </>
         )}
       </Card>
+      </section>
     </PageShell>
   );
 }

@@ -98,6 +98,14 @@ jest.mock("@/lib/recurring-overrides", () => ({
   getRecurringOverridesForUser: jest.fn(async () => mockOverrides),
 }));
 
+// Plaid stream merge is Compound Plus-gated (2026-07-10, see
+// recurring-plus-gate.test.ts for the gate itself) — this file is about the
+// snooze-keying bug, not the tier gate, so default to Plus so the streams
+// fixtures above still merge.
+jest.mock("@/lib/billing/tier", () => ({
+  isPlusTier: jest.fn().mockResolvedValue(true),
+}));
+
 import { computeAllRecurring } from "@/lib/recurring";
 
 const env = createMockEnv() as unknown as CompoundEnv;

@@ -218,13 +218,6 @@ export default function PlanAheadSinkingFundsScreen() {
               </Button>
             </View>
 
-            <View className="mt-4 flex-row items-center justify-between px-1">
-              <Text className="font-sans text-sm text-muted-foreground">Total</Text>
-              <Text className="font-sans text-base font-bold text-foreground">
-                {formatCurrency(totalCents)}/month
-              </Text>
-            </View>
-
             <View className="mt-4">
               <Button loading={save.isPending} onPress={handleSave}>
                 Save
@@ -233,6 +226,18 @@ export default function PlanAheadSinkingFundsScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Monthly total, pinned under the list. */}
+      {funds !== null ? (
+        <View className="border-t border-border bg-surface px-4 py-3">
+          <View className="flex-row items-center justify-between">
+            <Text className="font-sans text-xs text-muted-foreground">Total</Text>
+            <Text className="font-sans text-sm font-semibold text-foreground">
+              {formatCurrency(totalCents)}/month
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       <ActionSheet
         isOpen={confirmRemoveKey !== null}

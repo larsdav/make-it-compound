@@ -41,7 +41,7 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
       { key: "weeklyDigestEnabled", label: "Weekly Digest", hint: "Sunday recap of your week with money" },
       { key: "milestonesEnabled", label: "Milestones & Celebrations", hint: "Goals completed or halfway, debts paid off, net-worth milestones" },
       { key: "inappPlaidEnabled", label: "Bank Connection Issues", hint: "Reconnect needed / sync problems" },
-      { key: "inappAnomalyEnabled", label: "Unusual Spending" },
+      { key: "inappAnomalyEnabled", label: "Unusual Spending", hint: "Push and in-app alert when spending looks unusual" },
       { key: "inappMonthlyReportEnabled", label: "Monthly Report Ready" },
       { key: "nudgesEnabled", label: "Spending Summary Nudges" },
     ],
@@ -51,7 +51,7 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
     items: [
       { key: "emailReauthEnabled", label: "Bank Reconnect Needed" },
       { key: "emailBillRemindersEnabled", label: "Bill Reminders" },
-      { key: "emailAnomalyEnabled", label: "Unusual Spending" },
+      { key: "emailAnomalyEnabled", label: "Unusual Spending", hint: "Email when spending looks unusual" },
       { key: "emailWinsEnabled", label: "Weekly Wins" },
       { key: "emailMonthlyReportEnabled", label: "Monthly Report" },
       { key: "newsletterEnabled", label: "Newsletter" },
@@ -181,6 +181,9 @@ function PushStatusRow() {
  */
 export function NotificationPreferencesScreen() {
   const toast = useToast();
+  // Email is the lower-frequency, less commonly-adjusted group — collapsed by
+  // default so the screen leads with the higher-frequency Push & In-App group.
+  const [emailExpanded, setEmailExpanded] = useState(false);
 
   const prefs = useQuery({
     queryKey: queryKeys.notifications.preferences,
@@ -239,35 +242,58 @@ export function NotificationPreferencesScreen() {
       <Header title="Notifications" />
       <PushStatusRow />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        {GROUPS.map((group) => (
-          <View key={group.title}>
-            <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-              {group.title}
-            </Text>
-            {group.items.map((item) => (
-              <View
-                key={item.key}
-                className="flex-row items-center justify-between border-b border-border bg-surface px-4"
-                style={{ minHeight: MIN_TOUCH_TARGET + 6 }}
-              >
-                <View className="flex-1 pr-3">
-                  <Text className="font-sans text-base text-foreground">{item.label}</Text>
-                  {item.hint ? (
-                    <Text className="font-sans text-xs text-muted-foreground">{item.hint}</Text>
-                  ) : null}
-                </View>
-                <Switch
-                  // `?? true` — optional fields (weeklyDigestEnabled) default
-                  // ON, matching the server's opt-out model, when talking to
-                  // an older server that doesn't return them yet.
-                  value={data[item.key] ?? true}
-                  onValueChange={(value) => update.mutate({ [item.key]: value })}
-                  trackColor={{ true: colors.primary }}
-                />
-              </View>
-            ))}
-          </View>
-        ))}
+        {GROUPS.map((group) => {
+          const isEmailGroup = group.title === "Email";
+          const rowsVisible = !isEmailGroup || emailExpanded;
+          return (
+            <View key={group.title}>
+              {isEmailGroup ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: emailExpanded }}
+                  onPress={() => setEmailExpanded((v) => !v)}
+                  className="mt-5 flex-row items-center justify-between px-4 active:opacity-70"
+                  style={{ minHeight: MIN_TOUCH_TARGET }}
+                >
+                  <Text className="font-sans text-xs font-semibold uppercase text-muted-foreground">
+                    {group.title} ({group.items.length})
+                  </Text>
+                  <Text className="font-sans text-sm text-muted-foreground">
+                    {emailExpanded ? "▴" : "▾"}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
+                  {group.title}
+                </Text>
+              )}
+              {rowsVisible
+                ? group.items.map((item) => (
+                    <View
+                      key={item.key}
+                      className="flex-row items-center justify-between border-b border-border bg-surface px-4"
+                      style={{ minHeight: MIN_TOUCH_TARGET + 6 }}
+                    >
+                      <View className="flex-1 pr-3">
+                        <Text className="font-sans text-base text-foreground">{item.label}</Text>
+                        {item.hint ? (
+                          <Text className="font-sans text-xs text-muted-foreground">{item.hint}</Text>
+                        ) : null}
+                      </View>
+                      <Switch
+                        // `?? true` — optional fields (weeklyDigestEnabled) default
+                        // ON, matching the server's opt-out model, when talking to
+                        // an older server that doesn't return them yet.
+                        value={data[item.key] ?? true}
+                        onValueChange={(value) => update.mutate({ [item.key]: value })}
+                        trackColor={{ true: colors.primary }}
+                      />
+                    </View>
+                  ))
+                : null}
+            </View>
+          );
+        })}
 
         {/* Non-boolean selectors (web parity — nudge cadence + alert threshold) */}
         <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">

@@ -20,15 +20,18 @@ jest.mock("@/lib/email", () => ({
 
 jest.mock("@/lib/audit", () => ({ auditAction: jest.fn() }));
 
-import { requestDataExport, generateExport } from "@/lib/lifecycle/data-export";
+import { requestDataExport, generateExport, processNextExport } from "@/lib/lifecycle/data-export";
+import { auditAction } from "@/lib/audit";
 
 let existingExportRow: { id: string } | null = null;
 let tableRows: Record<string, Record<string, unknown>[]> = {};
+let staleExportRows: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
   existingExportRow = null;
   tableRows = {};
+  staleExportRows = [];
 
   function wireDb(db: typeof env.DB_CORE) {
     const stmt = db._stmt;
@@ -43,6 +46,10 @@ beforeEach(() => {
       return null;
     });
     stmt.all.mockImplementation(async () => {
+      // The stale-processing recovery sweep in processNextExport.
+      if (lastSql.includes("FROM data_exports") && lastSql.includes("status = 'processing'")) {
+        return { results: staleExportRows, meta: {}, success: true };
+      }
       // Pull the table name from "FROM <table>" in the SQL.
       const m = lastSql.match(/FROM\s+(\w+)/);
       const table = m?.[1] ?? "";
@@ -189,5 +196,56 @@ describe("generateExport", () => {
     expect(ledgerSqls.some((s) => /FROM\s+recurring_streams\b/.test(s))).toBe(true);
     const coreSqls = (env.DB_CORE.prepare.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
     expect(coreSqls.some((s) => /FROM\s+recurring_streams\b/.test(s))).toBe(false);
+  });
+});
+
+// Regression (2026-07-10): a data_exports row orphaned in 'processing' — the
+// worker died / the cron connection was severed AFTER the claim but BEFORE the
+// catch could reset it to 'pending' — had NO recovery path: claimNextExportJob
+// only claims 'pending' rows and the every-30-min reconciliation sweeper only
+// covers transactions_sync_queue. processNextExport now self-heals its own
+// queue at the top of every drain.
+describe("processNextExport — stale 'processing' recovery", () => {
+  function staleUpdateBinds(): Array<[string, string, string]> {
+    return (env.DB_CORE._stmt.bind.mock.calls as unknown as Array<[string, string, string]>)
+      .filter((c) => c[1] === "stale_processing_reset");
+  }
+
+  it("requeues a stale processing row back to pending (attempts remaining)", async () => {
+    staleExportRows = [{ id: "exp-stale", user_id: "u1", format: "json", attempts: 1 }];
+    const r = await processNextExport(5);
+
+    expect(r.staleReset).toBe(1);
+    const binds = staleUpdateBinds();
+    expect(binds).toHaveLength(1);
+    expect(binds[0]?.[0]).toBe("pending");
+    expect(binds[0]?.[2]).toBe("exp-stale");
+    expect(auditAction).not.toHaveBeenCalled();
+  });
+
+  it("dead-letters a stale row whose attempts are exhausted, with an audit row", async () => {
+    staleExportRows = [{ id: "exp-dead", user_id: "u2", format: "csv", attempts: 3 }];
+    const r = await processNextExport(5);
+
+    expect(r.staleReset).toBe(1);
+    const binds = staleUpdateBinds();
+    expect(binds).toHaveLength(1);
+    expect(binds[0]?.[0]).toBe("dead_letter");
+    expect(binds[0]?.[2]).toBe("exp-dead");
+    expect(auditAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "data_export.failed",
+        resourceId: "exp-dead",
+        success: false,
+        metadata: expect.objectContaining({ dead_lettered: true, error: "stale_processing_reset" }),
+      }),
+    );
+  });
+
+  it("reports zero and drains nothing when the queue is clean", async () => {
+    const r = await processNextExport(5);
+    expect(r.staleReset).toBe(0);
+    expect(r.drained).toBe(0);
+    expect(staleUpdateBinds()).toHaveLength(0);
   });
 });

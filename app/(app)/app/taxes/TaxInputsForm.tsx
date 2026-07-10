@@ -7,6 +7,7 @@ import { FILING_STATUS_LABELS, type FilingStatus } from "@/lib/tax/inputs";
 import Button from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
 import Card from "@/components/ui/Card";
+import StatGrid from "@/components/ui/StatGrid";
 
 interface Props {
   taxYear:                       number;
@@ -105,7 +106,7 @@ export default function TaxInputsForm(initial: Props) {
             </Select>
           </Field>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+          <StatGrid cols={2}>
             <DollarField
               label="Adjusted Gross Income (AGI)"
               hint="Form 1040, line 11. Needed for the medical 7.5% floor."
@@ -136,7 +137,7 @@ export default function TaxInputsForm(initial: Props) {
               hint="Cash, non-cash (FMV), and donations missed by your feed."
               value={charitable} onChange={setCharitable}
             />
-          </div>
+          </StatGrid>
 
           <div className="flex justify-end pt-2">
             <Button

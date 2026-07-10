@@ -3,14 +3,17 @@
  *
  * Fund/ETF/stock typeahead.
  *
- * Strategy:
+ * Strategy (2026-07-10 — Yahoo-primary, free/keyless; see lib/funds/fmp.ts):
  *   1. Read cached hits from `fund_metrics` first.
- *   2. If FMP_API_KEY is set AND the cache returned <5 hits, fall back
- *      to the live FMP /search endpoint and persist any new symbols as
- *      placeholders (priority=1 since they were user-requested).
+ *   2. If the cache returned <5 hits, fall back to the live Yahoo /search
+ *      endpoint (searchSymbols) and merge in any new hits. These live hits
+ *      are NOT persisted as `fund_metrics` placeholder rows — that would spam
+ *      the table with every symbol a user glances at without picking.
+ *      Placeholders are only created later, when the user actually saves a
+ *      holding (upsertHolding).
  *
- * Auth: any signed-in user. Rate-limit per-user 30/min so we don't blow
- * the FMP free-tier budget through repeated searches.
+ * Auth: any signed-in user. Rate-limit per-user 30/min — a courtesy cap on
+ * repeated searches, not a provider-quota concern (Yahoo is free/keyless).
  */
 
 import { NextResponse, type NextRequest } from "next/server";

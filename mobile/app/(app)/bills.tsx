@@ -16,7 +16,7 @@ import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
-import { Badge, Button, Card, EmptyState, ErrorState, useToast } from "@/components/ui";
+import { Badge, Card, EmptyState, ErrorState, InlineAlert, useToast } from "@/components/ui";
 import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
@@ -148,37 +148,32 @@ export default function BillsScreen() {
                 fixed-bills bucket eat the day-to-day budget. Absent for
                 other methods and on older servers (optional wire field). */}
             {bills.data?.planAheadCoverage && bills.data.planAheadCoverage.uncovered.length > 0 ? (
-              <Card style={{ marginBottom: 12 }}>
-                <Text className="font-sans text-xs font-semibold uppercase tracking-wider text-primary">
-                  Not in your plan
-                </Text>
-                <Text className="mt-1 font-sans text-sm text-foreground">
-                  {bills.data.planAheadCoverage.uncovered.length}{" "}
-                  recurring bill{bills.data.planAheadCoverage.uncovered.length === 1 ? "" : "s"} (~
-                  {formatCurrency(bills.data.planAheadCoverage.uncoveredMonthlyCents, { compact: true })}/mo —{" "}
-                  {bills.data.planAheadCoverage.uncovered.slice(0, 3).map((u) => u.merchant).join(", ")}
-                  {bills.data.planAheadCoverage.uncovered.length > 3 ? ", …" : ""}) aren&apos;t in
-                  your fixed-bills bucket, so they come out of day-to-day spending.
-                </Text>
-              </Card>
+              <InlineAlert
+                variant="warning"
+                icon="📋"
+                compact
+                style={{ marginBottom: 12 }}
+                message={`${bills.data.planAheadCoverage.uncovered.length} recurring bill${
+                  bills.data.planAheadCoverage.uncovered.length === 1 ? "" : "s"
+                } (~${formatCurrency(bills.data.planAheadCoverage.uncoveredMonthlyCents, {
+                  compact: true,
+                })}/mo — ${bills.data.planAheadCoverage.uncovered
+                  .slice(0, 3)
+                  .map((u) => u.merchant)
+                  .join(", ")}${
+                  bills.data.planAheadCoverage.uncovered.length > 3 ? ", …" : ""
+                }) aren't in your fixed-bills bucket, so they come out of day-to-day spending.`}
+              />
             ) : null}
 
             {lastExcluded ? (
-              <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={2}>
-                    {lastExcluded} marked as not a bill.
-                  </Text>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    loading={undoExclude.isPending}
-                    onPress={() => undoExclude.mutate(lastExcluded)}
-                  >
-                    Undo
-                  </Button>
-                </View>
-              </Card>
+              <InlineAlert
+                variant="info"
+                compact
+                style={{ marginBottom: 12 }}
+                message={`${lastExcluded} marked as not a bill.`}
+                action={{ label: "Undo", onPress: () => undoExclude.mutate(lastExcluded) }}
+              />
             ) : null}
 
             {sorted.map((b) => (

@@ -17,6 +17,7 @@ import UserAvatar from "@/components/app/UserAvatar";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 interface Props {
   currentUserId: string;
@@ -88,6 +89,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   }
 
   const others = memberList.filter((m) => m.id !== currentUserId);
+  const confirmingMember = confirmingId ? memberList.find((m) => m.id === confirmingId) ?? null : null;
 
   return (
     <Card bordered className="p-6">
@@ -116,36 +118,29 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
                 <p className="text-xs text-gray-400 capitalize">{m.role}</p>
               </div>
               {isOwner && m.id !== currentUserId && (
-                confirmingId === m.id ? (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => removeMember(m.id)}
-                      disabled={removing === m.id}
-                      className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors disabled:opacity-50"
-                    >
-                      {removing === m.id ? "Removing…" : "Yes, remove"}
-                    </button>
-                    <button
-                      onClick={() => setConfirmingId(null)}
-                      disabled={removing === m.id}
-                      className="text-xs text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 font-medium transition-colors disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setConfirmingId(m.id)}
-                    className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors"
-                  >
-                    Remove
-                  </button>
-                )
+                <button
+                  onClick={() => setConfirmingId(m.id)}
+                  className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors shrink-0"
+                >
+                  Remove
+                </button>
               )}
             </div>
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmingMember !== null}
+        onClose={() => setConfirmingId(null)}
+        onConfirm={() => confirmingMember && removeMember(confirmingMember.id)}
+        title="Remove household member?"
+        confirmLabel="Yes, remove"
+        loading={removing !== null}
+      >
+        Remove {confirmingMember?.fullName ?? "this member"} from your household? They&apos;ll lose
+        access to the shared budget view and any coverage under your plan.
+      </ConfirmDialog>
 
       {/* Invite form — owner only. Mirrors MAX_HOUSEHOLD_MEMBERS (2) from
           lib/household.ts; can't import the constant here (client bundle would
@@ -185,38 +180,24 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
         <div className="space-y-4">
           <p className="text-sm text-gray-400 italic">Only the household owner can invite new members.</p>
           <div className="border-t border-stone-100 dark:border-white/8 pt-4">
-            {confirmLeave ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-gray-500 dark:text-ink-50/65">
-                  Leave this household? You&apos;ll keep your own data, but lose the shared budget view
-                  and coverage under the owner&apos;s plan.
-                </p>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={leaveHousehold}
-                  loading={leaving}
-                  disabled={leaving}
-                >
-                  {leaving ? "Leaving…" : "Yes, leave household"}
-                </Button>
-                <button
-                  onClick={() => setConfirmLeave(false)}
-                  disabled={leaving}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors min-h-[36px]"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setConfirmLeave(true)}
-                className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors"
-              >
-                Leave household
-              </button>
-            )}
+            <button
+              onClick={() => setConfirmLeave(true)}
+              className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors"
+            >
+              Leave household
+            </button>
           </div>
+          <ConfirmDialog
+            open={confirmLeave}
+            onClose={() => setConfirmLeave(false)}
+            onConfirm={leaveHousehold}
+            title="Leave this household?"
+            confirmLabel="Yes, leave household"
+            loading={leaving}
+          >
+            You&apos;ll keep your own data, but lose the shared budget view and coverage under the
+            owner&apos;s plan.
+          </ConfirmDialog>
         </div>
       ) : (
         <p className="text-xs text-gray-400">Household is full (max 2 members).</p>

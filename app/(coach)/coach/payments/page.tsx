@@ -53,7 +53,7 @@ export default async function CoachPaymentsPage() {
         title="Payments"
         backHref="/coach"
         backLabel="Coach home"
-        description="Bill your clients and track what's been paid — right alongside their financial picture. You collect through your own payment link; Compound keeps the status."
+        description="Bill your clients and track what's been paid — right alongside their financial picture."
         action={<IssueInvoiceButton clients={clientOptions} services={services} />}
       />
 

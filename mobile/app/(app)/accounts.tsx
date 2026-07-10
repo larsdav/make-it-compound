@@ -10,6 +10,7 @@ import { queryClient } from "@/lib/queryClient";
 import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
+import { TabHeader } from "@/components/layout/TabHeader";
 import {
   ActionSheet,
   BottomSheet,
@@ -26,8 +27,19 @@ import {
 import { AccountsSkeleton } from "@/components/skeletons";
 import { HomeValueSection } from "@/components/accounts/HomeValueSection";
 import { AddHomeSheet } from "@/components/accounts/AddHomeSheet";
-import { colors } from "@/constants/colors";
+import { brand, colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+
+/** Small brand-safe palette for institution avatar glyph backgrounds — a
+ *  stable hash of the institution name picks a color so same-letter banks
+ *  (e.g. two "C..." names) render distinctly instead of one identical wash. */
+const INSTITUTION_PALETTE = [brand.pine, brand.mint, brand.goldDeep, brand.sage, brand.evergreen] as const;
+
+function institutionColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return INSTITUTION_PALETTE[hash % INSTITUTION_PALETTE.length]!;
+}
 
 /** Plaid institution IDs that refuse third-party aggregation by policy.
  *  ins_12 = Fidelity. Surfaced as an explainer, not an error. */
@@ -369,7 +381,7 @@ export default function AccountsScreen() {
   if (isLoading) {
     return (
       <Screen>
-        <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
+        <TabHeader title="Accounts" />
         <AccountsSkeleton />
       </Screen>
     );
@@ -377,7 +389,7 @@ export default function AccountsScreen() {
   if (accounts.isError) {
     return (
       <Screen>
-        <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
+        <TabHeader title="Accounts" />
         <ErrorState onRetry={() => void accounts.refetch()} />
       </Screen>
     );
@@ -393,7 +405,7 @@ export default function AccountsScreen() {
 
   return (
     <Screen>
-      <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
+      <TabHeader title="Accounts" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 110 }}
         refreshControl={
@@ -456,9 +468,16 @@ export default function AccountsScreen() {
                 <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
                   <View
                     className="items-center justify-center rounded-xl"
-                    style={{ width: 36, height: 36, backgroundColor: `${colors.primary}1A` }}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      backgroundColor: isManualGroup ? `${colors.primary}1A` : `${institutionColor(groupName)}1A`,
+                    }}
                   >
-                    <Text className="font-sans text-xs font-bold" style={{ color: colors.primary }}>
+                    <Text
+                      className="font-sans text-xs font-bold"
+                      style={{ color: isManualGroup ? colors.primary : institutionColor(groupName) }}
+                    >
                       {isManualGroup ? "✍️" : groupName.slice(0, 2).toUpperCase()}
                     </Text>
                   </View>
@@ -509,11 +528,12 @@ export default function AccountsScreen() {
                   const isProperty = a.isManual && a.type === "other" && a.subtype === "property";
                   return (
                     <View key={a.id}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${a.name}`}
-                      onPress={() => startEdit(a)}
-                      className="flex-row items-center gap-3 px-4 py-2.5 active:bg-muted"
+                    {/* Row body is display-only (Gap 8) — the whole row used
+                        to be one giant edit-Pressable, indistinguishable from
+                        a static row. A trailing pencil button is the explicit
+                        edit affordance. */}
+                    <View
+                      className="flex-row items-center gap-3 px-4 py-2.5"
                       style={{
                         minHeight: MIN_TOUCH_TARGET + 8,
                         borderWidth: highlighted ? 2 : 0,
@@ -546,7 +566,18 @@ export default function AccountsScreen() {
                           style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT_COLOR[health] }}
                         />
                       ) : null}
-                    </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${a.name}`}
+                        onPress={() => startEdit(a)}
+                        className="items-center justify-center active:opacity-70"
+                        style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+                      >
+                        <Text className="font-sans text-base" style={{ color: colors.mutedForeground }}>
+                          ✎
+                        </Text>
+                      </Pressable>
+                    </View>
                     {isProperty ? (
                       <View className="px-4 pb-2">
                         <HomeValueSection accountId={a.id} currentAddress={a.address ?? null} />
@@ -577,29 +608,23 @@ export default function AccountsScreen() {
         )}
       </ScrollView>
 
-      {/* Sticky actions */}
-      <View className="absolute bottom-3 left-4 right-4 flex-row gap-3">
-        <View className="flex-1">
-          <Button onPress={connectBank} loading={isOpening}>
-            Connect a Bank
-          </Button>
-        </View>
-        <View className="flex-1">
-          <Button variant="secondary" onPress={() => setAddMenuOpen(true)}>
-            Add account
-          </Button>
-        </View>
+      {/* Sticky action — ONE "Add account" button (was two competing sticky
+          buttons) opening a single chooser sheet with every path. */}
+      <View className="absolute bottom-3 left-4 right-4">
+        <Button onPress={() => setAddMenuOpen(true)} loading={isOpening}>
+          Add account
+        </Button>
       </View>
 
-      {/* "Add account" kind chooser — surfaces Home as a first-class option
-          (the generic manual form no longer offers a Property subtype). */}
+      {/* "Add account" chooser — Connect a bank / Home / generic manual. */}
       <ActionSheet
         isOpen={addMenuOpen}
         onClose={() => setAddMenuOpen(false)}
         title="Add an account"
         actions={[
+          { label: "🏦  Connect a bank", onPress: () => { setAddMenuOpen(false); connectBank(); } },
           { label: "🏠  Home or property", onPress: () => { setAddMenuOpen(false); setHomeFormOpen(true); } },
-          { label: "💵  Bank, card, loan or other", onPress: () => { setAddMenuOpen(false); startAdd(); } },
+          { label: "💵  Bank, card, loan or other (manual)", onPress: () => { setAddMenuOpen(false); startAdd(); } },
         ]}
       />
 

@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
+import PageHeader from "@/components/app/PageHeader";
+import HelpHint from "@/components/ui/HelpHint";
+import CollapsibleSection from "@/components/ui/CollapsibleSection";
 import {
   fetchCostMetrics,
   fetchEnrichMetrics,
@@ -97,10 +100,7 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Platform Overview</Heading>
-      </header>
+      <PageHeader eyebrow="Admin" title="Platform Overview" />
 
       {/* ── KPIs with 30-day growth deltas ─────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
@@ -197,128 +197,10 @@ export default async function AdminOverviewPage() {
         </div>
       </Card>
 
-      {/* ── Plaid cost ──────────────────────────────────────────────────────── */}
-      <Card className="p-6 mb-6">
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Plaid Cost</h2>
-          <p className="text-xs text-gray-400">
-            @ ${metrics.plaidCostPerAccount.toFixed(2)}/account — set <code>PLAID_COST_PER_ACCOUNT</code> to refine
-          </p>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Stat label="Active Accounts"   value={String(metrics.activePlaidAccounts)} sub="cost is billed per account" />
-          <Stat label="Active Items"      value={String(metrics.activeItems)} />
-          <Stat label="Needs Reauth"      value={String(metrics.needsReauthItems)} />
-          <Stat label="Est. Monthly Cost" value={formatUsd(metrics.plaidMonthlyCost)} />
-          <Stat
-            label="Avg Accounts / User"
-            value={metrics.avgAccountsPerUser > 0 ? metrics.avgAccountsPerUser.toFixed(2) : "—"}
-          />
-          <Stat
-            label="Avg Items / User"
-            value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
-          />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-          <Stat
-            label="Per Paying User"
-            value={metrics.plaidPerPayingUser === null ? "—" : formatUsd(metrics.plaidPerPayingUser)}
-          />
-          <Stat
-            label="% of MRR"
-            value={formatPct(metrics.plaidPctOfMrr)}
-            tone={plaidShareWarn ? "warn" : undefined}
-          />
-        </div>
-
-        {/* Needs-reauth drill-in */}
-        {metrics.needsReauthItems > 0 && (
-          <details className="mt-4 group">
-            <summary className="text-xs text-amber-700 dark:text-amber-400 cursor-pointer list-none flex items-center gap-1 select-none">
-              <span className="group-open:hidden">▶</span>
-              <span className="hidden group-open:inline">▼</span>
-              {metrics.needsReauthItems} item{metrics.needsReauthItems === 1 ? "" : "s"} stuck in needs_reauth — still incurring Plaid cost.
-              {metrics.needsReauthUserIds.length > 0 && " Expand to see affected users."}
-            </summary>
-            {metrics.needsReauthUserIds.length > 0 && (
-              <div className="mt-3 space-y-1">
-                {metrics.needsReauthUserIds.map((uid) => {
-                  const email = emailMap.get(uid);
-                  return (
-                    <div key={uid} className="flex items-center gap-3 text-xs">
-                      <Link
-                        href={`/admin/users`}
-                        className="font-mono text-gray-500 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
-                        title={uid}
-                      >
-                        {uid.slice(0, 8)}…
-                      </Link>
-                      <span className="text-gray-400">{email ?? "email unavailable"}</span>
-                    </div>
-                  );
-                })}
-                {metrics.needsReauthItems > metrics.needsReauthUserIds.length && (
-                  <p className="text-xs text-gray-400 pt-1">
-                    + {metrics.needsReauthItems - metrics.needsReauthUserIds.length} more —{" "}
-                    <Link href="/admin/users" className="underline">View All Users</Link>
-                  </p>
-                )}
-              </div>
-            )}
-          </details>
-        )}
-
-        {metrics.unresolvedOrphanedItems > 0 && (
-          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
-            {metrics.unresolvedOrphanedItems} orphaned item{metrics.unresolvedOrphanedItems === 1 ? "" : "s"} —
-            Plaid Items belonging to cancelled-subscription users.{" "}
-            <Link href="/admin/orphaned-items" className="underline">Review</Link>
-          </p>
-        )}
-      </Card>
-
-      {/* ── Merchant enrichment cache ───────────────────────────────────────── */}
-      <Card className="p-6 mb-6">
-        <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Merchant Enrichment Cache</h2>
-          <p className="text-xs text-gray-400">
-            Plaid Enrich · global cross-user cache — higher hit rate keeps per-txn cost sublinear
-          </p>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Stat
-            label="Cache Hit Rate"
-            value={formatPct(enrich.cacheHitRate)}
-            sub={`${enrich.totalCacheHits.toLocaleString()} hits · ${enrich.totalMerchants.toLocaleString()} merchants`}
-            tone={
-              enrich.cacheHitRate === null ? undefined
-              : enrich.cacheHitRate < 0.7 ? "warn"
-              : undefined
-            }
-          />
-          <Stat
-            label="Enriched (ok)"
-            value={enrich.statusCounts.ok.toLocaleString()}
-            sub={`${enrich.statusCounts.disabled.toLocaleString()} disabled`}
-          />
-          <Stat
-            label="Pending / failed"
-            value={`${enrich.statusCounts.pending.toLocaleString()} / ${enrich.statusCounts.failed.toLocaleString()}`}
-            sub="queued · errored"
-            tone={enrich.statusCounts.failed > 0 ? "warn" : undefined}
-          />
-          <Stat
-            label="Enrich · last 7d"
-            value={`${enrich.enrich7dOk.toLocaleString()} calls`}
-            sub={`${formatUsd(enrich.enrich7dCostUsd)} · ${enrich.enrich7dFailed.toLocaleString()} failed`}
-          />
-        </div>
-      </Card>
-
       {/* ── Unit economics + infra ──────────────────────────────────────────── */}
       <Card className="p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Unit Economics &amp; Infra</h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           <Stat
             label="Est. Paddle fees / mo"
             value={formatUsd(metrics.processorFeesUsd)}
@@ -338,35 +220,6 @@ export default async function AdminOverviewPage() {
               : `${formatPct(metrics.dbUsagePct)} of ${formatBytes(metrics.dbSizeLimitBytes)} · not yet measured`}
             tone={dbWarn ? "warn" : undefined}
           />
-          <div>
-            {/* Outlier drill-in */}
-            <Card className={`p-5 ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Outliers (&gt;5 items)</p>
-              <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-ink-50"}`}>
-                {metrics.usersOverItemThreshold.length}
-              </p>
-              {metrics.usersOverItemThreshold.length > 0 ? (
-                <details className="mt-2 group">
-                  <summary className="text-xs text-amber-600 cursor-pointer list-none flex items-center gap-1 select-none">
-                    <span className="group-open:hidden">▶</span>
-                    <span className="hidden group-open:inline">▼</span>
-                    review needed
-                  </summary>
-                  <div className="mt-2 space-y-1">
-                    {metrics.usersOverItemThreshold.map((u) => (
-                      <div key={u.userId} className="flex items-center gap-2 text-xs">
-                        <span className="font-mono text-gray-500" title={u.userId}>{u.userId.slice(0, 8)}…</span>
-                        <span className="text-amber-600 font-semibold">{u.items} items</span>
-                        <span className="text-gray-400">{emailMap.get(u.userId) ?? ""}</span>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ) : (
-                <p className="text-xs text-gray-400 mt-1">No Outliers</p>
-              )}
-            </Card>
-          </div>
         </div>
       </Card>
 
@@ -412,14 +265,14 @@ export default async function AdminOverviewPage() {
               return (
                 <div key={bucket} className="flex items-center gap-3">
                   <span className="text-xs font-mono text-gray-400 w-8 text-right">{bucket}</span>
-                  <div className="flex-1 h-4 rounded bg-stone-100 dark:bg-ink-750 overflow-hidden">
-                    {count > 0 && (
-                      <div
-                        className="h-4 rounded bg-brand-gold/70"
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    )}
-                  </div>
+                  <ProgressBar
+                    value={count}
+                    max={distMax}
+                    height="lg"
+                    fillClassName="bg-brand-gold/70"
+                    className="flex-1"
+                    aria-label={`${bucket} clients: ${count} coaches`}
+                  />
                   <span className="text-xs text-gray-500 w-5">{count}</span>
                 </div>
               );
@@ -470,6 +323,177 @@ export default async function AdminOverviewPage() {
           </div>
         </Card>
       </section>
+
+      {/* ── Diagnostics (debug/cost drill-ins, collapsed by default) ───────── */}
+      <CollapsibleSection
+        title="Diagnostics"
+        trailing={
+          <span className="text-xs font-normal text-gray-400">
+            Plaid cost · merchant enrichment · unit-economics outliers
+          </span>
+        }
+        shadow={false}
+        summaryPadding="dense"
+        className="mt-10"
+        bodyClassName="space-y-6 border-t border-stone-100 dark:border-white/8 px-6 pb-6 pt-6"
+      >
+          {/* ── Plaid cost ────────────────────────────────────────────────── */}
+          <Card className="p-6">
+            <div className="flex items-baseline justify-between mb-4">
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Plaid Cost</h2>
+              <p className="text-xs text-gray-400">
+                @ ${metrics.plaidCostPerAccount.toFixed(2)}/account — set <code>PLAID_COST_PER_ACCOUNT</code> to refine
+              </p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Stat label="Active Accounts"   value={String(metrics.activePlaidAccounts)} sub="cost is billed per account" />
+              <Stat label="Active Items"      value={String(metrics.activeItems)} />
+              <Stat label="Needs Reauth"      value={String(metrics.needsReauthItems)} />
+              <Stat label="Est. Monthly Cost" value={formatUsd(metrics.plaidMonthlyCost)} />
+              <Stat
+                label="Avg Accounts / User"
+                value={metrics.avgAccountsPerUser > 0 ? metrics.avgAccountsPerUser.toFixed(2) : "—"}
+              />
+              <Stat
+                label={<>Avg Items / User<HelpHint label="What is Avg Items / User?">
+                  Average number of separate Plaid bank connections (Items) per active user. Users who
+                  link multiple banks drive up per-account cost faster than raw user growth.
+                </HelpHint></>}
+                value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+              <Stat
+                label="Per Paying User"
+                value={metrics.plaidPerPayingUser === null ? "—" : formatUsd(metrics.plaidPerPayingUser)}
+              />
+              <Stat
+                label={<>% of MRR<HelpHint label="What is % of MRR?">
+                  Plaid&apos;s estimated monthly cost as a share of Monthly Recurring Revenue — a rough
+                  gauge of how much of each subscription dollar goes to the bank-data provider.
+                </HelpHint></>}
+                value={formatPct(metrics.plaidPctOfMrr)}
+                tone={plaidShareWarn ? "warn" : undefined}
+              />
+            </div>
+
+            {/* Needs-reauth drill-in */}
+            {metrics.needsReauthItems > 0 && (
+              <details className="mt-4 group/inner">
+                <summary className="text-xs text-amber-700 dark:text-amber-400 cursor-pointer list-none flex items-center gap-1 select-none">
+                  <span className="group-open/inner:hidden">▶</span>
+                  <span className="hidden group-open/inner:inline">▼</span>
+                  {metrics.needsReauthItems} item{metrics.needsReauthItems === 1 ? "" : "s"} stuck in needs_reauth — still incurring Plaid cost.
+                  {metrics.needsReauthUserIds.length > 0 && " Expand to see affected users."}
+                </summary>
+                {metrics.needsReauthUserIds.length > 0 && (
+                  <div className="mt-3 space-y-1">
+                    {metrics.needsReauthUserIds.map((uid) => {
+                      const email = emailMap.get(uid);
+                      return (
+                        <div key={uid} className="flex items-center gap-3 text-xs">
+                          <Link
+                            href={`/admin/users`}
+                            className="font-mono text-gray-500 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+                            title={uid}
+                          >
+                            {uid.slice(0, 8)}…
+                          </Link>
+                          <span className="text-gray-400">{email ?? "email unavailable"}</span>
+                        </div>
+                      );
+                    })}
+                    {metrics.needsReauthItems > metrics.needsReauthUserIds.length && (
+                      <p className="text-xs text-gray-400 pt-1">
+                        + {metrics.needsReauthItems - metrics.needsReauthUserIds.length} more —{" "}
+                        <Link href="/admin/users" className="underline">View All Users</Link>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </details>
+            )}
+
+            {metrics.unresolvedOrphanedItems > 0 && (
+              <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
+                {metrics.unresolvedOrphanedItems} orphaned item{metrics.unresolvedOrphanedItems === 1 ? "" : "s"} —
+                Plaid Items belonging to cancelled-subscription users.{" "}
+                <Link href="/admin/orphaned-items" className="underline">Review</Link>
+              </p>
+            )}
+          </Card>
+
+          {/* ── Merchant enrichment cache ─────────────────────────────────── */}
+          <Card className="p-6">
+            <div className="flex items-baseline justify-between mb-4">
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Merchant Enrichment Cache</h2>
+              <p className="text-xs text-gray-400">
+                Plaid Enrich · global cross-user cache — higher hit rate keeps per-txn cost sublinear
+              </p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Stat
+                label="Cache Hit Rate"
+                value={formatPct(enrich.cacheHitRate)}
+                sub={`${enrich.totalCacheHits.toLocaleString()} hits · ${enrich.totalMerchants.toLocaleString()} merchants`}
+                tone={
+                  enrich.cacheHitRate === null ? undefined
+                  : enrich.cacheHitRate < 0.7 ? "warn"
+                  : undefined
+                }
+              />
+              <Stat
+                label="Enriched (ok)"
+                value={enrich.statusCounts.ok.toLocaleString()}
+                sub={`${enrich.statusCounts.disabled.toLocaleString()} disabled`}
+              />
+              <Stat
+                label="Pending / failed"
+                value={`${enrich.statusCounts.pending.toLocaleString()} / ${enrich.statusCounts.failed.toLocaleString()}`}
+                sub="queued · errored"
+                tone={enrich.statusCounts.failed > 0 ? "warn" : undefined}
+              />
+              <Stat
+                label="Enrich · last 7d"
+                value={`${enrich.enrich7dOk.toLocaleString()} calls`}
+                sub={`${formatUsd(enrich.enrich7dCostUsd)} · ${enrich.enrich7dFailed.toLocaleString()} failed`}
+              />
+            </div>
+          </Card>
+
+          {/* ── Unit economics outliers ───────────────────────────────────── */}
+          <Card className={`p-5 ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+              Outliers (&gt;5 Plaid items)<HelpHint label="What is Outliers?">
+                Users with more than five separate Plaid Item connections — an unusually high bank
+                count worth a manual look, since cost is billed per connected account.
+              </HelpHint>
+            </p>
+            <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-ink-50"}`}>
+              {metrics.usersOverItemThreshold.length}
+            </p>
+            {metrics.usersOverItemThreshold.length > 0 ? (
+              <details className="mt-2 group/inner">
+                <summary className="text-xs text-amber-600 cursor-pointer list-none flex items-center gap-1 select-none">
+                  <span className="group-open/inner:hidden">▶</span>
+                  <span className="hidden group-open/inner:inline">▼</span>
+                  review needed
+                </summary>
+                <div className="mt-2 space-y-1">
+                  {metrics.usersOverItemThreshold.map((u) => (
+                    <div key={u.userId} className="flex items-center gap-2 text-xs">
+                      <span className="font-mono text-gray-500" title={u.userId}>{u.userId.slice(0, 8)}…</span>
+                      <span className="text-amber-600 font-semibold">{u.items} items</span>
+                      <span className="text-gray-400">{emailMap.get(u.userId) ?? ""}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ) : (
+              <p className="text-xs text-gray-400 mt-1">No Outliers</p>
+            )}
+          </Card>
+      </CollapsibleSection>
     </div>
   );
 }
@@ -495,7 +519,7 @@ function Stat({
   deltaLabel,
   deltaPrefix,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
   sub?: string;
   tone?: "warn" | "bad";

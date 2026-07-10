@@ -13,8 +13,11 @@ are the secondary self-serve path.
   for the other. Forbidden: "Make It Compound App", "The Compound App",
   "MIC Compound".
 - **Marketing pages render dynamically — never static/ISR (2026-07-02).** The
-  root layout reads `headers()` (portal theme class + CSP nonce for the Paddle
-  script), which throws `DynamicServerError` in any static-generation render.
+  root layout used to read `headers()` (portal theme class), which throws
+  `DynamicServerError` in any static-generation render — removed in the
+  2026-07-08 SEO audit (theme is now stamped by `PortalThemeScript` in the
+  portal layouts only; see the comment in `app/layout.tsx`), so static/ISR is
+  *possible* again, but the rule below still governs which routes may use it.
   `/blog/[slug]` pins `export const dynamic = "force-dynamic"`; do NOT
   re-introduce `generateStaticParams`/segment `revalidate` on it (or any route
   under the root layout). The incident: with `generateStaticParams` returning
@@ -33,19 +36,40 @@ are the secondary self-serve path.
     revalidation queue being wired (`queue: doQueue` + `NEXT_CACHE_DO_QUEUE`);
     without it the ≤1h refresh silently never runs — see
     [background-jobs-and-workers.md](background-jobs-and-workers.md) §Main worker.
-- **The home page section order is fixed** (coach-first, as of 2026-05-25):
+    (`/blog` — the LIST page, not `[slug]` — is a third, pre-existing ISR page:
+    `export const revalidate = 3600` since 2026-05-14, live again once the root
+    layout stopped reading `headers()` in the 2026-07-08 SEO audit.)
+  - **Build-time Sanity env (2026-07-10 incident).** The `NEXT_PUBLIC_SANITY_*`
+    vars MUST live in the committed `.env.build.{prod,dev}` files, not only
+    wrangler.jsonc — `NEXT_PUBLIC_*` is statically inlined at `next build`, so
+    a runtime-only var compiles to `undefined`. The data guards in
+    `app/(main)/blog/page.tsx` (`getPosts`) and `app/thank-you/page.tsx` then
+    short-circuit to `[]` and the ISR prerender bakes an EMPTY `/blog` into
+    every deploy (posts silently vanished sitewide; `/blog/[slug]` survived
+    only via the hardcoded fallback project id in `lib/sanity.ts`). Guarded by
+    `__tests__/build-env.test.ts`.
+- **The home page section order is fixed** (coach-first, as of 2026-07-10 — the
+  Individuals band moved before the Final CTA and collapsed to a single-CTA
+  teaser so the page ends on the primary coach CTA, not a demoted secondary
+  section):
   1. Hero — "Your Clients' Real Numbers — Live, in One Dashboard." CTA `Apply
      as a Coach` (→ `/coaches/apply`), secondary `See a Live Client Dashboard →`
      (→ `/coaches/demo`)
   2. Social proof bar
   3. Problem (coach POV)
   4. How It Works (`#how-it-works`)
-  5. Feature split (coach green card primary + client white card secondary)
+  5. Feature split (coach green card primary + client white card secondary —
+     each side's checkmark list is clustered under 3 labeled sub-headings,
+     e.g. "Live client data" / "Coaching workflow" / "Reports & compliance",
+     rather than one flat list)
   6. Security
   7. Pricing — three coach tiers (`#pricing`)
   8. FAQ (9 Q, accordion, collapsed)
-  9. Final CTA
-  10. Individuals (secondary) — Base vs Plus two-card trial CTA
+  9. Individuals (secondary) — a single compact CTA band ("Compound Works
+     Solo Too") linking to `/pricing` for the full Base vs Plus comparison —
+     NOT a duplicated two-card grid (this page already has the coach 3-card
+     PricingSection above; the full grid lives only on `/pricing`)
+  10. Final CTA
 - **Pricing has one source of truth per audience.** Coach tiers + caps:
   `lib/coach/plans.ts` (`COACH_PLANS`, re-exported as `COACH_TIERS`). Consumer
   display: `app/(main)/_home/pricing-constants.ts` (`PRICE_MONTHLY_USD`,

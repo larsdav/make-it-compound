@@ -5,7 +5,7 @@ import * as Haptics from "expo-haptics";
 import { api } from "../lib/api";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
-import { Card } from "./ui";
+import { Card, DismissButton } from "./ui";
 import { colors } from "../constants/colors";
 import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
@@ -64,7 +64,7 @@ export function GettingStartedChecklist() {
   const percent = items.length > 0 ? (doneCount / items.length) * 100 : 0;
 
   return (
-    <View className="px-4 pt-2">
+    <View className="mt-5 px-4">
       <Card>
         <View className="flex-row items-start justify-between">
           <Text className="flex-1 pr-2 font-sans text-base font-semibold text-foreground">
@@ -73,21 +73,11 @@ export function GettingStartedChecklist() {
           <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
             {doneCount} of {items.length}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss setup checklist"
+          <DismissButton
             onPress={() => void dismiss()}
-            className="items-center justify-center active:opacity-70"
-            style={{
-              minHeight: MIN_TOUCH_TARGET,
-              minWidth: 32,
-              marginTop: -8,
-              marginRight: -8,
-              marginLeft: 4,
-            }}
-          >
-            <Text className="font-sans text-lg text-muted-foreground">✕</Text>
-          </Pressable>
+            accessibilityLabel="Dismiss setup checklist"
+            style={{ marginLeft: 4 }}
+          />
         </View>
 
         <View className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">

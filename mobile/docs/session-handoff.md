@@ -1,5 +1,107 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-10 UI-consistency overhaul (presentation only — no behavior/API
+> change).** Mirrors the same-day web pass (docs/architecture/05-web-app.md,
+> app-overview.md). New shared primitives in `mobile/components/ui/`:
+> `SegmentedControl` (equal-width joined toggle) vs. `Chip` (standalone
+> rounded pill — same job, different shape), `SettingsRow` + `SettingsSection`
+> (one file, both exports), `FAB`, `DismissButton` (✕ glyph with a
+> guaranteed 44pt hit area — a prior hand-rolled copy was under
+> `MIN_TOUCH_TARGET`), `InlineAlert` (warning/info/success/danger callout,
+> optional text-link action), `SectionLabel` (the one canonical eyebrow
+> rhythm); plus `mobile/components/layout/TabHeader.tsx` (tab-root header:
+> title + optional center slot + right icon cluster, typography matched to
+> the pushed-screen `Header` on purpose). `TabBar.tsx` now renders
+> `@expo/vector-icons` **Ionicons** (filled/outline pair per tab) instead of
+> emoji — `@expo/vector-icons` (`^15.0.3`) is a new **direct** `package.json`
+> dependency (pure JS, no native code, so no rebuild is required for this
+> alone — but per mobile/CLAUDE.md, run `pod install` before the next iOS
+> archive as routine hygiene after any `npm install`). Other in-screen
+> glyphs (e.g. `TabHeader`'s bell/gear) are still emoji — the app has not
+> fully moved off emoji glyphs.
+>
+> **Budget route restructure:** `mobile/app/(app)/budget.tsx` became a
+> folder — `budget/_layout.tsx` (pins `initialRouteName: "index"` so the
+> category screen never becomes the tab's stack root), `budget/index.tsx`
+> (the list), and `budget/category/[id].tsx` — the category detail screen
+> **promoted from the old `CategorySheet` bottom sheet** (a full screen
+> crammed into a sheet): target editor, rollover toggle, Move Money,
+> 6-month chart, recent transactions, and a newly-visible delete
+> affordance. Both list and detail share the new
+> `mobile/hooks/useBudgetMonthMutations.ts` (target save, rollover toggle,
+> cover, archive) so cache logic can't drift between them. New
+> `CategoryDetailSkeleton` mirrors the promoted screen.
+>
+> **Skeleton rebuilds:** `ClientDetailSkeleton`, `CoachDashboardSkeleton`,
+> and `DashboardSkeleton` (all under `components/skeletons/screens/`) were
+> rebuilt to mirror the restructured layouts below; `ClientCardSkeleton`
+> (which lives directly under `components/skeletons/`, not `screens/` —
+> it mirrors a reusable card, not a whole screen) took a `variant` prop
+> mirroring `ClientCard`.
+>
+> **Home screen restructure:** merged hero card (was "previously two
+> competing hero cards" per its own code comment) with the safe-to-spend
+> headline + `ProgressArc`; a quick-links chip row sits directly under the
+> hero (Ask/Goals/Debts/Bills/Forecast/Reports/Analytics/Subscriptions/Net
+> Worth); further down (after the getting-started checklist and a few
+> conditional banners — **not** immediately adjacent to the hero) a 3-tile
+> stat row (Income/Saved/Net worth); and a "For you" horizontal carousel
+> (`SectionLabel` "For you") holding `WeeklyPulse`/`RoundupCard`/
+> `CoachTasksCard`/`HomeworkCard` plus `InsightCard`s — there is no separate
+> "Insights" widget file; insights render through the existing
+> `components/ui/InsightCard.tsx` primitive.
+>
+> **Coach restructure:** the Coach Dashboard tab (`(coach)/index.tsx`) is now
+> session-prep-first — 3 stat cards, the onboarding checklist, and a capped
+> (top-5, alert-sorted) "Needs attention" `ClientCard` list with a "View all
+> clients →" link; it no longer renders search or the full roster (that's
+> the Clients tab only). Client detail (`(coach)/clients/[id]/index.tsx`)
+> groups low-priority cards (top categories, recent transactions, sponsored
+> seat, workflows, exports) behind a "More" disclosure — implemented as a
+> plain toggled `Card`, **not** the newly-added
+> `components/coach/CollapsibleSection.tsx` (that component is web-only so
+> far). `ClientCard`'s `compact` variant now shows only the single
+> highest-priority status badge (reauth > method-changed >
+> subscription-ended > household) instead of stacking all of them, and drops
+> the method-summary rollup entirely (still shown in `expanded`). The
+> sponsored-seat overage confirmation now uses `components/ui/ActionSheet.tsx`
+> (a custom in-repo iOS-style action-sheet component, not a third-party lib).
+> New `colors.successSurface` token (`constants/colors.ts`) backs `Badge`'s
+> `success` variant so it reads as tinted rather than the neutral `muted`
+> wash every other unstyled variant gets — **known gap:** `InlineAlert.tsx`
+> was not updated to match; its `success` variant still falls through to
+> `colors.muted` (its own code comment is now stale/inconsistent with
+> `Badge.tsx` — fix in a follow-up).
+>
+> **Settings home** consolidated to 6 `SettingsSection`/`SettingsRow`
+> sections: Account, Subscription, Money, Preferences, Security, Data &
+> Legal.
+>
+> **Three review flags to track (not fixed in this pass):**
+> 1. **Bills undo lost its `isPending` affordance.** `bills.tsx`'s "Undo"
+>    (mark-not-recurring) now renders through the new `InlineAlert`
+>    `action` prop, which has no disabled/loading state — a double-tap
+>    while `undoExclude.isPending` can double-fire the mutation. Add a
+>    `disabled`/pending option to `InlineAlert`'s action if this becomes a
+>    real double-submit report.
+> 2. **Onboarding step-count seam (pre-existing, not introduced here, but
+>    now more visible with the shared `FlowHeader`):** the pre-method
+>    screens (`welcome`→1, `profile`→2, `connect-bank`→3, `method`→4) all
+>    render `totalSteps={8}`, but every method-specific flow
+>    (`envelope`/`zero-based`/`custom`/`pay-yourself-first` at
+>    `TOTAL_STEPS=3`; `three-buckets`/`fifty-thirty-twenty` at
+>    `TOTAL_STEPS=4`) restarts its own dots at `step=1` with its own local
+>    total — the outer "8" never actually completes. Cosmetic only
+>    (`FlowHeader` renders a fresh dot row either way); a true 1-of-8
+>    throughline would need the method flows to know their position in the
+>    outer sequence.
+> 3. **Interest screen has no year stepper by design.** `interest.tsx`
+>    renders the year as a plain-text label (`{d.year}`) — `GET
+>    /api/interest` has no `year` query param (the server always computes
+>    the current calendar year), unlike the `‹ year ›` control on
+>    `taxes.tsx`. Documented inline in the screen's code; add the param
+>    server-side first if a year stepper is ever wanted here.
+
 > **2026-07-09 engagement Phase 0+1 (Progress surface, push priming, badge
 > sync).** Contract: `specs/engagement-and-progress.md`. JS-only — no new
 > native modules, shippable via EAS Update. What landed:

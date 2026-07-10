@@ -5,7 +5,6 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO, type BudgetMethod } from "@/lib/budget-methods/types";
 import Heading from "@/components/ui/Heading";
-import Card from "@/components/ui/Card";
 import CheckoutButtons from "../settings/billing/CheckoutButtons";
 
 export const metadata: Metadata = {
@@ -64,36 +63,42 @@ export default async function ReactivatePage() {
   const needsPlaidReconnect = !plaidRow;
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-16 space-y-6">
-      <div className="text-center">
+    <div className="mx-auto max-w-xl px-4 py-16">
+      {/* Amber-card shell matches the sibling "access ended" pages
+          (household-coverage-ended, sponsorship-ended) so the three gated
+          landing pages read as one family. */}
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/20 p-8 text-center">
         <Heading level={2}>
           Your subscription has ended
         </Heading>
-        <p className="mt-3 text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
+        <p className="mt-4 text-gray-700 dark:text-ink-50/80">
           {methodName
             ? `Your ${methodName} setup is saved — resubscribe to pick up where you left off.`
             : "Your budget and history are saved — resubscribe to pick up where you left off."}
         </p>
         {needsPlaidReconnect && (
-          <p className="mt-2 text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
+          <p className="mt-2 text-gray-700 dark:text-ink-50/80">
             You&apos;ll need to reconnect your bank accounts when you reactivate.
           </p>
         )}
+
+        <div className="mt-8">
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">
+            Pick a Plan to Reactivate
+          </h2>
+          <CheckoutButtons />
+        </div>
+
+        <p className="mt-6 text-sm font-medium text-gray-600 dark:text-ink-50/65">
+          Questions about your account?{" "}
+          <Link
+            href="/app/settings/billing"
+            className="underline-offset-2 hover:underline text-brand-green dark:text-mint font-semibold"
+          >
+            View billing details
+          </Link>
+        </p>
       </div>
-
-      <Card bordered className="p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">
-          Pick a Plan to Reactivate
-        </h2>
-        <CheckoutButtons />
-      </Card>
-
-      <p className="text-center text-sm text-gray-500 dark:text-ink-50/65">
-        Questions about your account?{" "}
-        <Link href="/app/settings/billing" className="text-brand-green font-medium hover:underline">
-          View billing details
-        </Link>
-      </p>
     </div>
   );
 }

@@ -245,7 +245,7 @@
     "traces": {
       "enabled": true,
       "persist": false,
-      "head_sampling_rate": 1,
+      "head_sampling_rate": 0.1,
       "destinations": ["sentry-traces"]
     }
   },
@@ -261,6 +261,11 @@
     "PLAID_COST_PER_ACCOUNT":      "0.30",
     "PLAID_COST_REFRESH_PER_CALL": "0.12",
     "PLAID_COST_PER_ITEM":         "0.30",
+    // Net monthly revenue per BASE consumer sub after Paddle fees (9.99 × 0.95
+    // − 0.50 = 8.99 — 2026-06-24 repricing; see lib/plaid/cost-model.ts for the
+    // derivation + the Plus-tier figure). Read by cost-alerts.ts's
+    // checkHouseholdMargin as the margin-check denominator for Base households.
+    "NET_REVENUE_PER_SUB_USD":     "8.99",
     // Gates lib/plaid/investments.syncInvestmentHoldings (consumer worker
     // runs the queue handler for HOLDINGS:*UPDATE webhook events).
     // ENABLED (2026-06-02) — mirrors the main worker (wrangler.jsonc) so a
@@ -449,6 +454,8 @@
         "PLAID_COST_PER_ACCOUNT":      "0.30",
         "PLAID_COST_REFRESH_PER_CALL": "0.12",
         "PLAID_COST_PER_ITEM":         "0.30",
+        // Mirrors the prod block above — see lib/plaid/cost-model.ts.
+        "NET_REVENUE_PER_SUB_USD":     "8.99",
         "NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
         // Coach-nurture email 5 booking link — see the production block note.
         "NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",

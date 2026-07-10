@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import OrphanRowActions from "./OrphanRowActions";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
@@ -64,15 +64,12 @@ export default async function OrphanedItemsPage() {
   );
 
   return (
-    <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Orphaned Plaid Items</Heading>
-        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2 max-w-2xl">
-          Plaid Items whose owning user has a cancelled subscription. We never auto-revoke —
-          the user may resubscribe. Confirm revocation here to stop incurring the per-Item cost.
-        </p>
-      </header>
+    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <PageHeader
+        eyebrow="Admin"
+        title="Orphaned Plaid Items"
+        description="Plaid Items whose owning user has a cancelled subscription. We never auto-revoke — the user may resubscribe. Confirm revocation here to stop incurring the per-Item cost."
+      />
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">

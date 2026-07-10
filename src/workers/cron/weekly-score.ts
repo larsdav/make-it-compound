@@ -16,7 +16,8 @@ import {
   mondayOfWeek,
 } from "@/lib/health-score";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
+import { invalidateProgressCache } from "@/lib/progress";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
@@ -61,14 +62,18 @@ export async function scoreOneUser(
   // Household-aware: spend + budgets reflect the WHOLE household.
   // The score row is still keyed per-user (one row per member per week),
   // but every member in a household ends up with the same score because
-  // they all see the same inputs.
+  // they all see the same inputs. That only holds if EVERY input is
+  // household-scoped — the transfer/reward exclusion must be the union of
+  // all members' category ids (cashflowExclusionClauseForUsers), never the
+  // scored user's own list: household transactions categorized under one
+  // member's transfer categories would count as the OTHER member's spend,
+  // splitting the household's scores (the 2026-07-10 47-vs-79 bug).
   const cfEnv = env as unknown as CompoundEnv;
   const scope = await getHouseholdReadScope(userId, cfEnv);
   const txnSc = householdScopeSql(scope, "user_id");
   const { householdId } = await getHouseholdKey(userId, cfEnv);
   const budgetScope = sharedResourceWhere(householdId, userId);
-  const transferIds = await getTransferCategoryIds(userId, cfEnv);
-  const xSc = transferExclusionClause(transferIds);
+  const xSc = await cashflowExclusionClauseForUsers(scope.userIds, cfEnv);
 
   // Household income = sum of every member's declared monthly_income_cents.
   const idsPh = scope.userIds.map(() => "?").join(",");
@@ -241,6 +246,14 @@ export async function scoreOneUser(
       JSON.stringify(components),
     )
     .run();
+
+  // A fresh score changes the Progress surface (trend, current score, green
+  // weeks), which is KV-cached for 6h — bust every household member's cached
+  // payload so Progress never lags the dashboard after a Monday cron run or
+  // an on-demand /api/health-score/compute. Best-effort (never throws).
+  await Promise.all(
+    scope.userIds.map((id) => invalidateProgressCache(env.KV_CACHE, id)),
+  );
 }
 
 /**

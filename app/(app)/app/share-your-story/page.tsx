@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import Heading from "@/components/ui/Heading";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import ShareStoryForm from "./ShareStoryForm";
 
@@ -37,22 +37,14 @@ export default async function ShareYourStoryPage() {
     parts.length >= 2 ? `${parts[0]} ${parts[parts.length - 1]![0]}.` : (parts[0] ?? "");
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <Link
-        href="/app"
-        className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
-      >
-        ← Back to dashboard
-      </Link>
-
-      <div>
-        <Heading level={1}>Share Your Story</Heading>
-        <p className="mt-2 text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-          Wins like yours are why we built Compound. Tell us what changed — a few
-          honest sentences beat a polished paragraph. With your OK, we may feature it
-          on our homepage to show others what&apos;s possible.
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Community"
+        title="Share Your Story"
+        description="Wins like yours are why we built Compound. Tell us what changed — a few honest sentences beat a polished paragraph. With your OK, we may feature it on our homepage to show others what's possible."
+        backHref="/app"
+        backLabel="Back to dashboard"
+      />
 
       <Card bordered className="p-6">
         {existing?.status === "approved" ? (
@@ -82,6 +74,6 @@ export default async function ShareYourStoryPage() {
           />
         )}
       </Card>
-    </div>
+    </PageShell>
   );
 }

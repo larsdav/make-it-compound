@@ -4,7 +4,8 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { computeAnnualWrapped, currentWrappedYear, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
 import { getActiveWrappedShare } from "@/lib/mutations";
-import Heading from "@/components/ui/Heading";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import ShareCardActions from "./ShareCardActions";
 import WrappedShareLink from "./WrappedShareLink";
@@ -33,8 +34,8 @@ export default async function WrappedPage() {
 
   if (w.monthsActive < MIN_WRAPPED_MONTHS) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
-        <Heading level={1}>Compound Wrapped</Heading>
+      <PageShell width="standard" className="space-y-6">
+        <PageHeader eyebrow="Wrapped" title="Compound Wrapped" />
         <Card bordered className="p-8 text-center">
           <p className="font-semibold text-brand-black dark:text-ink-50 mb-2">
             Your {year} story is still being written
@@ -47,7 +48,7 @@ export default async function WrappedPage() {
             Back to dashboard →
           </Link>
         </Card>
-      </div>
+      </PageShell>
     );
   }
 
@@ -80,8 +81,9 @@ export default async function WrappedPage() {
   const activeShare = await getActiveWrappedShare(env, user.id, year);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
-      {/* Hero — deliberate decorative brand gradient (allowed on both themes). */}
+    <PageShell width="standard" className="space-y-6">
+      {/* Hero — deliberate decorative brand gradient (allowed on both themes),
+          intentionally standing in for the usual PageHeader here. */}
       <div className="rounded-3xl bg-gradient-deep-evergreen p-8 lg:p-10 text-white">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold mb-2">
           Compound Wrapped
@@ -137,6 +139,6 @@ export default async function WrappedPage() {
         as your reports. Savings rate here is tracked income vs tracked spending for
         the calendar year.
       </p>
-    </div>
+    </PageShell>
   );
 }

@@ -10,6 +10,7 @@ export { DashboardSkeleton } from "./screens/DashboardSkeleton";
 export { BudgetSkeleton } from "./screens/BudgetSkeleton";
 export { TransactionsSkeleton } from "./screens/TransactionsSkeleton";
 export { TransactionDetailSkeleton } from "./screens/TransactionDetailSkeleton";
+export { CategoryDetailSkeleton } from "./screens/CategoryDetailSkeleton";
 export { AccountsSkeleton } from "./screens/AccountsSkeleton";
 export { CoachTabSkeleton } from "./screens/CoachTabSkeleton";
 export { SettingsSkeleton } from "./screens/SettingsSkeleton";

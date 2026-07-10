@@ -12,30 +12,54 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
+import {
+  PADDLE_FEE_PCT,
+  PADDLE_FEE_PER_CHARGE_USD,
+  PLAID_BASE_COST_DEFAULT_USD,
+  PLAID_REFRESH_COST_PER_CALL_DEFAULT_USD,
+  resolvePlaidCostRates,
+  resolvePlaidBaseCostPerAccount,
+  resolvePlaidRefreshCostPerCall,
+  blendPlaidMonthlyCost,
+  costEnvFromProcessEnv,
+} from "@/lib/plaid/cost-model";
+
+// Re-exported for backward compatibility — Paddle fee constants used to be
+// defined locally in this file; lib/plaid/cost-model.ts is now the single
+// definition (shared with the cost-alerts cron).
+export { PADDLE_FEE_PCT, PADDLE_FEE_PER_CHARGE_USD };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 /**
  * Plaid 2026 pricing (per Plaid dashboard):
  *   • Transactions:           $0.30 per connected ACCOUNT / month
- *   • Recurring Transactions: $0.15 per connected ACCOUNT / month   (not currently enabled)
+ *   • Recurring Transactions: $0.15 per connected ACCOUNT / month — ENABLED in
+ *     prod, but PLUS-TIER ONLY (both lib/plaid/recurring.ts and
+ *     lib/plaid/investments.ts gate their sync calls on isPlusTier) — a
+ *     Base-tier account never triggers this product at Plaid regardless of
+ *     the feature flag.
+ *   • Investments Holdings:   $0.18 per connected INVESTMENT account / month —
+ *     also Plus-tier only.
  *   • Transactions Refresh:   $0.12 per successful call             (`/api/plaid/refresh-balance`)
  *
  * The unit changed from per-Item to per-Account compared to legacy pricing
  * (a single Plaid Item can hold many accounts — checking + savings + CC +
  * loans), so the admin cost dashboard now counts connected accounts.
+ *
+ * Single source of truth for these rates: lib/plaid/cost-model.ts (shared
+ * with the cost-alerts cron, which reads the same env flags from a Worker
+ * `env` object instead of `process.env`).
  */
-export const DEFAULT_PLAID_COST_PER_ACCOUNT_USD      = 0.30;
-export const DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD = 0.12;
+export const DEFAULT_PLAID_COST_PER_ACCOUNT_USD      = PLAID_BASE_COST_DEFAULT_USD;
+export const DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD = PLAID_REFRESH_COST_PER_CALL_DEFAULT_USD;
 
-// Paddle is our Merchant of Record (Stripe removed 2026-06-16). Paddle's MoR
-// pricing is 5% + $0.50 per transaction — it absorbs the underlying card-network
-// fees + sales-tax/VAT remittance, so the all-in rate is higher than a raw card
-// processor's 2.9% + $0.30.
-export const PADDLE_FEE_PCT = 0.05;
-export const PADDLE_FEE_PER_CHARGE_USD = 0.50;
-
-/** Resend free-tier monthly send limit. Update if you upgrade plans. */
+/** Resend free-tier monthly send limit used for the admin dashboard's usage
+ *  display. This is a STATIC constant, not read from the `RESEND_PLAN_LIMIT`
+ *  env var the way lib/email/plan-limit.ts's resendPlanLimit() is (that's
+ *  the value actually enforced at send time). If you set that env var to
+ *  move off the free tier, update this constant too, or the dashboard's
+ *  displayed plan limit / usage % will read stale against the real plan. */
 export const RESEND_PLAN_LIMIT = 3000;
 /** D1 hard limit per database, in bytes (10 GB). The daily cron alerts at 8 GB. */
 export const D1_DB_SIZE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
@@ -51,21 +75,17 @@ const SNAPSHOT_TTL_SECS = 32 * 86_400;
 /**
  * Override via env: PLAID_COST_PER_ACCOUNT (preferred) — falls back to the
  * legacy PLAID_COST_PER_ITEM if set (for backwards compat with existing
- * worker secrets), then to the default ($0.30).
+ * worker secrets), then to the default ($0.30). Delegates to the shared
+ * lib/plaid/cost-model.ts resolver — `process.env` structurally satisfies
+ * its `PlaidCostEnvVars` param shape.
  */
 export function plaidCostPerAccount(): number {
-  const raw = process.env.PLAID_COST_PER_ACCOUNT ?? process.env.PLAID_COST_PER_ITEM;
-  if (raw === undefined || raw === "") return DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
-  const v = Number(raw);
-  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
+  return resolvePlaidBaseCostPerAccount(costEnvFromProcessEnv());
 }
 
 /** Same env override pattern for the refresh-balance per-call rate. */
 export function plaidCostRefreshPerCall(): number {
-  const raw = process.env.PLAID_COST_REFRESH_PER_CALL;
-  if (raw === undefined || raw === "") return DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
-  const v = Number(raw);
-  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
+  return resolvePlaidRefreshCostPerCall(costEnvFromProcessEnv());
 }
 
 export function currentPeriodMonth(d: Date = new Date()): string {
@@ -97,6 +117,12 @@ export interface CostMetrics {
   activePlaidAccounts: number;
   /** Per-account monthly rate from Plaid. Drives plaidMonthlyCost. */
   plaidCostPerAccount: number;
+  /** Base rate × all active accounts, PLUS the Recurring adder for accounts
+   *  owned by a Plus-tier user/household and the Investments adder for
+   *  Plus-tier investment-type accounts (both products are Plus-gated — see
+   *  lib/plaid/cost-model.ts). Plus-tier attribution (own sub OR household-
+   *  owner's sub) is a conservative estimate, not a full per-account
+   *  resolution. */
   plaidMonthlyCost: number;
   plaidPerPayingUser: number | null;
   plaidPctOfMrr: number | null;
@@ -171,6 +197,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     activeItemsRow,
     needsReauthRow,
     activeAccountsRow,
+    plusTierAccountsRow,
     activeSubsRows,
     trialingRow,
     emailRow,
@@ -203,6 +230,29 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
            AND plaid_item_id IN (SELECT id FROM plaid_items WHERE status = 'active')`,
       )
       .first<{ n: number }>(),
+    // Plus-tier attribution for the Recurring/Investments adders below —
+    // conservative estimate: own subscription OR the household owner's
+    // subscription grants Plus (mirrors lib/billing/tier.ts's cold path).
+    // No cross-DB JOIN needed since accounts/plaid_items/profiles/households/
+    // subscriptions all live in DB_CORE.
+    env.DB_CORE
+      .prepare(
+        `SELECT
+           COUNT(*) AS plus_accounts,
+           SUM(CASE WHEN a.type = 'investment' THEN 1 ELSE 0 END) AS plus_invest_accounts
+         FROM accounts a
+         JOIN plaid_items pi        ON pi.id = a.plaid_item_id
+         JOIN profiles p            ON p.id = a.user_id
+         LEFT JOIN subscriptions s  ON s.user_id = p.id
+         LEFT JOIN households h     ON h.id = p.household_id
+         LEFT JOIN subscriptions os ON os.user_id = h.owner_id
+         WHERE pi.status = 'active'
+           AND (
+             (s.status IN ('active','trialing') AND s.plan_tier = 'plus')
+             OR (os.status IN ('active','trialing') AND os.plan_tier = 'plus')
+           )`,
+      )
+      .first<{ plus_accounts: number; plus_invest_accounts: number }>(),
     env.DB_CORE
       .prepare("SELECT plan FROM subscriptions WHERE status = 'active'")
       .all<{ plan: string }>(),
@@ -364,7 +414,19 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const activeItems         = activeItemsRow?.n         ?? 0;
   const needsReauthItems    = needsReauthRow?.n         ?? 0;
   const activePlaidAccounts = activeAccountsRow?.n      ?? 0;
-  const plaidMonthlyCost    = activePlaidAccounts * costPerAccount;
+
+  // Recurring/Investments are Plus-gated products — they only bill at Plaid
+  // for accounts owned by a Plus-tier user or a Plus-tier household owner.
+  // plusTierAccountsRow gives a conservative estimate of how many active
+  // accounts fall into that bucket (own-sub OR household-owner-sub Plus),
+  // not a full per-account resolution — see the CostMetrics doc comment.
+  const rates               = resolvePlaidCostRates(costEnvFromProcessEnv());
+  const plaidMonthlyCost = blendPlaidMonthlyCost(
+    activePlaidAccounts,
+    plusTierAccountsRow?.plus_accounts        ?? 0,
+    plusTierAccountsRow?.plus_invest_accounts ?? 0,
+    rates,
+  );
   const plaidPerPayingUser  = activeSubsTotal > 0 ? plaidMonthlyCost / activeSubsTotal : null;
   const plaidPctOfMrr       = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
   const avgItemsPerUser     = activeSubsTotal > 0 ? activeItems / activeSubsTotal : 0;

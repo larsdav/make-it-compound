@@ -8,7 +8,9 @@ import { fmtCents as fmtCentsExact, fmtCentsRound, fmtRelativeTime } from "@/lib
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
-import Heading from "@/components/ui/Heading";
+import StatGrid from "@/components/ui/StatGrid";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -85,15 +87,12 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
   const hasAnyHolding = accounts.some((a) => a.holdings.length > 0);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-        <Heading level={2}>Retirement Projection</Heading>
-        <p className="mt-2 text-sm text-gray-600 dark:text-ink-50/80">
-          We model what your investments could be worth using each fund&apos;s 10-year CAGR.
-          The shaded range reflects historical volatility — actual returns will land somewhere inside that band roughly two-thirds of the time.
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Planning"
+        title="Retirement Projection"
+        description="We model what your investments could be worth using each fund's 10-year CAGR. The shaded range reflects historical volatility — actual returns will land somewhere inside that band roughly two-thirds of the time."
+      />
 
       {accounts.length === 0 ? (
         <EmptyAccountsCard />
@@ -109,7 +108,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
             </div>
 
             {hasAnyHolding ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+              <StatGrid cols={3} baseCols={2}>
                 {aggregate.map((p) => (
                   <div key={p.years} className="bg-stone-50 dark:bg-ink-750/60 rounded-xl p-3 sm:p-4 text-center">
                     <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 font-semibold uppercase tracking-wide">
@@ -128,7 +127,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
                     )}
                   </div>
                 ))}
-              </div>
+              </StatGrid>
             ) : (
               <p className="text-sm text-gray-500 dark:text-ink-50/65">
                 Add a holding to one of your investment accounts below to see a projection.
@@ -151,7 +150,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
           </div>
         </>
       )}
-    </div>
+    </PageShell>
   );
 }
 

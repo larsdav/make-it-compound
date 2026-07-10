@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRequestProfile } from "@/lib/auth/request-profile";
-import Heading from "@/components/ui/Heading";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Admin · Audit Log",
@@ -43,17 +43,11 @@ export default async function AuditLogPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-10">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
-          Admin
-        </p>
-        <Heading level={1}>
-          Audit Log
-        </Heading>
-        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2">
-          Append-only record of admin actions. Most recent 200.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Admin"
+        title="Audit Log"
+        description="Append-only record of admin actions. Most recent 200."
+      />
 
       <div className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         {rows.length === 0 ? (
@@ -85,6 +79,9 @@ export default async function AuditLogPage() {
           </div>
         )}
       </div>
+      {rows.length === 200 && (
+        <p className="text-xs text-gray-400 mt-2">Showing the most recent 200.</p>
+      )}
     </div>
   );
 }

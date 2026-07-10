@@ -31,6 +31,7 @@ import Button from "@/components/ui/Button";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
+import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
 import type { PayYourselfFirstSummaryResponse, PayYourselfFirstTargetTypeWire } from "@/schemas/api/responses";
 
 /** Progress fill vs available: green < 80%, amber 80–100%, coral over. */
@@ -158,24 +159,20 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
 
   if (failed) {
     return (
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <MethodDashboardCard>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your plan right now.{" "}
           <button type="button" onClick={load} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
             Try Again
           </button>
         </p>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
   if (!data) {
     return (
-      <section
-        className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6"
-        role="status"
-        aria-label="Loading your plan"
-      >
+      <MethodDashboardCard role="status" aria-label="Loading your plan">
         <div className="flex flex-col items-center mb-6">
           <div className="h-4 w-48 rounded bg-stone-100 dark:bg-ink-700 animate-pulse mb-3" />
           <div className="h-10 w-36 rounded bg-stone-100 dark:bg-ink-700 animate-pulse mb-4" />
@@ -187,7 +184,7 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
             <div key={i} className="h-10 rounded-xl bg-stone-100 dark:bg-ink-700 animate-pulse" style={{ animationDelay: `${(i + 2) * 80}ms` }} />
           ))}
         </div>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
@@ -195,7 +192,8 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
   const pct = available > 0 ? Math.min(100, Math.round((spentCents / available) * 100)) : 0;
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <MethodDashboardCard>
+      <MethodBadge>Pay Yourself First</MethodBadge>
       {/* ── Top: the number that matters ── */}
       <div className="text-center mb-6">
         <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65 mb-1">
@@ -400,6 +398,6 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
           </ul>
         )}
       </div>
-    </section>
+    </MethodDashboardCard>
   );
 }

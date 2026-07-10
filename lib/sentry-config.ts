@@ -114,6 +114,9 @@ export const sharedSentryOptions = {
   // Session Replay — browser only (ignored by server/consumer/mobile).
   // Captures 100% of sessions where an error fires so you can see exactly
   // what the user was doing. 1% of clean sessions for baseline UX review.
+  // NOTE (2026-07-10): the replay INTEGRATION only mounts on portal routes
+  // (/app, /coach, /admin, /auth — see instrumentation-client.ts), so these
+  // rates never spend replay quota on anonymous marketing traffic.
   replaysOnErrorSampleRate: 1.0,
   replaysSessionSampleRate: 0.01,
 

@@ -40,6 +40,31 @@ export interface PlaidRecurringStream {
 }
 
 /**
+ * Compound Plus gate for loadPlaidStreams (2026-07-10). Bank-powered
+ * recurring/bill-stream enrichment (exact next-charge dates, "looks
+ * cancelled" signals) is a Plus feature, mirroring the sync-side gate in
+ * lib/plaid/recurring.ts syncRecurringStreams — see that file's header for
+ * the full rationale, including why a Plus→Base downgrade must not keep
+ * surfacing previously-synced streams as authoritative.
+ *
+ * isPlusTier (lib/billing/tier.ts) already fails CLOSED (→ base) on its own
+ * internal D1/KV read errors, so in ordinary operation this helper's own
+ * try/catch never fires. It exists to make the direction explicit for the
+ * one case that could still throw (e.g. the dynamic import itself): unlike
+ * the BILLABLE sync-side gate — which fails closed because that path spends
+ * real Plaid $ — a read-only merge fails OPEN (keeps the merge) on an
+ * unexpected error, favoring feature availability over strictness.
+ */
+async function isEligibleForStreamMerge(userId: string, env: CompoundEnv): Promise<boolean> {
+  try {
+    const { isPlusTier } = await import("@/lib/billing/tier");
+    return await isPlusTier(userId, env);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Load LIVE Plaid recurring streams for a user: non-TOMBSTONED and not
  * flagged `is_active = 0`. Plaid's `status` is detection confidence, not
  * liveness — a finished stream (loan paid off, subscription ended) stays
@@ -49,8 +74,18 @@ export interface PlaidRecurringStream {
  * payload) is treated as active — same behavior as before the column existed.
  * Returns empty array when the recurring_streams table doesn't exist yet
  * (pre-migration) so callers degrade gracefully to heuristic-only mode.
+ *
+ * Also returns empty for a base-tier user (see isEligibleForStreamMerge) —
+ * the single choke point for all three enrich* callers below, so gating here
+ * covers the dashboard-upcoming, bills/forecast, AND income variants without
+ * duplicating the check three times. Checked ONCE per call, and each of the
+ * three computations that reach here is itself KV-cached ~daily, so this adds
+ * at most one extra tier lookup per user per day per computation — itself
+ * usually a cache hit against the gate-cache KV, not a fresh D1 read.
  */
 async function loadPlaidStreams(userId: string, env: CompoundEnv): Promise<PlaidRecurringStream[]> {
+  if (!(await isEligibleForStreamMerge(userId, env))) return [];
+
   try {
     const { results } = await ledgerForUser(userId, env)
       .prepare(

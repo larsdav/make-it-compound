@@ -2125,8 +2125,10 @@ Gap 13 files (2026-06-12):
 - Mobile: `mobile/app/(app)/settings/budget-targets/{index,income,three-buckets-daytoday,three-buckets-bills,three-buckets-funds,fifty-thirty-twenty-percentages,fifty-thirty-twenty-categories,zero-based-categories}.tsx`
   · `mobile/lib/api.ts` (`budgetMethod.targets.*`, ApiError `body`) ·
   `mobile/constants/queryKeys.ts` (`budgetMethod.targets`) · the
-  "Edit budget targets" entry row on `mobile/app/(app)/budget.tsx`
-  (the Settings → Money row was removed 2026-06-12)
+  "Edit budget targets" entry row on `mobile/app/(app)/budget/index.tsx`
+  (`budget.tsx` became a folder — `_layout.tsx`/`index.tsx`/`category/[id].tsx`
+  — in the 2026-07-10 UI-consistency pass; the entry row moved with it) (the
+  Settings → Money row was removed 2026-06-12)
 - Schemas: `budgetTargetsStateResponseSchema` +
   `zeroBasedCategoryDeleteResponseSchema` in `schemas/api/responses.ts`
   (re-exported via `packages/shared/types/budget.ts`); the

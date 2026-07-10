@@ -11,7 +11,6 @@ import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
   PRICE_PLUS_MONTHLY_USD,
-  PRICE_PLUS_ANNUAL_USD,
   TRIAL_DAYS,
   COACH_TIERS,
 } from "./_home/pricing-constants";
@@ -66,8 +65,8 @@ export default async function Home() {
       <SecuritySection />
       <PricingSection />
       <FaqSection />
-      <FinalCtaSection />
       <IndividualsSection />
+      <FinalCtaSection />
 
       <JsonLd
         data={{
@@ -194,20 +193,54 @@ function HeroSection() {
 // ── 2. Social proof / infrastructure bar ────────────────────────────────────
 
 function SocialProofBar() {
-  const items = [
-    "Powered by Plaid",
-    "Secured by Cloudflare",
-    "Bank-Level AES-256 Encryption",
-    "Read-Only Coach Access — Clients Always in Control",
+  // Small inline glyphs (same outline style/strokeWidth as SecuritySection's
+  // icon below) so the trust bar reads as more than plain text at a glance.
+  const items: { label: string; icon: React.ReactNode }[] = [
+    {
+      label: "Powered by Plaid",
+      icon: (
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M13.5 6.5l4 4a4 4 0 010 5.66l-1 1a4 4 0 01-5.66 0l-1-1M10.5 17.5l-4-4a4 4 0 010-5.66l1-1a4 4 0 015.66 0l1 1" />
+        </svg>
+      ),
+    },
+    {
+      label: "Secured by Cloudflare",
+      icon: (
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 3c-3 0-7 1-7 4v6c0 4 4 7 7 8 3-1 7-4 7-8V7c0-3-4-4-7-4z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Bank-Level AES-256 Encryption",
+      icon: (
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 11V7a6 6 0 1112 0v4M5 11h14a1 1 0 011 1v8a1 1 0 01-1 1H5a1 1 0 01-1-1v-8a1 1 0 011-1z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Read-Only Coach Access — Clients Always in Control",
+      icon: (
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" />
+        </svg>
+      ),
+    },
   ];
   return (
     <section className="bg-white border-b border-stone-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           {items.map((item, i) => (
-            <span key={item} className="flex items-center gap-3">
-              <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">{item}</span>
-              {i < items.length - 1 && <span className="text-stone-300 text-xs" aria-hidden="true">·</span>}
+            <span key={item.label} className="flex items-center gap-3">
+              <span className="flex items-center gap-1.5 text-sm font-medium text-gray-500 uppercase tracking-wide">
+                <span className="text-brand-green/60" aria-hidden="true">{item.icon}</span>
+                {item.label}
+              </span>
+              {i < items.length - 1 && <span className="text-stone-300 text-sm" aria-hidden="true">·</span>}
             </span>
           ))}
         </div>
@@ -371,31 +404,66 @@ const CLIENT_FEATURES_PRIMARY = new Set([
   "Weekly Budget Health Score with AI-generated narrative",
 ]);
 
+// Clustered under labeled sub-headings (2026-07-10 UI audit) so an 11- and a
+// 9-item flat checkmark list each read as three digestible groups instead of
+// a wall of bullets. Every original item is preserved — just grouped.
+const coachFeatureGroups: { label: string; items: string[] }[] = [
+  {
+    label: "Live client data",
+    items: [
+      "Live client dashboard — every client at a glance",
+      "Read-only access to budgets, accounts, transactions, and goals",
+      "Book-of-business insights — net worth, savings rate, budget health",
+    ],
+  },
+  {
+    label: "Coaching workflow",
+    items: [
+      "Encrypted session notes — coach-private by design",
+      "Action items, goal proposals & two-way client messaging",
+      "Your methodology, their app — assign each client a budgeting method or build your own custom framework",
+      "AI session brief — what changed since last time, before every call",
+    ],
+  },
+  {
+    label: "Reports & compliance",
+    items: [
+      "Compliance-ready PDF exports + bulk client outreach",
+      "Client invitation system + your own public coach profile",
+      "Full audit log — clients can see every access you make",
+      "Your own Compound app included — no separate consumer subscription",
+    ],
+  },
+];
+
+const clientFeatureGroups: { label: string; items: string[] }[] = [
+  {
+    label: "Everyday budgeting",
+    items: [
+      "Automatic bank sync via Plaid — checking, savings, cards, loans",
+      "AI-categorized transactions you can correct in one tap",
+      "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more",
+    ],
+  },
+  {
+    label: "Planning & goals",
+    items: [
+      "12-week cash-flow forecast with bill calendar",
+      "Sinking funds, debt payoff, and shared family goals",
+      "Year-end tax category map for deductible spending",
+    ],
+  },
+  {
+    label: "Insights & security",
+    items: [
+      "Weekly Budget Health Score with AI-generated narrative",
+      "Recurring subscription audit + anomaly alerts",
+      "Bank-level encryption — keys never leave Cloudflare",
+    ],
+  },
+];
+
 function FeatureSplitSection() {
-  const coachFeatures = [
-    "Live client dashboard — every client at a glance",
-    "Read-only access to budgets, accounts, transactions, and goals",
-    "Book-of-business insights — net worth, savings rate, budget health",
-    "Encrypted session notes — coach-private by design",
-    "Action items, goal proposals & two-way client messaging",
-    "Your methodology, their app — assign each client a budgeting method or build your own custom framework",
-    "AI session brief — what changed since last time, before every call",
-    "Compliance-ready PDF exports + bulk client outreach",
-    "Client invitation system + your own public coach profile",
-    "Full audit log — clients can see every access you make",
-    "Your own Compound app included — no separate consumer subscription",
-  ];
-  const clientFeatures = [
-    "Automatic bank sync via Plaid — checking, savings, cards, loans",
-    "AI-categorized transactions you can correct in one tap",
-    "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more",
-    "12-week cash-flow forecast with bill calendar",
-    "Sinking funds, debt payoff, and shared family goals",
-    "Year-end tax category map for deductible spending",
-    "Weekly Budget Health Score with AI-generated narrative",
-    "Recurring subscription audit + anomaly alerts",
-    "Bank-level encryption — keys never leave Cloudflare",
-  ];
 
   return (
     <section className="py-20 lg:py-28 bg-brand-cream">
@@ -414,42 +482,60 @@ function FeatureSplitSection() {
             <h3 className="text-2xl font-bold mb-6 text-white">
               Coach a Full Book Without Ever Flying Blind
             </h3>
-            <ul className="space-y-3 mt-2 flex-1">
-              {coachFeatures.map((f) => {
-                const isPrimary = COACH_FEATURES_PRIMARY.has(f);
-                return (
-                  <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-white" : "text-white/75"}`}>
-                    <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-gold" : "text-white/50"}`} aria-hidden="true">✓</span>
-                    <span className={isPrimary ? "font-semibold" : ""}>{f}</span>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-5 mt-2 flex-1">
+              {coachFeatureGroups.map((group) => (
+                <div key={group.label}>
+                  <p className="text-xs font-semibold text-gold-light/90 uppercase tracking-wider mb-2">
+                    {group.label}
+                  </p>
+                  <ul className="space-y-3">
+                    {group.items.map((f) => {
+                      const isPrimary = COACH_FEATURES_PRIMARY.has(f);
+                      return (
+                        <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-white" : "text-white/75"}`}>
+                          <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-gold" : "text-white/50"}`} aria-hidden="true">✓</span>
+                          <span className={isPrimary ? "font-semibold" : ""}>{f}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </div>
           <Card className="p-8 lg:p-10 flex flex-col">
             <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">For their clients</p>
             <Heading level={2} as="h3" className="mb-6">
               A Real Budgeting App — Not a Watered-Down Portal
             </Heading>
-            <ul className="space-y-3 mt-2 flex-1">
-              {clientFeatures.map((f) => {
-                const isPrimary = CLIENT_FEATURES_PRIMARY.has(f);
-                return (
-                  <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-gray-900" : "text-gray-600"}`}>
-                    <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-green" : "text-gray-400"}`} aria-hidden="true">✓</span>
-                    <span className={isPrimary ? "font-semibold" : ""}>
-                      {f === "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more" ? (
-                        <Link href="/budgeting-methods" className="underline decoration-dotted underline-offset-2 hover:text-brand-green">
-                          {f}
-                        </Link>
-                      ) : (
-                        f
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-5 mt-2 flex-1">
+              {clientFeatureGroups.map((group) => (
+                <div key={group.label}>
+                  <p className="text-xs font-semibold text-brand-green/80 uppercase tracking-wider mb-2">
+                    {group.label}
+                  </p>
+                  <ul className="space-y-3">
+                    {group.items.map((f) => {
+                      const isPrimary = CLIENT_FEATURES_PRIMARY.has(f);
+                      return (
+                        <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-gray-900" : "text-gray-600"}`}>
+                          <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-green" : "text-gray-400"}`} aria-hidden="true">✓</span>
+                          <span className={isPrimary ? "font-semibold" : ""}>
+                            {f === "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more" ? (
+                              <Link href="/budgeting-methods" className="underline decoration-dotted underline-offset-2 hover:text-brand-green">
+                                {f}
+                              </Link>
+                            ) : (
+                              f
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </Card>
         </div>
       </div>
@@ -557,74 +643,33 @@ function PricingSection() {
   );
 }
 
-// ── Individuals (secondary — intentionally demoted to page bottom) ───────────
+// ── Individuals (secondary — compact teaser just before the final CTA) ──────
 
 function IndividualsSection() {
-  // Spec (marketing-content-legal.md §home section order, item 10): the
-  // secondary Individuals block is a Base vs Plus TWO-CARD trial CTA —
-  // compact mirrors of the /pricing Individuals grid (same prices, same
-  // signup targets), not the full feature comparison (that lives on /pricing).
+  // Spec (marketing-content-legal.md §home section order, item 9): the
+  // secondary Individuals band is a single compact CTA linking out to the
+  // full Base vs Plus comparison on /pricing — not a duplicated pricing grid
+  // (this page already has the coach 3-card PricingSection above).
   return (
     <section className="py-12 lg:py-16 bg-stone-50 border-t border-stone-200">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
-            Just for Me?
-          </p>
-          <Heading level={2} className="mb-2">
-            Use Compound Without a Coach.
-          </Heading>
-          <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
-            Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
-            trial — no card required, no coach required.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-          {/* Base */}
-          <div className="bg-white rounded-2xl p-6 shadow-sm border-2 border-stone-100 flex flex-col">
-            <h3 className="text-lg font-bold text-brand-black mb-1">Base</h3>
-            <p className="text-sm text-gray-500 mb-4">Everything you need to run your money.</p>
-            <p className="mb-1">
-              <span className="text-3xl font-bold text-brand-black">${PRICE_MONTHLY_USD}</span>
-              <span className="text-gray-500 text-sm ml-1">/mo</span>
-            </p>
-            <p className="text-xs text-gray-500 mb-5">or ${PRICE_ANNUAL_USD}/year</p>
-            <Link
-              href="/signup"
-              className="mt-auto block text-center py-3 bg-stone-100 text-brand-black rounded-xl font-semibold text-sm hover:bg-stone-200 transition-colors"
-            >
-              Start Free Trial
-            </Link>
-          </div>
-
-          {/* Plus */}
-          <div className="bg-gradient-deep-evergreen rounded-2xl p-6 shadow-sm border-2 border-transparent relative flex flex-col">
-            <span className="absolute -top-3 left-6 bg-gradient-gold text-ink text-xs font-bold px-3 py-1 rounded-full">
-              Most features
-            </span>
-            <h3 className="text-lg font-bold text-paper mb-1">Plus</h3>
-            <p className="text-sm text-paper/70 mb-4">Base, plus AI, investing, and tax tools.</p>
-            <p className="mb-1">
-              <span className="text-3xl font-bold text-paper">${PRICE_PLUS_MONTHLY_USD}</span>
-              <span className="text-paper/70 text-sm ml-1">/mo</span>
-            </p>
-            <p className="text-xs text-gold-light mb-5">or ${PRICE_PLUS_ANNUAL_USD}/year</p>
-            <Link
-              href="/signup?tier=plus"
-              className="mt-auto block text-center py-3 bg-gold text-white rounded-xl font-semibold text-sm hover:bg-gold-light hover:text-ink transition-colors"
-            >
-              Start Free Trial
-            </Link>
-          </div>
-        </div>
-
-        <p className="text-xs text-gray-500 text-center mt-6">
-          {TRIAL_DAYS} days free · no card required · cancel anytime ·{" "}
-          <Link href="/pricing" className="underline hover:text-brand-green transition-colors">
-            see the full comparison
-          </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">
+          Not a Coach?
         </p>
+        <Heading level={2} className="mb-3">
+          Compound Works Solo Too.
+        </Heading>
+        <p className="text-sm text-gray-500 leading-relaxed mb-6">
+          It&apos;s a serious budgeting app on its own — no coach required. Start a{" "}
+          {TRIAL_DAYS}-day free trial, from ${PRICE_MONTHLY_USD}/mo (${PRICE_ANNUAL_USD}/yr), or
+          ${PRICE_PLUS_MONTHLY_USD}/mo with AI, investing, bill-tracking, and tax tools.
+        </p>
+        <Link
+          href="/pricing"
+          className="inline-block px-6 py-3 bg-white border-2 border-stone-200 text-brand-black rounded-xl font-semibold text-sm hover:bg-stone-100 transition-colors"
+        >
+          See Individual Pricing →
+        </Link>
       </div>
     </section>
   );

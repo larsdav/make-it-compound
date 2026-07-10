@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
-import Heading from "@/components/ui/Heading";
+import SettingsSubpageHeader from "@/components/app/SettingsSubpageHeader";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 import ChangePlanButton from "./ChangePlanButton";
@@ -92,11 +92,8 @@ export default async function BillingPage({
   // graceful downgrade path if they ever cancel the coach plan.
   if (bundling.bundled) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <Heading level={2}>Billing &amp; Subscription</Heading>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+        <SettingsSubpageHeader title="Billing & Subscription" />
 
         <Card bordered className="p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
@@ -141,11 +138,8 @@ export default async function BillingPage({
   // normal management UI below so they can cancel their personal billing.
   if (sponsorship?.covering && sponsorship.status === "active" && sub?.status !== "active") {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <Heading level={2}>Billing &amp; Subscription</Heading>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+        <SettingsSubpageHeader title="Billing & Subscription" />
 
         <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
@@ -192,11 +186,8 @@ export default async function BillingPage({
         : null;
 
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <Heading level={2}>Billing &amp; Subscription</Heading>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+        <SettingsSubpageHeader title="Billing & Subscription" />
 
         <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
@@ -298,18 +289,8 @@ export default async function BillingPage({
     : null;
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <Link
-          href="/app/settings"
-          className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 mb-3 transition-colors"
-        >
-          <span aria-hidden="true">←</span>
-          All settings
-        </Link>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
-      </div>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
+      <SettingsSubpageHeader title="Billing & Subscription" />
 
       {showAnnualUpsell && (
         <AnnualUpsellBanner initialDismissed={false} tier={sub?.plan_tier === "plus" ? "plus" : "base"} />

@@ -15,11 +15,9 @@ import WealthBuildingCard from "@/components/app/WealthBuildingCard";
 import type { WealthBuildingTotals } from "@/lib/wealth-building";
 import BudgetAlertsCard from "@/components/app/BudgetAlertsCard";
 import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
-import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
-import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
+import CoachHubCard from "@/components/app/CoachHubCard";
 import { listForClient as listClientActionItems } from "@/lib/coach/action-items";
 import { listAssignmentsForClient } from "@/lib/coach/assignments";
-import HomeworkCard from "@/components/app/HomeworkCard";
 import { listOpenForClient as listClientGoalProposals } from "@/lib/coach/goal-proposals";
 import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -58,6 +56,12 @@ interface BelowFoldProps {
   snapshots: SnapRow[];
   accountsCount: number;
   upcomingRecurring: RecurringMerchant[];
+  // Net-worth milestone — computed in the hero (page.tsx) from the same
+  // snapshot data; threaded down to <DashboardCharts> so it renders adjacent
+  // to the net-worth trend chart instead of up in the hero (three net-worth
+  // "lenses" — headline figure, milestone, trend — read as one cluster).
+  netWorthMilestone: { key: string; title: string; narrative: string } | null;
+  netWorthMilestoneInitiallyDismissed: boolean;
   // Deferred queries — kicked off in the parent (concurrently with the hero
   // render) and awaited here, behind the Suspense boundary, so the hero can
   // flush first.
@@ -85,7 +89,7 @@ interface BelowFoldProps {
 export default async function DashboardBelowFold({
   userId, env, monthStart, monthLabel,
   categories, currentMonthRows, budgetRows, goals, snapshots, accountsCount,
-  upcomingRecurring,
+  upcomingRecurring, netWorthMilestone, netWorthMilestoneInitiallyDismissed,
   recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
   coachConnectionRowP, coachNudgeDismissedP,
   hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
@@ -111,9 +115,10 @@ export default async function DashboardBelowFold({
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
 
-  // Coach name — only needed if either card has content to show.
+  // Coach name — only needed if any coach subsection has content to show
+  // (also drives the shared "From {coachName}" section heading below).
   let coachActionItemsCoachName: string | null = null;
-  if ((coachActionItems.length > 0 || coachGoalProposals.length > 0) && coachConnectionRow) {
+  if ((coachActionItems.length > 0 || coachGoalProposals.length > 0 || homework.length > 0) && coachConnectionRow) {
     const coachRow = await env.DB_CORE
       .prepare(
         `SELECT p.full_name FROM coach_connections cc
@@ -332,158 +337,193 @@ export default async function DashboardBelowFold({
   }
   const shownAttention = attentionSlots.slice(0, 2);
 
+  // ── Section presence — a labeled section heading never renders over an
+  // empty section (e.g. a household with no coach shows no "From your
+  // coach" heading at all). Mirrors the "hasContent" decision each section's
+  // components already make internally.
+  const hasCoachContent = coachGoalProposals.length > 0 || coachActionItems.length > 0 || homework.length > 0;
+  const hasThisMonthContent =
+    shownAttention.length > 0 || !!wealthBuilding || topCats.length > 0 || displayGoals.length > 0 || upcomingRecurring.length > 0;
+  const netWorthMilestoneShowing = !!netWorthMilestone && !netWorthMilestoneInitiallyDismissed;
+  const hasTrends =
+    netWorthHistory.length > 1 || cashFlow.some((m) => m.income !== 0 || m.expense !== 0) || netWorthMilestoneShowing;
+
   return (
     <>
-      {/* ── Coach proposals (before action items) ── */}
-      <CoachGoalProposalCard
-        initialProposals={coachGoalProposals}
-        coachName={coachActionItemsCoachName}
-      />
-
-      {/* ── Coach action items ── */}
-      <CoachActionItemsCard
-        initialItems={coachActionItems}
-        coachName={coachActionItemsCoachName}
-      />
-
-      {/* ── Coach homework (assignments with content + a response note) ── */}
-      <HomeworkCard
-        initialAssignments={homework}
-        coachName={coachActionItemsCoachName}
-      />
-
-      {/* ── Wealth-building rollup (saving + investing this month) ── */}
-      {wealthBuilding && <WealthBuildingCard totals={wealthBuilding} monthsBack={1} />}
-
-      {/* ── Needs attention (top 2 by severity; see above) ── */}
-      {shownAttention}
-
-      {/* ── Getting-started checklist (setup phase only) ── */}
+      {/* ── Getting-started checklist (setup phase only) — leads the
+            below-fold area for users who haven't finished onboarding. ── */}
       {!essentialsDone && (
         <GettingStartedChecklist items={checklistItems} dismissed={checklistDismissed} />
       )}
 
-      {/* ── Charts row: net worth history + cash flow ── */}
-      <DashboardCharts netWorthHistory={netWorthHistory} cashFlow={cashFlow} />
-
-      {/* ── Top spending + Goals ── */}
-      {(topCats.length > 0 || displayGoals.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {topCats.length > 0 ? (
-            <Card bordered className="px-6 py-5">
-              <div className="flex items-center justify-between mb-5">
-                <p className="font-semibold text-brand-black dark:text-ink-50">Top Spending · {monthLabel}</p>
-                <TextLink href="/app/transactions" className="text-xs">
-                  All Transactions →
-                </TextLink>
-              </div>
-              <div className="space-y-3">
-                {topCats.map((cat) => {
-                  const barPct = Math.round((cat.total / topCats[0]!.total) * 100);
-                  return (
-                    <div key={cat.name}>
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base w-6 text-center">{cat.icon}</span>
-                          <span className="text-sm text-gray-700 dark:text-ink-50/80">{cat.name}</span>
-                        </div>
-                        <span className="text-sm font-semibold text-brand-black dark:text-ink-50">{fmt(cat.total)}</span>
-                      </div>
-                      <ProgressBar value={barPct} height="sm" fillStyle={{ backgroundColor: cat.color }} aria-label={`${cat.name} spending`} />
-                    </div>
-                  );
-                })}
-              </div>
-              {totalBudgeted > 0 && daysElapsed < daysInMonth && (
-                <div className="mt-4 pt-3 border-t border-stone-100 dark:border-white/8 flex items-center justify-between text-xs">
-                  <span className="text-gray-500 dark:text-ink-50/65">Projected month-end</span>
-                  <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-gray-600 dark:text-ink-50/80"}`}>
-                    {fmt(projectedMonthEnd)}
-                    {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
-                  </span>
-                </div>
-              )}
-            </Card>
-          ) : (
-            <MonthAtGlanceCard
-              monthLabel={monthLabel}
-              totalSpent={totalSpent}
-              totalIncome={totalIncome}
-              daysElapsed={daysElapsed}
-              daysInMonth={daysInMonth}
-              projectedMonthEnd={projectedMonthEnd}
-            />
-          )}
-
-          {displayGoals.length > 0 ? (
-            <Card bordered className="px-6 py-5">
-              <div className="flex items-center justify-between mb-5">
-                <p className="font-semibold text-brand-black dark:text-ink-50">Active Goals</p>
-                <TextLink href="/app/goals" className="text-xs">
-                  View All →
-                </TextLink>
-              </div>
-              <div className="space-y-5">
-                {displayGoals.map((g) => {
-                  // Use the account-derived live balance for account-linked
-                  // goals (matches /app/goals) — current_amount_cents is only
-                  // the fallback for manually-tracked goals.
-                  const currentCents = resolveGoalCurrentCents({
-                    accountId:            g.account_id,
-                    startingBalanceCents: g.starting_balance_cents,
-                    accountBalanceCents:  g.account_balance_cents,
-                    currentAmountCents:   g.current_amount_cents,
-                  });
-                  const p = Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100);
-                  return (
-                    <div key={g.name}>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <p className="text-sm font-medium text-brand-black dark:text-ink-50">{g.name}</p>
-                        <p className="text-sm font-bold text-brand-green">{p}%</p>
-                      </div>
-                      <ProgressBar value={p} aria-label={`${g.name} progress`} />
-                      <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">{fmt(currentCents)} of {fmt(g.target_amount_cents)}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          ) : (
-            <StartAGoalCard topCats={topCats} totalSpent={totalSpent} />
-          )}
-        </div>
+      {/* ══ From your coach — one hub card (proposals + action items +
+            homework) instead of three separate back-to-back cards ══ */}
+      {hasCoachContent && (
+        <section aria-labelledby="section-coach-heading">
+          <h2 id="section-coach-heading" className="text-xs font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-3 px-1">
+            {coachActionItemsCoachName ? `From ${coachActionItemsCoachName}` : "From your coach"}
+          </h2>
+          <CoachHubCard
+            initialProposals={coachGoalProposals}
+            initialItems={coachActionItems}
+            initialAssignments={homework}
+            coachName={coachActionItemsCoachName}
+            headingId="section-coach-heading"
+          />
+        </section>
       )}
 
-      {/* ── Upcoming recurring ── */}
-      {upcomingRecurring.length > 0 && (
-        <Card bordered className="overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">
-            <div>
-              <p className="font-semibold text-brand-black dark:text-ink-50">Due This Month</p>
-              <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">Recurring Bills Not Yet Seen in {monthLabel}</p>
-            </div>
-            <TextLink href="/app/transactions" className="text-xs">
-              Transactions →
-            </TextLink>
-          </div>
-          <div className="divide-y divide-stone-100 dark:divide-white/8">
-            {upcomingRecurring.map((item) => (
-              <div key={item.merchant} className="flex items-center gap-4 px-6 py-3.5">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                  style={{ backgroundColor: `${item.color}18` }}
-                >
-                  {item.icon}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{item.merchant}</p>
-                  <p className="text-xs text-gray-500 dark:text-ink-50/65">Recurring · typically {fmt(item.typicalCents)}</p>
-                </div>
-                <span className="text-xs font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full shrink-0">Pending</span>
+      {/* ══ This month — budget alerts/anomalies, wealth-building, top
+            spend/goals, and upcoming recurring bills ══ */}
+      {hasThisMonthContent && (
+        <section aria-labelledby="section-this-month-heading">
+          <h2 id="section-this-month-heading" className="text-xs font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-3 px-1">
+            This month
+          </h2>
+          <div className="space-y-6">
+            {/* ── Wealth-building rollup (saving + investing this month) ── */}
+            {wealthBuilding && <WealthBuildingCard totals={wealthBuilding} monthsBack={1} />}
+
+            {/* ── Needs attention (top 2 by severity; see above) ── */}
+            {shownAttention}
+
+            {/* ── Top spending + Goals ── */}
+            {(topCats.length > 0 || displayGoals.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {topCats.length > 0 ? (
+                  <Card bordered className="px-6 py-5">
+                    <div className="flex items-center justify-between mb-5">
+                      <p className="font-semibold text-brand-black dark:text-ink-50">Top Spending · {monthLabel}</p>
+                      <TextLink href="/app/transactions" className="text-xs">
+                        All Transactions →
+                      </TextLink>
+                    </div>
+                    <div className="space-y-3">
+                      {topCats.map((cat) => {
+                        const barPct = Math.round((cat.total / topCats[0]!.total) * 100);
+                        return (
+                          <div key={cat.name}>
+                            <div className="flex items-center justify-between mb-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-base w-6 text-center">{cat.icon}</span>
+                                <span className="text-sm text-gray-700 dark:text-ink-50/80">{cat.name}</span>
+                              </div>
+                              <span className="text-sm font-semibold text-brand-black dark:text-ink-50">{fmt(cat.total)}</span>
+                            </div>
+                            <ProgressBar value={barPct} height="sm" fillStyle={{ backgroundColor: cat.color }} aria-label={`${cat.name} spending`} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {totalBudgeted > 0 && daysElapsed < daysInMonth && (
+                      <div className="mt-4 pt-3 border-t border-stone-100 dark:border-white/8 flex items-center justify-between text-xs">
+                        <span className="text-gray-500 dark:text-ink-50/65">Projected month-end</span>
+                        <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-gray-600 dark:text-ink-50/80"}`}>
+                          {fmt(projectedMonthEnd)}
+                          {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
+                        </span>
+                      </div>
+                    )}
+                  </Card>
+                ) : (
+                  <MonthAtGlanceCard
+                    monthLabel={monthLabel}
+                    totalSpent={totalSpent}
+                    totalIncome={totalIncome}
+                    daysElapsed={daysElapsed}
+                    daysInMonth={daysInMonth}
+                    projectedMonthEnd={projectedMonthEnd}
+                  />
+                )}
+
+                {displayGoals.length > 0 ? (
+                  <Card bordered className="px-6 py-5">
+                    <div className="flex items-center justify-between mb-5">
+                      <p className="font-semibold text-brand-black dark:text-ink-50">Active Goals</p>
+                      <TextLink href="/app/goals" className="text-xs">
+                        View All →
+                      </TextLink>
+                    </div>
+                    <div className="space-y-5">
+                      {displayGoals.map((g) => {
+                        // Use the account-derived live balance for account-linked
+                        // goals (matches /app/goals) — current_amount_cents is only
+                        // the fallback for manually-tracked goals.
+                        const currentCents = resolveGoalCurrentCents({
+                          accountId:            g.account_id,
+                          startingBalanceCents: g.starting_balance_cents,
+                          accountBalanceCents:  g.account_balance_cents,
+                          currentAmountCents:   g.current_amount_cents,
+                        });
+                        const p = Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100);
+                        return (
+                          <div key={g.name}>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <p className="text-sm font-medium text-brand-black dark:text-ink-50">{g.name}</p>
+                              <p className="text-sm font-bold text-brand-green">{p}%</p>
+                            </div>
+                            <ProgressBar value={p} aria-label={`${g.name} progress`} />
+                            <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">{fmt(currentCents)} of {fmt(g.target_amount_cents)}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                ) : (
+                  <StartAGoalCard topCats={topCats} totalSpent={totalSpent} />
+                )}
               </div>
-            ))}
+            )}
+
+            {/* ── Upcoming recurring ── */}
+            {upcomingRecurring.length > 0 && (
+              <Card bordered className="overflow-hidden">
+                <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">
+                  <div>
+                    <p className="font-semibold text-brand-black dark:text-ink-50">Due This Month</p>
+                    <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">Recurring Bills Not Yet Seen in {monthLabel}</p>
+                  </div>
+                  <TextLink href="/app/transactions" className="text-xs">
+                    Transactions →
+                  </TextLink>
+                </div>
+                <div className="divide-y divide-stone-100 dark:divide-white/8">
+                  {upcomingRecurring.map((item) => (
+                    <div key={item.merchant} className="flex items-center gap-4 px-6 py-3.5">
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                        style={{ backgroundColor: `${item.color}18` }}
+                      >
+                        {item.icon}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{item.merchant}</p>
+                        <p className="text-xs text-gray-500 dark:text-ink-50/65">Recurring · typically {fmt(item.typicalCents)}</p>
+                      </div>
+                      <span className="text-xs font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full shrink-0">Pending</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
           </div>
-        </Card>
+        </section>
+      )}
+
+      {/* ══ Trends — net worth over time (+ its milestone banner) and cash
+            flow ══ */}
+      {hasTrends && (
+        <section aria-labelledby="section-trends-heading">
+          <h2 id="section-trends-heading" className="text-xs font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-3 px-1">
+            Trends
+          </h2>
+          <DashboardCharts
+            netWorthHistory={netWorthHistory}
+            cashFlow={cashFlow}
+            netWorthMilestone={netWorthMilestone}
+            netWorthMilestoneInitiallyDismissed={netWorthMilestoneInitiallyDismissed}
+          />
+        </section>
       )}
 
       {/* ── Find a coach nudge (established users only) ── */}
@@ -494,7 +534,7 @@ export default async function DashboardBelowFold({
         />
       )}
 
-      {/* ── Recent transactions ── */}
+      {/* ── Recent transactions (stays last) ── */}
       {recentTxns.length > 0 && (
         <Card bordered className="overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">

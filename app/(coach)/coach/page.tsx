@@ -12,8 +12,8 @@ import { getHouseholdMembersForUsers } from "@/lib/household";
 import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
 import { getCoachOnboardingChecklistState } from "@/lib/coach/onboarding";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
-import CoachSetupChecklist from "@/components/coach/CoachSetupChecklist";
-import CoachOnboardingChecklist from "@/components/coach/CoachOnboardingChecklist";
+import CoachChecklist from "@/components/coach/CoachChecklist";
+import CopyCodeButton from "@/components/coach/CopyCodeButton";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
@@ -286,8 +286,7 @@ export default async function CoachDashboardPage() {
               <code className="px-2 py-1 bg-stone-100 dark:bg-ink-750 rounded font-mono text-brand-green dark:text-emerald-400">
                 {profile.coach_connection_code}
               </code>
-              {" — "}
-              <Link href="/coach/invite" className="text-brand-green dark:text-emerald-400 underline">Invite a client</Link>
+              <CopyCodeButton code={profile.coach_connection_code} />
             </>
           ) : undefined
         }
@@ -295,31 +294,14 @@ export default async function CoachDashboardPage() {
 
       {/* Post-approval onboarding checklist (Gap 10) takes precedence; the
           profile setup card returns once it's completed/dismissed so the two
-          never stack. */}
-      {onboarding ? (
-        <CoachOnboardingChecklist
-          stepMethodologySet={onboarding.progress.stepMethodologySet}
-          stepCustomTemplateCreated={onboarding.progress.stepCustomTemplateCreated}
-          stepFirstClientInvited={onboarding.progress.stepFirstClientInvited}
-          stepFirstSessionNote={onboarding.progress.stepFirstSessionNote}
-          customStepApplicable={onboarding.customStepApplicable}
-          allDone={onboarding.allDone}
-        />
-      ) : (() => {
-        const hasPhoto   = !!profile?.avatar_r2_key;
-        const hasBio     = !!profile?.short_bio?.trim();
-        const hasClients = enrichedRows.length > 0;
-        // Hide the checklist only once every step is genuinely done.
-        if (hasPhoto && hasBio && hasClients) return null;
-        return (
-          <CoachSetupChecklist
-            hasPhoto={hasPhoto}
-            hasBio={hasBio}
-            hasClients={hasClients}
-            connectionCode={profile?.coach_connection_code ?? null}
-          />
-        );
-      })()}
+          never stack — decision logic lives in CoachChecklist. */}
+      <CoachChecklist
+        onboarding={onboarding}
+        avatarR2Key={profile?.avatar_r2_key ?? null}
+        shortBio={profile?.short_bio ?? null}
+        clientCount={enrichedRows.length}
+        connectionCode={profile?.coach_connection_code ?? null}
+      />
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
@@ -344,12 +326,6 @@ export default async function CoachDashboardPage() {
           <p className="text-sm text-gray-500 dark:text-ink-50/65 max-w-md mx-auto mb-5">
             Invite a client to get started. They&apos;ll connect their accounts and set up
             their budget in about 5 minutes.
-            {profile?.coach_connection_code && (
-              <>
-                {" "}Or share your code{" "}
-                <strong className="text-brand-green dark:text-emerald-400">{profile.coach_connection_code}</strong>.
-              </>
-            )}
           </p>
           <Link
             href="/coach/invite"

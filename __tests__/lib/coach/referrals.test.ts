@@ -20,7 +20,7 @@ const trackMock = jest.fn();
 jest.mock("@/lib/analytics/track", () => ({ track: (...a: unknown[]) => trackMock(...a) }));
 const auditMock = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/audit", () => ({ auditAction: (...a: unknown[]) => auditMock(...a) }));
-const applyReferralDiscount = jest.fn().mockResolvedValue(undefined);
+const applyReferralDiscount = jest.fn().mockResolvedValue({ applied: true });
 jest.mock("@/lib/billing", () => ({
   getBillingProvider: () => ({ applyReferralDiscount: (...a: unknown[]) => applyReferralDiscount(...a) }),
 }));
@@ -50,12 +50,16 @@ function instrument(opts: {
   refereeApproved?: boolean;
   /** Pending coach_referrals row for the grant path (null = none). */
   pendingRow?: { id: string; referrer_user_id: string; code: string } | null;
-  /** Rolling-year rewarded count for the cap check. */
-  capCount?: number;
   /** coach_subscriptions rows by coach_id. */
   coachSubs?: Record<string, { billing_subscription_ref: string | null; status: string } | undefined>;
-  /** meta.changes returned by the claim UPDATE (0 = lost the race). */
+  /** meta.changes returned by the claim UPDATE — the cap now lives INSIDE the
+   *  claim's WHERE, so 0 = lost the race OR blocked by the cap. */
   claimChanges?: number;
+  /** meta.changes for the follow-up `capped` stamp: 1 = the row was still
+   *  pending (cap-blocked claim); 0 = a duplicate delivery already claimed it. */
+  cappedChanges?: number;
+  /** Admin profile id resolved for the discount-failure alert (null = none). */
+  adminId?: string | null;
 } = {}): SqlLog[] {
   const log: SqlLog[] = [];
   const stmt = mockEnv.DB_CORE._stmt;
@@ -78,21 +82,25 @@ function instrument(opts: {
     if (lastSql.includes("FROM coach_referrals") && lastSql.includes("referee_user_id = ?")) {
       return opts.pendingRow ?? null;
     }
-    if (lastSql.includes("COUNT(*)") && lastSql.includes("FROM coach_referrals")) {
-      return { cnt: opts.capCount ?? 0 };
-    }
     if (lastSql.includes("SUM(CASE") && lastSql.includes("FROM coach_referrals")) {
       return { pending: 2, rewarded: 3, rewarded_year: 1 };
     }
     if (lastSql.includes("FROM coach_subscriptions")) {
       return opts.coachSubs?.[lastBinds[0] as string] ?? null;
     }
+    if (lastSql.includes("FROM profiles") && lastSql.includes("role = 'admin'")) {
+      return opts.adminId ? { id: opts.adminId } : null;
+    }
     return null;
   });
   stmt.run.mockImplementation(async () => {
     log.push({ sql: lastSql, binds: [...lastBinds] });
-    const isClaim = lastSql.includes("SET status = 'rewarded'");
-    return { success: true, meta: { changes: isClaim ? (opts.claimChanges ?? 1) : 1 } };
+    const changes = lastSql.includes("SET status = 'rewarded'")
+      ? (opts.claimChanges ?? 1)
+      : lastSql.includes("SET status = 'capped'")
+        ? (opts.cappedChanges ?? 0)
+        : 1;
+    return { success: true, meta: { changes } };
   });
   return log;
 }
@@ -197,19 +205,25 @@ describe("grantCoachReferralRewardIfEligible", () => {
     }));
   });
 
-  it("is idempotent under duplicate delivery: a lost claim (changes=0) applies nothing", async () => {
-    instrument({ pendingRow: PENDING, coachSubs: SUBS, claimChanges: 0 });
+  it("is idempotent under duplicate delivery: a lost claim (changes=0, row no longer pending) applies nothing", async () => {
+    instrument({ pendingRow: PENDING, coachSubs: SUBS, claimChanges: 0, cappedChanges: 0 });
     await grantCoachReferralRewardIfEligible(env, REFEREE);
     expect(applyReferralDiscount).not.toHaveBeenCalled();
     expect(notifyMock).not.toHaveBeenCalled();
   });
 
-  it("stamps `capped` (no discounts) when the referrer is at the rolling-year cap", async () => {
-    const log = instrument({ pendingRow: PENDING, coachSubs: SUBS, capCount: COACH_REFERRAL_ANNUAL_CAP });
+  it("enforces the rolling-year cap INSIDE the claim UPDATE and stamps the blocked row `capped`", async () => {
+    // claimChanges 0 + cappedChanges 1 = the cap subquery blocked the claim
+    // while the row stayed pending (vs a duplicate delivery, where the capped
+    // stamp also writes nothing).
+    const log = instrument({ pendingRow: PENDING, coachSubs: SUBS, claimChanges: 0, cappedChanges: 1 });
     await grantCoachReferralRewardIfEligible(env, REFEREE);
+    const claim = log.find((r) => r.sql.includes("SET status = 'rewarded'"));
+    expect(claim!.sql).toContain("COUNT(*)"); // cap is atomic with the claim
+    expect(claim!.binds).toContain(COACH_REFERRAL_ANNUAL_CAP);
     expect(log.find((r) => r.sql.includes("SET status = 'capped'"))).toBeDefined();
-    expect(log.find((r) => r.sql.includes("SET status = 'rewarded'"))).toBeUndefined();
     expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(notifyMock).not.toHaveBeenCalled();
   });
 
   it("skips the referrer side (recorded as 0) when the referrer's coach sub has lapsed", async () => {
@@ -233,12 +247,36 @@ describe("grantCoachReferralRewardIfEligible", () => {
     expect(referrerNotify?.body).toContain("once you're on an active coach plan");
   });
 
-  it("records a failed referee discount without losing the referrer side", async () => {
-    const log = instrument({ pendingRow: PENDING, coachSubs: SUBS });
+  it("records a failed referee discount without losing the referrer side — and alerts the admin", async () => {
+    const log = instrument({ pendingRow: PENDING, coachSubs: SUBS, adminId: "admin-1" });
     applyReferralDiscount.mockRejectedValueOnce(new Error("paddle 500"));
     await grantCoachReferralRewardIfEligible(env, REFEREE);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
     expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    // Claim-first means nothing retries — the failure must reach a human.
+    const adminNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; dedupeId?: string })
+      .find((a) => a.userId === "admin-1");
+    expect(adminNotify?.dedupeId).toBe("referral-discount-failed-coach-ref-1-referee");
+    // And the referee is NOT promised a free month that never applied.
+    const refereeNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; body?: string })
+      .find((a) => a.userId === REFEREE);
+    expect(refereeNotify?.body).toContain("snag");
+    expect(refereeNotify?.body).not.toContain("on us");
+  });
+
+  it("skips (recorded 0) when the sub's discount slot is already occupied — honest copy, NO admin alert", async () => {
+    const log = instrument({ pendingRow: PENDING, coachSubs: SUBS, adminId: "admin-1" });
+    // Referee side resolves skipped (existing discount); referrer side applies.
+    applyReferralDiscount.mockResolvedValueOnce({ applied: false, skippedReason: "existing_discount" });
+    await grantCoachReferralRewardIfEligible(env, REFEREE);
+    const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
+    expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    const notified = notifyMock.mock.calls.map((c) => c[0] as { userId?: string; body?: string });
+    expect(notified.find((a) => a.userId === REFEREE)?.body).toContain("already carries a discount");
+    // A skip is expected behavior, not a failure — no admin alert.
+    expect(notified.find((a) => a.userId === "admin-1")).toBeUndefined();
   });
 
   it("mirrors the consumer cap constant (12/rolling year)", () => {

@@ -18,6 +18,7 @@ import { unauthorized, forbidden } from "@/lib/api-error";
 import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { withAiBudget } from "@/lib/ai/budget";
 
 const SAMPLE = [
   { plaid_transaction_id: "test-1", merchant_name: "Starbucks",      amount: 4.50  },
@@ -41,10 +42,15 @@ export async function GET() {
   let directResponse = "";
   let directError: string | null = null;
   try {
-    const out = (await env.AI.run("@cf/mistral/mistral-7b-instruct-v0.1", {
-      messages:   [{ role: "user", content: "Reply with the single word: pong" }],
-      max_tokens: 8,
-    }, aiRunGatewayOpts("admin_ai_test", 0))) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "admin_ai_test",
+      () => env.AI.run("@cf/mistral/mistral-7b-instruct-v0.1", {
+        messages:   [{ role: "user", content: "Reply with the single word: pong" }],
+        max_tokens: 8,
+      }, aiRunGatewayOpts("admin_ai_test", 0)) as Promise<{ response?: string }>,
+      () => ({ response: undefined }),
+    );
     directResponse = (out.response ?? "").trim();
     directOk = directResponse.length > 0;
   } catch (err) {

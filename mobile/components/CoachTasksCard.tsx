@@ -11,15 +11,12 @@ import { Button, Card, useToast } from "./ui";
 import { colors } from "../constants/colors";
 import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
-/**
- * The CLIENT's view of coach-assigned work on the consumer dashboard:
- * action items to check off + goal proposals to accept/decline. Renders
- * nothing when the user has no coach activity — fail-quiet.
- */
-export function CoachTasksCard() {
-  const toast = useToast();
-  const [deciding, setDeciding] = useState<string | null>(null);
-
+/** Shared source of truth for both the card's own render logic and the
+ *  dashboard's "For you" carousel (which needs to know whether to reserve a
+ *  slide before this component decides to render null — see index.tsx).
+ *  Both callers share the same TanStack Query cache entries, so this never
+ *  double-fetches. Mirrors WeeklyPulse's useWeeklyPulseQueries pattern. */
+function useCoachTasksQueries() {
   const items = useQuery({
     queryKey: queryKeys.myActionItems,
     queryFn: api.actionItems.list,
@@ -32,6 +29,29 @@ export function CoachTasksCard() {
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
+  return { items, proposals };
+}
+
+/** Whether CoachTasksCard would render anything right now. */
+export function useCoachTasksVisible(): boolean {
+  const { items, proposals } = useCoachTasksQueries();
+  const hasOpenItems = (items.data?.items ?? []).some((i) => i.status !== "dismissed");
+  const hasOpenProposals = (proposals.data?.proposals ?? []).length > 0;
+  return hasOpenItems || hasOpenProposals;
+}
+
+/**
+ * The CLIENT's view of coach-assigned work on the consumer dashboard:
+ * action items to check off + goal proposals to accept/decline. Renders
+ * nothing when the user has no coach activity — fail-quiet. Sized by its
+ * parent (the dashboard's "For you" carousel slide) — carries no outer
+ * margin/padding of its own.
+ */
+export function CoachTasksCard() {
+  const toast = useToast();
+  const [deciding, setDeciding] = useState<string | null>(null);
+
+  const { items, proposals } = useCoachTasksQueries();
 
   const toggle = useMutation({
     mutationFn: ({ id, status }: { id: string; status: "open" | "done" }) =>
@@ -67,13 +87,16 @@ export function CoachTasksCard() {
   if (openItems.length === 0 && openProposals.length === 0) return null;
 
   return (
-    <View className="mt-5 px-4">
-      <Text className="mb-2 font-sans text-base font-semibold text-foreground">
+    <View className="gap-3">
+      {/* Compact in-card label — the carousel's "For you" SectionLabel is
+          the section header now (consistent with WeeklyPulse's internal
+          label styling). */}
+      <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
         From your coach
       </Text>
 
       {openProposals.map((p) => (
-        <Card key={p.id} style={{ marginBottom: 10, backgroundColor: colors.muted }}>
+        <Card key={p.id} style={{ backgroundColor: colors.muted }}>
           <Text className="font-sans text-sm font-semibold text-foreground">
             {p.emoji ?? "🎯"} Suggested goal: {p.title} ·{" "}
             {formatCurrency(p.targetCents, { compact: true })}

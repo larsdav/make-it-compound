@@ -320,7 +320,7 @@ export default function TransactionDetailScreen() {
             when `owner` is set (the server enforces this too). */}
         {t.isManual && !t.owner ? (
           <View className="mt-3">
-            <Button variant="ghost" loading={remove.isPending} onPress={() => setConfirmDelete(true)}>
+            <Button variant="danger" loading={remove.isPending} onPress={() => setConfirmDelete(true)}>
               Delete transaction
             </Button>
           </View>

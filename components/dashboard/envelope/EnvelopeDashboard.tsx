@@ -30,6 +30,7 @@ import { useTargetsSavedListener } from "@/components/budget/targets/targets-ref
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
 import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
+import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
 import type { EnvelopeSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, available: number): string {
@@ -202,24 +203,20 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
 
   if (failed) {
     return (
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <MethodDashboardCard>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your envelopes right now.{" "}
           <button type="button" onClick={() => load(false)} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
             Try again
           </button>
         </p>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
   if (!data) {
     return (
-      <section
-        className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6"
-        role="status"
-        aria-label="Loading your envelopes"
-      >
+      <MethodDashboardCard role="status" aria-label="Loading your envelopes">
         <div className="space-y-2 mb-6">
           <div className="h-4 w-44 rounded bg-stone-100 dark:bg-ink-700 animate-pulse" />
           <div className="h-3 w-60 rounded bg-stone-100 dark:bg-ink-700 animate-pulse" />
@@ -229,7 +226,7 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
             <div key={i} className="h-12 rounded-xl bg-stone-100 dark:bg-ink-700 animate-pulse" style={{ animationDelay: `${i * 80}ms` }} />
           ))}
         </div>
-      </section>
+      </MethodDashboardCard>
     );
   }
 
@@ -243,7 +240,8 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
   const totalRemaining = data.envelopes.reduce((s, e) => s + e.remainingCents, 0);
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <MethodDashboardCard>
+      <MethodBadge>Envelopes</MethodBadge>
       {/* Month rollup */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
@@ -463,6 +461,6 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
         fallbackSpentCents={drill?.spent}
         onClose={() => setDrill(null)}
       />
-    </section>
+    </MethodDashboardCard>
   );
 }

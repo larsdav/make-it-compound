@@ -1,7 +1,10 @@
 "use client";
 
 /**
- * Client-side action items card on /app dashboard.
+ * Client-side action-items SUBSECTION, composed inside CoachHubCard
+ * (components/app/CoachHubCard.tsx) — the single "From your coach" card.
+ * This component owns only its body (no outer card surface/header); the hub
+ * supplies the single header + gold accent all three coach subsections share.
  *
  * Renders only if the client has at least one open or recently-done item
  * from a coach. Lets the client check items off (optimistic), which
@@ -16,7 +19,6 @@ import { clientSetActionItemStatus } from "@/app/(app)/app/coach-action-items.ac
 
 interface Props {
   initialItems: ActionItem[];
-  coachName:    string | null;
 }
 
 function fmtDue(d: string | null): { label: string; tone: "overdue" | "soon" | "later" | "none" } {
@@ -29,7 +31,7 @@ function fmtDue(d: string | null): { label: string; tone: "overdue" | "soon" | "
   return { label: `Due ${new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`, tone: "later" };
 }
 
-export default function CoachActionItemsCard({ initialItems, coachName }: Props) {
+export default function CoachActionItemsCard({ initialItems }: Props) {
   const router = useRouter();
   const [items, setItems] = useState<ActionItem[]>(initialItems);
   const [pending, startTransition] = useTransition();
@@ -54,25 +56,17 @@ export default function CoachActionItemsCard({ initialItems, coachName }: Props)
   }
 
   const openCount = items.filter((i) => i.status === "open").length;
-  const heading = coachName
-    ? `From ${coachName}`
-    : "From your coach";
 
   return (
-    <section
-      className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm"
-      aria-labelledby="coach-action-items-heading"
-    >
-      <header className="flex items-baseline justify-between mb-3">
-        <h2 id="coach-action-items-heading" className="text-sm font-bold text-brand-black dark:text-ink-50">
-          {heading}
-          {openCount > 0 && (
-            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-green/15 text-brand-green">
-              {openCount} to do
-            </span>
-          )}
-        </h2>
-      </header>
+    <div>
+      <h3 id="coach-hub-items-heading" className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wide mb-3">
+        Action items
+        {openCount > 0 && (
+          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-green/15 text-brand-green normal-case tracking-normal">
+            {openCount} to do
+          </span>
+        )}
+      </h3>
       <ul className="space-y-2">
         {items.map((item) => {
           const due = fmtDue(item.dueDate);
@@ -114,6 +108,6 @@ export default function CoachActionItemsCard({ initialItems, coachName }: Props)
           );
         })}
       </ul>
-    </section>
+    </div>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { markBillNotRecurring, undoMarkNotRecurring, setBillFrequency } from "./actions";
+import { usePortalMenu } from "@/lib/hooks/usePortalMenu";
 import type { FrequencyValue } from "@/lib/recurring-overrides";
 
 interface Props {
@@ -30,23 +32,19 @@ function currentFreqLabel(months: number, days: number | null): string {
 
 export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequencyDays }: Props) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [excluded, setExcluded] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
-  }, [open]);
+  // Portal + viewport-flip positioning, shared with BudgetRowMenu via
+  // usePortalMenu: the bill rows sit inside cards whose rounded corners come
+  // with `overflow-hidden`, which clipped the old plain `absolute` dropdown on
+  // the lower rows. Portaling to <body> escapes the clip; the menu flips
+  // upward when there isn't room below so it's never cut off at the viewport
+  // edge.
+  const { open, toggle, close, coords, btnRef, menuRef } = usePortalMenu();
 
   async function handleExclude() {
     setBusy(true);
-    setOpen(false);
+    close();
     let result: { error?: string };
     try {
       result = await markBillNotRecurring(merchantKey);
@@ -78,7 +76,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
 
   async function handleFrequency(freq: FrequencyValue) {
     setBusy(true);
-    setOpen(false);
+    close();
     let result: { error?: string };
     try {
       result = await setBillFrequency(merchantKey, freq);
@@ -96,27 +94,42 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
   if (excluded) return null;
 
   return (
-    <div ref={ref} className="relative shrink-0">
+    <>
       <button
+        ref={btnRef}
         type="button"
-        onClick={() => setOpen(o => !o)}
+        onClick={toggle}
         disabled={busy}
+        aria-haspopup="true"
+        aria-expanded={open}
         aria-label="Bill options"
-        className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 hover:text-gray-600 dark:hover:text-ink-50/80 transition-colors disabled:opacity-40"
+        className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 hover:text-gray-600 dark:hover:text-ink-50/80 transition-colors disabled:opacity-40"
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M10 3a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3z" />
         </svg>
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-8 z-50 w-52 bg-white dark:bg-ink-750 border border-stone-200 dark:border-white/5 rounded-xl shadow-lg py-1 text-sm">
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="Bill options"
+          style={{
+            position: "fixed",
+            top: coords?.top ?? -9999,
+            left: coords?.left ?? -9999,
+            visibility: coords ? "visible" : "hidden",
+          }}
+          className="w-52 bg-white dark:bg-ink-750 border border-stone-200 dark:border-white/5 rounded-xl shadow-lg z-50 py-1 text-sm"
+        >
           <p className="px-3 py-1.5 text-[10px] font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">Billing Frequency</p>
           {FREQUENCY_OPTIONS.map(opt => {
             const isCurrent = opt.label === currentFreqLabel(frequencyMonths, frequencyDays);
             return (
               <button
                 key={opt.label}
+                role="menuitem"
                 type="button"
                 onClick={() => handleFrequency(opt.value)}
                 className={`w-full text-left px-3 py-2 hover:bg-stone-50 dark:hover:bg-ink-700 transition-colors flex items-center justify-between ${
@@ -130,6 +143,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
           })}
           <div className="border-t border-stone-100 dark:border-white/5 mt-1 pt-1">
             <button
+              role="menuitem"
               type="button"
               onClick={handleExclude}
               className="w-full text-left px-3 py-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors"
@@ -137,8 +151,9 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
               Not a Recurring Bill
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }

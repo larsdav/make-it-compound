@@ -18,7 +18,6 @@ import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
-import { NetWorthMilestoneBanner } from "@/components/app/NetWorthMilestoneBanner";
 import { OutstandingInvoiceBanner } from "@/components/app/OutstandingInvoiceBanner";
 import { dbListClientInvoices } from "@/lib/mutations/coach-payments";
 import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
@@ -534,6 +533,26 @@ export default async function AppDashboard({
     <PageShell width="wide" className="space-y-6">
       <PageHeader eyebrow="Money" title="Dashboard" />
 
+      {/* ── Stat strip — the at-a-glance hero. Flushed first, ahead of every
+            transient banner, so the number that matters is the first thing
+            painted. ── */}
+      <DashboardStatStrip
+        netWorth={netWorth}
+        netWorthMoMDelta={netWorthMoMDelta}
+        netWorthMoMPct={netWorthMoMPct}
+        totalAssets={totalAssets}
+        totalDebt={totalDebt}
+        safeToSpend={safeToSpend}
+        safePerDay={safePerDay}
+        pyfHero={pyfHero}
+        daysLeft={daysLeft}
+        totalIncome={totalIncome}
+        totalSpent={totalSpent}
+        totalBudgeted={totalBudgeted}
+        budgetOver={budgetOver}
+        monthLabel={monthLabel}
+      />
+
       {/* ── Household-invite redemption failure (Gap 7) — redemption runs
             silently in the auth callback, so the explanation lands here ── */}
       {inviteError && <HouseholdInviteError reason={inviteError} />}
@@ -581,24 +600,6 @@ export default async function AppDashboard({
             discoverability surface; renders nothing when nothing is due. ── */}
       <OutstandingInvoiceBanner invoices={clientInvoices} />
 
-      {/* ── Stat strip — the at-a-glance hero. Flushed first. ── */}
-      <DashboardStatStrip
-        netWorth={netWorth}
-        netWorthMoMDelta={netWorthMoMDelta}
-        netWorthMoMPct={netWorthMoMPct}
-        totalAssets={totalAssets}
-        totalDebt={totalDebt}
-        safeToSpend={safeToSpend}
-        safePerDay={safePerDay}
-        pyfHero={pyfHero}
-        daysLeft={daysLeft}
-        totalIncome={totalIncome}
-        totalSpent={totalSpent}
-        totalBudgeted={totalBudgeted}
-        budgetOver={budgetOver}
-        monthLabel={monthLabel}
-      />
-
       {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
       <WinOfWeekBanner
         initialWin={winRow ? {
@@ -610,14 +611,15 @@ export default async function AppDashboard({
         initialDismissed={winDismissedRaw === "1"}
       />
 
-      {/* ── Net-worth milestone (round-number ladder + all-time high) ── */}
-      <NetWorthMilestoneBanner
-        milestone={milestone ? { key: milestone.key, title: milestone.title, narrative: milestone.narrative } : null}
-        initialDismissed={milestoneDismissed}
-      />
+      {/* Net-worth milestone (round-number ladder + all-time high) now renders
+          adjacent to the net-worth trend chart in <DashboardCharts> — see
+          netWorthMilestone/netWorthMilestoneInitiallyDismissed passed to
+          <DashboardBelowFold> below — instead of up here, so the three
+          net-worth "lenses" (this stat strip, the milestone, the trend) read
+          as one cluster instead of three separately-placed surfaces. */}
 
       {/* ── Budget health score + this-week insight (seeded, self-fetch) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <BudgetHealthScore initialData={seededHealthScore ?? undefined} />
         <SpendingInsightCard initialData={seededInsight ?? undefined} />
       </div>
@@ -717,6 +719,8 @@ export default async function AppDashboard({
           snapshots={snapshots}
           accountsCount={accounts.length}
           upcomingRecurring={upcomingRecurring}
+          netWorthMilestone={milestone ? { key: milestone.key, title: milestone.title, narrative: milestone.narrative } : null}
+          netWorthMilestoneInitiallyDismissed={milestoneDismissed}
           recentTxnsP={recentTxnsRawP}
           cashFlowAggP={cashFlowAggP}
           prevAggRawP={prevAggRawP}

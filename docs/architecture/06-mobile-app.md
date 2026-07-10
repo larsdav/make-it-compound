@@ -122,10 +122,25 @@ password policy, or payoff math diverge between platforms.
 - NativeWind semantic classes (`bg-background`, `text-foreground`, `bg-surface`,
   `border-border`) resolve via CSS variables injected by the theme provider and flip
   automatically. Opacity modifiers don't work on those var-backed tokens — use a
-  dedicated token (e.g. `warningSurface`).
+  dedicated token (e.g. `warningSurface`, `successSurface`).
 - Skeletons: `mobile/components/skeletons/` (Reanimated opacity pulse, theme-dynamic
   `colors.muted`); every loading state is a named screen skeleton mirroring the loaded
-  layout — never a spinner (exceptions: in-button + list-footer pagination).
+  layout — never a spinner (exceptions: in-button + list-footer pagination). Most
+  live under `screens/` (one per route); a few (e.g. `ClientCardSkeleton`) sit
+  directly under `components/skeletons/` because they mirror a reusable card,
+  not a whole screen — check both locations before adding a new one.
+- **Shared chrome primitives (2026-07-10 UI-consistency pass) — the canonical
+  way to build a new screen's chrome, not a one-off `View`:**
+  `components/ui/SegmentedControl.tsx` (equal-width joined toggle) vs.
+  `components/ui/Chip.tsx` (standalone rounded pill — same job, different
+  shape); `components/ui/SettingsRow.tsx` (exports both `SettingsRow` and
+  `SettingsSection`); `components/ui/FAB.tsx`; `components/ui/DismissButton.tsx`
+  (✕ glyph with a guaranteed 44pt hit area — don't hand-roll one under
+  `MIN_TOUCH_TARGET`); `components/ui/InlineAlert.tsx` (warning/info/success/
+  danger callout, optional text-link action); `components/ui/SectionLabel.tsx`
+  (the one canonical uppercase-eyebrow spacing rhythm); `components/layout/
+  TabHeader.tsx` (tab-root header: title + optional center slot + right icon
+  cluster, typography matched to the pushed-screen `Header` on purpose).
 
 ---
 
@@ -134,6 +149,18 @@ password policy, or payoff math diverge between platforms.
 - **Currency:** integer cents end-to-end; inputs use `CurrencyInput` (decimal), never
   numeric free-text.
 - **Touch targets:** ≥ 44pt (`MIN_TOUCH_TARGET`).
+- **Tab icons are `@expo/vector-icons` Ionicons** (`TabBar.tsx`, filled/outline
+  pair per tab), not emoji — a direct `package.json` dependency since the
+  2026-07-10 UI-consistency pass. Other in-screen glyphs (e.g. `TabHeader`'s
+  bell/gear) are still emoji strings; don't assume the whole app moved to
+  Ionicons.
+- **Budget route is a folder, not a screen file:** `mobile/app/(app)/budget/
+  {_layout,index}.tsx` + `budget/category/[id].tsx` (the promoted former
+  `CategorySheet` bottom sheet — target editor, rollover, Move Money, 6-month
+  chart, recent transactions, delete). Both list and detail share
+  `mobile/hooks/useBudgetMonthMutations.ts` so cache logic can't drift between
+  them; `_layout.tsx` pins `initialRouteName: "index"` so the category screen
+  never becomes the tab's stack root.
 - **Analytics:** `trackEvent()` (`mobile/lib/analytics.ts`) — fire-and-forget, no PII,
   event must be in the server's allowlist.
 - **Coach zone is read-only on client data** — no client-data write path on the coach

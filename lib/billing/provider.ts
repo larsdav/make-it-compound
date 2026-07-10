@@ -120,6 +120,15 @@ export interface PortalResult {
   url: string;
 }
 
+export interface ApplyReferralDiscountResult {
+  /** True when the discount is now attached to the subscription's next period. */
+  applied: boolean;
+  /** Set when the call resolved WITHOUT applying: the subscription's single
+   *  discount slot is already occupied and overwriting it would destroy the
+   *  existing discount (see applyReferralDiscount). */
+  skippedReason?: "existing_discount";
+}
+
 export interface SyncSeatQuantityInput {
   /** Processor subscription ref the seat add-on rides on. */
   subscriptionRef: string;
@@ -265,10 +274,17 @@ export interface BillingProvider {
    * state only; the webhook remains the sole writer of local subscription rows.
    * NOT idempotent at the processor (applying twice stacks another free cycle),
    * so callers must gate via their own claim (lib/referrals' pending→rewarded
-   * transition). Throws on processor failure — the caller records the missed
-   * side rather than silently swallowing it.
+   * transition).
+   *
+   * A processor subscription holds ONE discount slot: attaching a new discount
+   * REPLACES whatever is already there (a checkout promo, an earlier unused
+   * referral reward). The provider MUST NOT overwrite — an occupied slot
+   * resolves `{ applied: false, skippedReason: "existing_discount" }` and the
+   * caller records the missed side + tells the user the truth. Throws only on
+   * processor failure — the caller records the missed side and alerts the
+   * admin (the claim already happened, so nothing retries).
    */
-  applyReferralDiscount(subscriptionRef: string, plan: "monthly" | "annual"): Promise<void>;
+  applyReferralDiscount(subscriptionRef: string, plan: "monthly" | "annual"): Promise<ApplyReferralDiscountResult>;
 
   /** Pause billing (void invoices) until `resumesAt`; access is gated meanwhile. */
   pauseCollection(subscriptionRef: string, resumesAt: Date): Promise<void>;

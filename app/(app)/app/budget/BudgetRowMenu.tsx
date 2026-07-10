@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePortalMenu } from "@/lib/hooks/usePortalMenu";
 
 interface Props {
   categoryName: string;
@@ -10,9 +10,6 @@ interface Props {
   rollover?: boolean;
   onToggleRollover?: () => void;
 }
-
-const MENU_WIDTH = 208; // w-52
-const GAP = 6;
 
 /**
  * Per-row overflow menu (⋯) holding the low-frequency budget-row actions —
@@ -25,62 +22,18 @@ const GAP = 6;
  * rounded corners), which previously clipped a plain `absolute` dropdown on the
  * lower rows. Portaling to <body> escapes that clip, and we flip the menu
  * upward when there isn't room below so it's never cut off at the viewport edge.
+ *
+ * Positioning/open-state is shared with BillFeedbackButton via `usePortalMenu`.
  */
 export default function BudgetRowMenu({ categoryName, onDelete, rollover, onToggleRollover }: Props) {
-  const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-
-  const reposition = useCallback(() => {
-    const btn = btnRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
-    const menuH = menuRef.current?.offsetHeight ?? 96;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < menuH + GAP && rect.top > menuH + GAP;
-    const top = openUp ? rect.top - menuH - GAP : rect.bottom + GAP;
-    // Right-align with the trigger, clamped into the viewport on both edges.
-    const left = Math.min(
-      Math.max(8, rect.right - MENU_WIDTH),
-      window.innerWidth - MENU_WIDTH - 8,
-    );
-    setCoords({ top, left });
-  }, []);
-
-  // Position before the browser paints so there's no flash at the wrong spot.
-  useLayoutEffect(() => {
-    if (open) reposition();
-  }, [open, reposition]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent) {
-      const t = e.target as Node;
-      if (menuRef.current?.contains(t) || btnRef.current?.contains(t)) return;
-      close();
-    }
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    // Keep the fixed-position menu glued to the trigger as the page scrolls.
-    window.addEventListener("scroll", reposition, true);
-    window.addEventListener("resize", reposition);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", reposition, true);
-      window.removeEventListener("resize", reposition);
-    };
-  }, [open, close, reposition]);
+  const { open, toggle, close, coords, btnRef, menuRef } = usePortalMenu({ estimatedHeight: 96 });
 
   return (
     <>
       <button
         ref={btnRef}
         type="button"
-        onClick={() => setOpen(v => !v)}
+        onClick={toggle}
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={`Actions for ${categoryName}`}

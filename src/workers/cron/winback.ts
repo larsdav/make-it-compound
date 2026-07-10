@@ -30,8 +30,10 @@
  * `winback:<stage>:…`.
  */
 
-import type { Ai, D1Database, Queue } from "@cloudflare/workers-types";
+import type { Ai, D1Database, KVNamespace, Queue } from "@cloudflare/workers-types";
 import { dispatchPushIfTokens } from "@/lib/notifications/push";
+import { withAiBudget } from "@/lib/ai/budget";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.winback" });
@@ -40,6 +42,9 @@ interface WinbackEnv {
   DB_CORE:     D1Database;
   EMAIL_QUEUE: Queue<unknown>;
   AI:          Ai;
+  /** Global AI-spend circuit breaker (lib/ai/budget.ts) — optional so the
+   *  breaker fails open (never blocks a send) if the binding is ever missing. */
+  KV_CACHE?:   KVNamespace;
   /** Optional — native push complement no-ops without it (set the secret on
    *  the CONSUMER worker to enable the day-1/day-7 winback push). */
   FCM_SERVICE_ACCOUNT_JSON?: string;
@@ -140,23 +145,28 @@ async function generateDay7Observation(env: WinbackEnv, userId: string): Promise
     // custom snapshot can be a few KB.
     const dataSnippet = setup.method_data.slice(0, 4_000);
 
-    const out = (await env.AI.run(AI_MODEL, {
-      messages: [
-        {
-          role: "system",
-          content:
-            "You write one warm, specific, positive sentence about a person's saved budget for a check-in email. " +
-            "Use ONLY facts present in the JSON. Mention one concrete number or named item (a fund, a category, a target) " +
-            "framed as progress they made. Amounts in the JSON are integer cents — convert to dollars. " +
-            "No greeting, no sign-off, no advice, no second sentence. If the data is too thin to say anything specific, reply exactly: NONE",
-        },
-        {
-          role: "user",
-          content: `Budget method: ${setup.budget_method}\nMonthly income cents: ${setup.monthly_income_cents ?? "unknown"}\nSetup data JSON: ${dataSnippet}`,
-        },
-      ],
-      max_tokens: 120,
-    })) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "winback_day7",
+      () => env.AI.run(AI_MODEL, {
+        messages: [
+          {
+            role: "system",
+            content:
+              "You write one warm, specific, positive sentence about a person's saved budget for a check-in email. " +
+              "Use ONLY facts present in the JSON. Mention one concrete number or named item (a fund, a category, a target) " +
+              "framed as progress they made. Amounts in the JSON are integer cents — convert to dollars. " +
+              "No greeting, no sign-off, no advice, no second sentence. If the data is too thin to say anything specific, reply exactly: NONE",
+          },
+          {
+            role: "user",
+            content: `Budget method: ${setup.budget_method}\nMonthly income cents: ${setup.monthly_income_cents ?? "unknown"}\nSetup data JSON: ${dataSnippet}`,
+          },
+        ],
+        max_tokens: 120,
+      }, aiRunGatewayOpts("winback_day7", 86400)) as Promise<{ response?: string }>,
+      () => ({ response: undefined }),
+    );
 
     const text = out.response?.trim() ?? "";
     if (!text || /^NONE\b/i.test(text) || text.length < 20 || text.length > 300) return null;

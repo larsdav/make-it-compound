@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Share, Text, View } from "react-native";
+import { ScrollView, Share, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
@@ -10,57 +10,16 @@ import { queryKeys } from "@/constants/queryKeys";
 import { useAuthStore } from "@/stores/auth";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
-import { ActionSheet, BottomSheet, Button, Input, Skeleton, useToast } from "@/components/ui";
-import { colors } from "@/constants/colors";
-import { MIN_TOUCH_TARGET } from "@/constants/spacing";
-
-function Row({
-  label,
-  value,
-  loading = false,
-  onPress,
-  danger = false,
-}: {
-  label: string;
-  value?: string | null;
-  loading?: boolean;
-  onPress?: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole={onPress ? "button" : undefined}
-      onPress={onPress}
-      disabled={!onPress}
-      className={`flex-row items-center justify-between border-b border-border px-4 ${onPress ? "active:bg-muted" : ""}`}
-      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
-    >
-      <Text
-        className="flex-1 font-sans text-base"
-        style={{ color: danger ? colors.danger : colors.foreground }}
-      >
-        {label}
-      </Text>
-      {loading ? (
-        <Skeleton width={90} height={14} borderRadius={6} />
-      ) : value !== undefined ? (
-        <Text className="font-sans text-sm text-muted-foreground" numberOfLines={1}>
-          {value ?? "—"}
-        </Text>
-      ) : (
-        <Text className="font-sans text-lg text-muted-foreground">›</Text>
-      )}
-    </Pressable>
-  );
-}
-
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-      {children}
-    </Text>
-  );
-}
+import {
+  ActionSheet,
+  BottomSheet,
+  Button,
+  Input,
+  Skeleton,
+  SettingsRow,
+  SettingsSection,
+  useToast,
+} from "@/components/ui";
 
 /**
  * Coach settings — deliberately thin: full practice management (directory
@@ -108,46 +67,54 @@ export default function CoachSettingsScreen() {
     <Screen>
       <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Settings</Text>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        <SectionTitle>Account</SectionTitle>
-        <Row
-          label="Display name"
-          value={profile.data?.fullName ?? null}
-          loading={profile.isLoading}
-          onPress={() => {
-            setNameDraft(profile.data?.fullName ?? "");
-            setNameOpen(true);
-          }}
-        />
-        <Row label="Email" value={profile.data?.email ?? "—"} loading={profile.isLoading} />
-        <Row label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
+        <SettingsSection title="Account">
+          <SettingsRow
+            label="Display name"
+            value={profile.data?.fullName ?? null}
+            loading={profile.isLoading}
+            onPress={() => {
+              setNameDraft(profile.data?.fullName ?? "");
+              setNameOpen(true);
+            }}
+          />
+          <SettingsRow label="Email" value={profile.data?.email ?? "—"} loading={profile.isLoading} />
+          <SettingsRow label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
+        </SettingsSection>
 
-        <SectionTitle>Notifications</SectionTitle>
-        <Row
-          label="Notification Preferences"
-          onPress={() => router.push("/(coach)/settings/notifications")}
-        />
+        <SettingsSection title="Notifications">
+          <SettingsRow
+            label="Notification Preferences"
+            onPress={() => router.push("/(coach)/settings/notifications")}
+          />
+        </SettingsSection>
 
-        <SectionTitle>My Practice</SectionTitle>
-        <Row
-          label="Manage your coach profile"
-          onPress={() =>
-            void WebBrowser.openBrowserAsync("https://makeitcompound.com/coach/settings")
-          }
-        />
-        <Row label="Refer a Coach" onPress={() => setReferOpen(true)} />
+        <SettingsSection title="My Practice">
+          <SettingsRow
+            label="Manage your coach profile"
+            external
+            onPress={() =>
+              void WebBrowser.openBrowserAsync("https://makeitcompound.com/coach/settings")
+            }
+          />
+          <SettingsRow label="Refer a Coach" onPress={() => setReferOpen(true)} />
+        </SettingsSection>
 
-        <SectionTitle>Legal</SectionTitle>
-        <Row
-          label="Privacy Policy"
-          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
-        />
-        <Row
-          label="Terms of Service"
-          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
-        />
+        <SettingsSection title="Legal">
+          <SettingsRow
+            label="Privacy Policy"
+            external
+            onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
+          />
+          <SettingsRow
+            label="Terms of Service"
+            external
+            onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
+          />
+        </SettingsSection>
 
-        <SectionTitle>About</SectionTitle>
-        <Row label="Version" value={version} />
+        <SettingsSection title="About">
+          <SettingsRow label="Version" value={version} />
+        </SettingsSection>
       </ScrollView>
 
       {/* Display-name editor */}

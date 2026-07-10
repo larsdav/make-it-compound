@@ -18,6 +18,7 @@ jest.mock("@/lib/billing/tier", () => ({
 
 import { runHomeValueRefresh } from "@/lib/home-value/refresh";
 import { __resetHomeValueProviderForTests } from "@/lib/home-value";
+import { estimateByAddressCached } from "@/lib/home-value/cached-estimate";
 import { mockD1Database } from "../../../__mocks__/cfEnvMock";
 
 const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -152,4 +153,57 @@ it("stamps a manual-override row (estimate recorded, balance untouched)", async 
   expect(res.skippedOverride).toBe(1);
   expect(res.updated).toBe(0);
   expect(attemptStamped(db)).toBe(true);
+});
+
+// 2026-07-10 cost audit: previewHomeValue/addHomeWithValue/linkHomeValue (and
+// their REST mirrors) now dedupe repeat estimate lookups through
+// estimateByAddressCached (lib/home-value/cached-estimate.ts). The monthly
+// sweep deliberately does NOT share that cache — it exists to get a FRESH
+// value every cycle. Proven here by pre-warming the cache for the exact
+// address the sweep will look up, then confirming the sweep still calls the
+// provider directly instead of serving the (hot) cached entry.
+it("does NOT use the preview→commit estimate cache — always calls the provider directly", async () => {
+  process.env.HOME_VALUE_ENABLED = "true";
+  const db = mockD1Database();
+  db._stmt.all.mockResolvedValueOnce({ results: [{ id: ACCT, user_id: USER }], success: true, meta: {} });
+  db._stmt.first
+    .mockResolvedValueOnce({ home_value_address_encrypted: "123 Main St, Austin, TX" })
+    .mockResolvedValueOnce({
+      id: ACCT,
+      home_value_provider: "rentcast",
+      home_value_provider_ref: "p1",
+      home_value_auto_sync: 1,
+      home_value_is_manual_override: 0,
+      home_value_last_synced_at: null,
+      current_balance_cents: 40_000_000,
+    });
+  db._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+
+  // A real (Map-backed) KV so a pre-warmed cache entry is genuinely a hit —
+  // unlike fakeEnv()'s bare jest.fn() KV, which only the cron itself touches.
+  const store = new Map<string, string>();
+  const kv = {
+    get: jest.fn(async (k: string) => store.get(k) ?? null),
+    put: jest.fn(async (k: string, v: string) => { store.set(k, v); }),
+    delete: jest.fn(),
+  };
+  const env = { DB_CORE: db, KV_CACHE: kv } as never;
+
+  const fetchSpy = jest.fn(async () =>
+    ({ ok: true, status: 200, json: async () => ({ price: 500000 }), text: async () => "" } as unknown as Response),
+  );
+  global.fetch = fetchSpy as unknown as typeof fetch;
+
+  // Pre-warm: exactly the cache a preview/add/link call would have left
+  // behind for this same address moments earlier.
+  await estimateByAddressCached(env, { line1: "123 Main St, Austin, TX" });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  expect(store.size).toBe(1); // confirms the entry really is cached, not a no-op
+
+  fetchSpy.mockClear();
+  const res = await runHomeValueRefresh(env);
+  expect(res.updated).toBe(1);
+  // If the sweep went through the cache it would have served the pre-warmed
+  // entry and never touched fetch again — it must not.
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
 });

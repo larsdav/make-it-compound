@@ -162,31 +162,37 @@ function ReportCard({ item }: { item: ListItem }) {
             </p>
           )}
           {!loading && !full && !loadError && <p className="text-sm text-gray-400">Could not load this report.</p>}
-          {(item.hasPdf || full) && (
-            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-white/8 flex flex-wrap items-center gap-x-6 gap-y-3">
-              {item.hasPdf && (
-                <a
-                  href={`/api/reports/monthly/${item.month}/pdf`}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green hover:underline"
-                  download
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
-                  </svg>
-                  Download PDF
-                </a>
-              )}
-              {full && (
-                <ShareReportButton
-                  label={full.label}
-                  totalSavedCents={full.totalSavedCents}
-                  totalIncomeCents={full.totalIncomeCents}
-                  safeToSpendCents={full.safeToSpendCents}
-                  biggestWinTitle={full.biggestWin?.title ?? null}
-                />
-              )}
-            </div>
-          )}
+          {/* An item only ever appears in this list when its report JSON
+              already exists in R2 (listMonthlyReports), so the download link
+              is always safe to offer — it doesn't depend on `full`/loadError,
+              which only govern the inline detail view above. When the PDF
+              itself isn't pre-rendered yet (hasPdf false), the route at this
+              href renders it LAZILY on first download from that same JSON and
+              caches it to R2 for next time; the label just tells the user
+              which case they're in. A route failure (missing JSON / Browser
+              Rendering unconfigured) surfaces as a normal failed download in
+              the browser — no new UI needed here. */}
+          <div className="mt-5 pt-4 border-t border-stone-100 dark:border-white/8 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <a
+              href={`/api/reports/monthly/${item.month}/pdf`}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green hover:underline"
+              download
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
+              </svg>
+              {item.hasPdf ? "Download PDF" : "Generate PDF"}
+            </a>
+            {full && (
+              <ShareReportButton
+                label={full.label}
+                totalSavedCents={full.totalSavedCents}
+                totalIncomeCents={full.totalIncomeCents}
+                safeToSpendCents={full.safeToSpendCents}
+                biggestWinTitle={full.biggestWin?.title ?? null}
+              />
+            )}
+          </div>
         </div>
       )}
     </li>

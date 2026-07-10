@@ -1,7 +1,10 @@
 "use client";
 
 /**
- * Client-side homework card on /app dashboard (coach_assignments).
+ * Client-side homework SUBSECTION, composed inside CoachHubCard
+ * (components/app/CoachHubCard.tsx) — the single "From your coach" card.
+ * This component owns only its body (no outer card surface/header); the hub
+ * supplies the single header + gold accent all three coach subsections share.
  *
  * Renders only when the client has homework from their coach. Each item
  * expands to show the full instructions (markdown rendered as plain
@@ -64,20 +67,15 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
   const openCount = items.filter((i) => i.status === "open").length;
 
   return (
-    <section
-      className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm"
-      aria-labelledby="homework-heading"
-    >
-      <header className="flex items-baseline justify-between mb-3">
-        <h2 id="homework-heading" className="text-sm font-bold text-brand-black dark:text-ink-50">
-          Homework{coachName ? ` from ${coachName}` : ""}
-          {openCount > 0 && (
-            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-gold/15 text-gold-deep dark:text-gold-light">
-              {openCount} open
-            </span>
-          )}
-        </h2>
-      </header>
+    <div>
+      <h3 id="coach-hub-homework-heading" className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wide mb-3">
+        Homework
+        {openCount > 0 && (
+          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-gold/15 text-gold-deep dark:text-gold-light normal-case tracking-normal">
+            {openCount} open
+          </span>
+        )}
+      </h3>
       <ul className="space-y-2">
         {items.map((item) => {
           const isDone = item.status === "done";
@@ -152,6 +150,6 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
           );
         })}
       </ul>
-    </section>
+    </div>
   );
 }

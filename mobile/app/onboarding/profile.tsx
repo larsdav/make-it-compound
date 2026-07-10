@@ -12,12 +12,13 @@ import {
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
-import { useOnboardingStore } from "@/stores/onboarding";
+import { flowHeaderStep, useOnboardingStore } from "@/stores/onboarding";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Button, CurrencyInput, Input, useToast } from "@/components/ui";
 import { FormSkeleton } from "@/components/skeletons";
+import { FlowHeader } from "@/components/onboarding/FlowHeader";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -107,12 +108,12 @@ export default function OnboardingProfileScreen() {
   };
 
   const header = (
-    <View className="px-6 pt-4">
-      <Text className="font-sans text-2xl font-bold text-foreground">Tell us about yourself</Text>
-      <Text className="mt-1 font-sans text-sm text-muted-foreground">
-        This helps personalize your financial picture.
-      </Text>
-    </View>
+    <FlowHeader
+      {...flowHeaderStep("profile")}
+      title="Tell us about yourself"
+      subtitle="This helps personalize your financial picture."
+      onBack={() => router.back()}
+    />
   );
 
   if (profile.isLoading) {

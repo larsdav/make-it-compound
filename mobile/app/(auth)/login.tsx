@@ -125,11 +125,8 @@ export default function LoginScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="" />
+      <Header title="Sign in to Compound" />
       <View className="flex-1 px-6 pt-8">
-        <Text className="mb-2 font-sans text-3xl font-bold text-foreground">
-          Sign in to Compound
-        </Text>
         <Text className="mb-8 font-sans text-base text-muted-foreground">
           {mode === "link"
             ? "We'll email you a one-tap sign-in link and a 6-digit code."

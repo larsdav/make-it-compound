@@ -14,6 +14,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  Chip,
   CurrencyInput,
   DateField,
   Input,
@@ -286,10 +287,10 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
         <Text className="font-sans text-base font-semibold text-foreground">Meeting cadence</Text>
         <View className="mt-2 flex-row flex-wrap gap-2">
           {CADENCES.map((c) => (
-            <Pressable
+            <Chip
               key={c.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected: currentCadence === c.value }}
+              label={c.label}
+              selected={currentCadence === c.value}
               onPress={() =>
                 setCadence.mutate({
                   cadence: c.value,
@@ -297,21 +298,7 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
                   nextSessionAt: c.value === "off" ? null : (nextAt ? nextAt.toISOString() : null),
                 })
               }
-              className="items-center justify-center rounded-full px-4"
-              style={{
-                minHeight: MIN_TOUCH_TARGET - 10,
-                backgroundColor: currentCadence === c.value ? colors.primary : colors.surface,
-                borderWidth: 1,
-                borderColor: currentCadence === c.value ? colors.primary : colors.border,
-              }}
-            >
-              <Text
-                className="font-sans text-xs font-medium"
-                style={{ color: currentCadence === c.value ? colors.onPrimary : colors.foreground }}
-              >
-                {c.label}
-              </Text>
-            </Pressable>
+            />
           ))}
         </View>
 

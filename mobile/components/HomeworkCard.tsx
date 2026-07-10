@@ -11,10 +11,32 @@ import { Button, Card, useToast } from "./ui";
 import { colors } from "../constants/colors";
 import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
+/** Shared source of truth for both the card's own render logic and the
+ *  dashboard's "For you" carousel (which needs to know whether to reserve a
+ *  slide before this component decides to render null — see index.tsx).
+ *  Both callers share the same TanStack Query cache entry, so this never
+ *  double-fetches. */
+function useHomeworkQuery() {
+  return useQuery({
+    queryKey: queryKeys.myAssignments,
+    queryFn: api.assignments.list,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+}
+
+/** Whether HomeworkCard would render anything right now. */
+export function useHomeworkVisible(): boolean {
+  const assignments = useHomeworkQuery();
+  return (assignments.data?.assignments ?? []).some((a) => a.status !== "dismissed");
+}
+
 /**
  * The CLIENT's view of coach-assigned homework on the consumer dashboard.
  * Mirrors web HomeworkCard — expandable assignments with done-toggle and
- * a response note textarea. Renders nothing when there are no open assignments.
+ * a response note textarea. Renders nothing when there are no open
+ * assignments. Sized by its parent (the dashboard's "For you" carousel
+ * slide) — carries no outer margin/padding of its own.
  */
 export function HomeworkCard() {
   const toast = useToast();
@@ -22,12 +44,7 @@ export function HomeworkCard() {
   const [editingNote, setEditingNote] = useState<Record<string, string>>({});
   const [savingNote, setSavingNote] = useState<string | null>(null);
 
-  const assignments = useQuery({
-    queryKey: queryKeys.myAssignments,
-    queryFn: api.assignments.list,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
+  const assignments = useHomeworkQuery();
 
   const toggle = useMutation({
     mutationFn: ({ id, status }: { id: string; status: "open" | "done" }) =>
@@ -66,9 +83,12 @@ export function HomeworkCard() {
   if (open.length === 0) return null;
 
   return (
-    <View className="mt-5 px-4">
-      <Text className="mb-2 font-sans text-base font-semibold text-foreground">
-        Homework from your coach
+    <View className="gap-2">
+      {/* Compact in-card label — the carousel's "For you" SectionLabel is
+          the section header now (consistent with WeeklyPulse's internal
+          label styling). */}
+      <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
+        Homework
       </Text>
       <Card style={{ paddingHorizontal: 0, paddingVertical: 4 }}>
         {open.map((a, idx) => {

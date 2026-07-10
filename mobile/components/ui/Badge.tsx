@@ -16,7 +16,9 @@ export interface BadgeProps {
 // why these are style props, not classNames.
 const CONTAINER_STYLE: Record<BadgeVariant, () => { backgroundColor: string }> = {
   default: () => ({ backgroundColor: colors.muted }),
-  success: () => ({ backgroundColor: colors.muted }),
+  // Distinct tinted surface — previously washed onto `colors.muted`, making
+  // it indistinguishable from default/info (2026-07-10 UI audit).
+  success: () => ({ backgroundColor: colors.successSurface }),
   warning: () => ({ backgroundColor: colors.warningSurface }),
   danger: () => ({ backgroundColor: colors.dangerSurface }),
   info: () => ({ backgroundColor: colors.muted }),
@@ -24,7 +26,7 @@ const CONTAINER_STYLE: Record<BadgeVariant, () => { backgroundColor: string }> =
 
 const LABEL: Record<BadgeVariant, string> = {
   default: "text-muted-foreground",
-  success: "text-primary",
+  success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
   info: "text-primary",

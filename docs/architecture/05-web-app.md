@@ -92,11 +92,60 @@ web and mobile can never diverge in behavior. New `/api/*` routes return the
 ## 4. Components & schemas
 
 - `components/app/*` — consumer dashboard cards/widgets (FreedomHeroCard,
-  WealthBuildingCard, BudgetHealthScore, CashflowSankey, …).
+  WealthBuildingCard, BudgetHealthScore, CashflowSankey, CoachHubCard, …).
 - `components/portal/*` — sidebar, nav, bell, banners, IdleWatcher, TimezoneSync.
 - `components/coach/*`, `components/dashboard/[method]/*` (method-specific dashboards),
   `components/errors/*` (method-system error UI), `components/skeletons/*` (loaders),
   `components/ui/*` (primitives), `components/billing/*` (Paddle scripts).
+- **Shared chrome primitives (2026-07-10 UI-consistency pass — reach for these
+  instead of hand-rolling):** `components/ui/SegmentedControl.tsx` (pill
+  toggle), `components/ui/DismissibleAlertCard.tsx` (localStorage-dismissible
+  list card, generalizes the old `BudgetAlertsCard`/`SpendingAnomaliesCard`
+  pattern), `components/ui/ConfirmDialog.tsx` (built on `Dialog`, incl. a
+  type-to-confirm phrase gate), `components/ui/StatGrid.tsx` (responsive
+  2/3/4-col stat-tile grid), `components/app/SettingsSubpageHeader.tsx`
+  (back-link + eyebrow + title — used by every real `/app/settings/*`
+  subpage), `components/app/CoachHubCard.tsx` (merges the dashboard's
+  `CoachGoalProposalCard`/`CoachActionItemsCard`/`HomeworkCard` into one "From
+  your coach" card, auto-hidden when all three are empty),
+  `components/dashboard/MethodDashboardCard.tsx` + `MethodBadge` (shared outer
+  card + method-name eyebrow used by all 5 method dashboards — each dashboard
+  still owns its own internals), `components/ui/CollapsibleSection.tsx`
+  (moved from `components/coach/` 2026-07-10 so the rest of `/app` — interest,
+  budget, admin — shares one `<details>`/`<summary>` chevron treatment instead
+  of each page hand-rolling its own; `components/coach/CollapsibleSection.tsx`
+  is now a one-line re-export so existing coach imports keep working),
+  `components/coach/CoachChecklist.tsx` (decides which first-run coach
+  checklist renders on `/coach` — never both), `components/coach/CopyCodeButton.tsx`.
+  `Card` gained a `surface` prop (default on; set `false` when the caller
+  supplies its own background); `Badge` gained `emerald`/`rose`/`amber`/
+  `neutral` (+ `-outline`) variants and `sm`/`xs` sizes; the progress-bar
+  component gained `segments` (stacked multi-series fill) and
+  `orientation="vertical"`.
+- **Dashboard below-fold** (`app/(app)/app/DashboardBelowFold.tsx`) groups
+  into three labeled sections, each rendered only when it has content: "From
+  your coach" (`CoachHubCard`), "This month" (wealth-building, up to the 2
+  highest-severity attention banners, top spending/goals, upcoming bills),
+  "Trends" (net-worth history + cash-flow charts).
+- **Budget page** (`app/(app)/app/budget/page.tsx`) collapses the pay-period
+  overlay, editable income card, and Ready-to-Assign into one collapsible
+  "Plan" panel (open by default); a second collapsible holds the classic
+  category-budget/sinking-fund tools when a mapping-method has no classic
+  budget rows for the month. Underlying math/behavior is unchanged — only the
+  render location moved.
+- **Transactions page** consolidates its banners (smart-search matches,
+  uncategorized nudge, suggested transfers, bulk-category suggestion,
+  low-AI-confidence hint) into one `AttentionStack` slot: only the
+  highest-priority non-empty banner shows, with a "+N more suggestions" toggle
+  for the rest.
+- **Analytics page** groups its cards into 4 labeled sections: Overview, Cash
+  Flow, Trends, Merchants.
+- The client-side jsPDF monthly-report generator was deleted 2026-07-10
+  (`jspdf`/`jspdf-autotable` removed from `package.json`); analytics'
+  `MonthlyReportButton` is now a plain link to `/app/reports`, whose
+  cron-generated, server-rendered PDF is the single monthly-report source. The
+  separate transactions CSV/PDF export (`/api/transactions/export-pdf`) was
+  already server-rendered and is unaffected.
 - `schemas/` — `schemas/domain/*` (Zod models, e.g. `subscription.ts` holds `gateForApp`),
   `schemas/api/*` (the web↔mobile wire contract, `responses.ts`), `schemas/env.ts`
   (boot-time validation — the app won't start if a required secret is missing).

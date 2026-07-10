@@ -2,20 +2,18 @@
 
 import { useState } from "react";
 import { logClientError } from "@/lib/log-client";
-import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+
+const CONFIRM_PHRASE = "delete my account";
 
 export default function DeleteAccountPanel() {
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const CONFIRM_PHRASE = "delete my account";
-  const ready = confirm === CONFIRM_PHRASE;
-
   async function handleDelete() {
-    if (!ready || loading) return;
+    if (loading) return;
     setLoading(true);
     setError(null);
 
@@ -62,80 +60,42 @@ export default function DeleteAccountPanel() {
         bank connections will be permanently removed.
       </p>
 
-      {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="px-4 py-2 text-sm font-semibold text-rose-600 border border-rose-200 dark:border-rose-800 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-        >
-          Delete My Account
-        </button>
-      ) : (
-        <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/30">
-          <div>
-            <p className="text-sm font-semibold text-rose-700 dark:text-rose-400 mb-1">After the 7-day grace period, this will permanently delete:</p>
-            <ul className="text-sm text-rose-600 dark:text-rose-400 list-disc list-inside space-y-0.5 opacity-80">
-              <li>All transactions and financial history</li>
-              <li>All accounts, budgets, goals, and debts</li>
-              <li>All linked bank connections (disconnected from Plaid)</li>
-              <li>Your profile and account credentials</li>
-            </ul>
-            <p className="text-xs text-rose-600 dark:text-rose-400 mt-2 opacity-80">
-              You&apos;ll receive a confirmation email and be signed out everywhere.
-              Sign back in within 7 days to cancel.
-            </p>
-          </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="px-4 py-2 text-sm font-semibold text-rose-600 border border-rose-200 dark:border-rose-800 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+      >
+        Delete My Account
+      </button>
 
-          <div>
-            <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-gray-600 dark:text-ink-50/65 mb-1.5">
-              Type <span className="font-mono text-rose-600">{CONFIRM_PHRASE}</span> to confirm
-            </label>
-            <input
-              id="delete-confirm-input"
-              type="text"
-              value={confirm}
-              onChange={e => setConfirm(e.target.value)}
-              placeholder={CONFIRM_PHRASE}
-              autoComplete="off"
-              aria-required="true"
-              aria-describedby="delete-confirm-hint"
-              className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-white/5 rounded-lg bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
-              disabled={loading}
-            />
-            <p id="delete-confirm-hint" className="sr-only">
-              You must type the exact phrase &ldquo;{CONFIRM_PHRASE}&rdquo; to enable the delete button
-            </p>
-          </div>
-
-          {error && (
+      <ConfirmDialog
+        open={open}
+        onClose={() => { setOpen(false); setError(null); }}
+        onConfirm={handleDelete}
+        title="Delete your account?"
+        confirmLabel={loading ? "Scheduling…" : "Schedule deletion"}
+        confirmPhrase={CONFIRM_PHRASE}
+        loading={loading}
+      >
+        <p className="font-semibold text-brand-black dark:text-ink-50 mb-1">
+          After the 7-day grace period, this will permanently delete:
+        </p>
+        <ul className="list-disc list-inside space-y-0.5">
+          <li>All transactions and financial history</li>
+          <li>All accounts, budgets, goals, and debts</li>
+          <li>All linked bank connections (disconnected from Plaid)</li>
+          <li>Your profile and account credentials</li>
+        </ul>
+        <p className="mt-2">
+          You&apos;ll receive a confirmation email and be signed out everywhere.
+          Sign back in within 7 days to cancel.
+        </p>
+        {error && (
+          <div className="mt-3">
             <Alert variant="danger">{error}</Alert>
-          )}
-
-          <div className="flex gap-3">
-            <Button
-              type="button"
-              variant="neutral"
-              size="sm"
-              onClick={() => { setOpen(false); setConfirm(""); setError(null); }}
-              disabled={loading}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={handleDelete}
-              loading={loading}
-              disabled={!ready || loading}
-              aria-disabled={!ready || loading}
-              aria-describedby={!ready ? "delete-confirm-hint" : undefined}
-            >
-              {loading ? "Scheduling…" : "Schedule deletion"}
-            </Button>
           </div>
-        </div>
-      )}
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

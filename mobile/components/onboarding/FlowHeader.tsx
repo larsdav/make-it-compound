@@ -31,7 +31,10 @@ export function FlowHeader({ step, totalSteps, title, subtitle, onBack }: FlowHe
         ) : (
           <View style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }} />
         )}
-        <View className="flex-row items-center gap-1.5">
+        <View
+          className="flex-row items-center gap-1.5"
+          accessibilityLabel={`Step ${step} of ${totalSteps}`}
+        >
           {Array.from({ length: totalSteps }, (_, i) => (
             <View
               key={i}

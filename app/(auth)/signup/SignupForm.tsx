@@ -174,20 +174,6 @@ export default function SignupForm() {
         />
       )}
 
-      <Select
-        label="How did you hear about us? (optional)"
-        value={hdyhau}
-        onChange={(e) => setHdyhau(e.target.value)}
-        disabled={status === "loading"}
-      >
-        <option value="">Select one…</option>
-        {HDYHAU_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </Select>
-
       <label className="flex items-start gap-2.5 cursor-pointer select-none">
         <input
           type="checkbox"
@@ -200,6 +186,32 @@ export default function SignupForm() {
           Send me occasional money tips and product news. Unsubscribe anytime.
         </span>
       </label>
+
+      {/* De-emphasized below the required fields + newsletter checkbox — this
+          is the only optional, non-essential field on the form and shouldn't
+          compete visually with the CTA right below it (2026-07-10 UI audit).
+          Field wiring (hdyhau state + submitted value) is unchanged. */}
+      <details className="group">
+        <summary className="inline-flex items-center gap-1 text-xs text-gray-400 cursor-pointer select-none list-none hover:text-gray-600 transition-colors">
+          <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
+          Add how you heard about us (optional)
+        </summary>
+        <div className="mt-2">
+          <Select
+            label="How did you hear about us?"
+            value={hdyhau}
+            onChange={(e) => setHdyhau(e.target.value)}
+            disabled={status === "loading"}
+          >
+            <option value="">Select one…</option>
+            {HDYHAU_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </details>
 
       <Button
         type="submit"

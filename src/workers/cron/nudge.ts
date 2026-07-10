@@ -2,8 +2,14 @@
  * Weekly mid-month nudge cron — Wednesdays 10:00 UTC.
  *
  * For every eligible user (onboarded, active subscription, nudges_enabled,
- * no nudge sent in the last 6 days) computes their month-to-date budget
- * status and enqueues a coach-toned check-in email via compound-email-queue.
+ * nudge_frequency != 'off') the PRODUCER fans out weekly regardless of the
+ * user's cadence preference; the per-user dedup gate in shouldSend() is what
+ * actually throttles volume to match it — >=6 days since the last send for
+ * 'weekly', >=13 days for 'biweekly' (COALESCEd to 'weekly' when the
+ * notification_preferences row/column is unset — 2026-07-10, previously a
+ * hardcoded 6-day threshold gave biweekly subscribers weekly volume).
+ * Computes month-to-date budget status and enqueues a coach-toned check-in
+ * email via compound-email-queue.
  *
  * The actual Resend send + Resend message_id capture happens inside the
  * email queue consumer — this handler just enqueues + logs intent.
@@ -18,6 +24,7 @@ import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { withAiBudget } from "@/lib/ai/budget";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
@@ -25,7 +32,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.nudge" });
 
-interface NudgeEnv {
+export interface NudgeEnv {
   DB_CORE:      D1Database;
   DB_LEDGER:    D1Database;
   EMAIL_QUEUE:  Queue<unknown>;
@@ -153,8 +160,8 @@ function templatedSubject(firstName: string, status: BudgetStatus): string {
   }
 }
 
-async function generateSubject(
-  ai: Ai,
+export async function generateSubject(
+  env: NudgeEnv,
   firstName: string,
   status: BudgetStatus,
   useAi: boolean,
@@ -167,10 +174,22 @@ async function generateSubject(
 
   const prompt = `Write ONE email subject line (under 60 chars, no emoji, no quotes, no preamble) for a friendly budget check-in. Tone: warm, coach-like. Forbidden words: warning, alert, exceeded, overspending. Recipient name: ${firstName}. Pace: ${status.pace}.`;
   try {
-    const out = (await ai.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 40,
-    }, aiRunGatewayOpts("nudge", 60 * 60 * 24))) as { response?: string };
+    // Global AI spend circuit breaker (lib/ai/budget.ts) — mirrors the
+    // wrapper pattern in lib/coach/session-brief.ts. When the daily cap is
+    // exhausted, withAiBudget skips the model call and returns the fallback
+    // shape below, which post-processes to an empty `text` and falls through
+    // to the same deterministic templatedSubject() used on an outright model
+    // failure (the catch block) — budget exhaustion and AI failure share one
+    // fallback behavior.
+    const out = await withAiBudget<{ response?: string }>(
+      env,
+      "nudge",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 40,
+      }, aiRunGatewayOpts("nudge", 60 * 60 * 24)) as Promise<{ response?: string }>,
+      () => ({}),
+    );
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     if (text && !BANNED_SUBJECTS.test(text)) return text.slice(0, 70);
   } catch { /* fall through */ }
@@ -202,24 +221,46 @@ export function bodyFor(status: BudgetStatus): string {
   }
 }
 
-async function shouldSend(userId: string, env: NudgeEnv): Promise<boolean> {
+/**
+ * Per-user dedup gate — frequency-aware (2026-07-10). The threshold scales
+ * with the user's `nudge_frequency` preference (weekly|biweekly|off, COALESCEd
+ * to 'weekly' when the notification_preferences row or column is missing,
+ * matching the producer's own COALESCE default) so a 'biweekly' subscriber
+ * actually gets roughly half the volume instead of the same weekly cadence
+ * under a different label. Both facts are read via scalar subqueries (no
+ * FROM/GROUP BY) so the query always returns exactly one row regardless of
+ * whether the user has ever been nudged or has a notification_preferences row
+ * at all. Re-derived from D1 on every call (never cached) — the
+ * self-guarding property that lets a queue retry safely re-check instead of
+ * double-sending.
+ */
+export async function shouldSend(userId: string, env: NudgeEnv): Promise<boolean> {
   const row = await env.DB_CORE
     .prepare(
-      `SELECT MAX(sent_at) AS last_sent FROM notification_log
-       WHERE user_id = ? AND notification_type = 'mid_month_nudge'`,
+      `SELECT
+         (SELECT MAX(sent_at) FROM notification_log
+           WHERE user_id = ? AND notification_type = 'mid_month_nudge') AS last_sent,
+         COALESCE(
+           (SELECT nudge_frequency FROM notification_preferences WHERE user_id = ?),
+           'weekly'
+         ) AS nudge_frequency`,
     )
-    .bind(userId)
-    .first<{ last_sent: string | null }>();
+    .bind(userId, userId)
+    .first<{ last_sent: string | null; nudge_frequency: string }>();
   if (!row?.last_sent) return true;
   const ageDays = (Date.now() - new Date(row.last_sent).getTime()) / 86_400_000;
-  return ageDays >= 6;
+  const thresholdDays = row.nudge_frequency === "biweekly" ? 13 : 6;
+  return ageDays >= thresholdDays;
 }
 
 /**
  * Send one user's mid-month nudge. Runs in the fanout consumer (one message
- * per user). Self-guarding: re-checks the 6-day dedup so a queue retry can't
- * double-send. The AI subject is still gated to recently-active users, so
- * fanning out to the whole base only pays inference for users who'll see it.
+ * per user). Self-guarding: re-checks the frequency-aware dedup threshold
+ * (shouldSend) so a queue retry can't double-send. The AI subject is still
+ * gated to recently-active users, so fanning out to the whole base only pays
+ * inference for users who'll see it — and is itself wrapped in the global AI
+ * daily-budget breaker (withAiBudget), falling back to the deterministic
+ * templated subject when the budget is exhausted, same as an AI failure.
  */
 export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void> {
   if (!(await shouldSend(userId, env))) return;
@@ -245,7 +286,7 @@ export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void>
   const active     = await isRecentlyActive(userId, env);
   // AI opt-out (Privacy Policy §9) — opted-out users get the templated subject.
   const aiOk       = active && !(await isAiOptedOut(userId, env));
-  const subject    = await generateSubject(env.AI, firstName, status, aiOk);
+  const subject    = await generateSubject(env, firstName, status, aiOk);
   const body       = bodyFor(status);
   const unsubToken = await signUnsubToken(userId, "nudge");
 

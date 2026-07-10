@@ -30,8 +30,14 @@ jest.mock("@/lib/log", () => ({
 }));
 
 const mockRunMappingBatch = jest.fn();
+// Default: nothing cached — every test that doesn't care about the negative
+// cache behaves exactly as it did before the cache existed.
+const mockRecentlyFailedMapIds = jest.fn().mockResolvedValue(new Map());
+const mockRecordFailedMapIds = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/budget-methods/categorize-shared", () => ({
   runMappingBatch: (...args: unknown[]) => mockRunMappingBatch(...args),
+  recentlyFailedMapIds: (...args: unknown[]) => mockRecentlyFailedMapIds(...args),
+  recordFailedMapIds: (...args: unknown[]) => mockRecordFailedMapIds(...args),
 }));
 
 jest.mock("@/lib/ai/budget", () => ({
@@ -91,6 +97,7 @@ function txns(n: number) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockDbListEnvelopes.mockResolvedValue(ENVELOPES);
+  mockRecentlyFailedMapIds.mockResolvedValue(new Map());
 });
 
 describe("mapTransactionsToEnvelopes — stats classification", () => {
@@ -165,5 +172,65 @@ describe("mapUnmappedTransactions — degradation alert gating", () => {
     expect(written).toBe(12);
     const degraded = mockError.mock.calls.find(([evt]) => evt === "ai_confidence_degradation");
     expect(degraded).toBeUndefined();
+  });
+});
+
+describe("mapUnmappedTransactions — negative cache wiring (2026-07-10)", () => {
+  it("excludes an id already in the negative cache from the batch sent to the model", async () => {
+    mockRecentlyFailedMapIds.mockResolvedValue(new Map([["t0", Date.now() + 1_000]]));
+    mockRunMappingBatch.mockResolvedValue([
+      { id: "t1", envelope_id: "e1", confidence: 0.9 },
+    ]);
+
+    const written = await mapUnmappedTransactions(env, "user-1", txns(2)); // t0, t1
+
+    expect(mockRunMappingBatch).toHaveBeenCalledTimes(1);
+    const [, opts] = mockRunMappingBatch.mock.calls[0] as [unknown, { prompt: string }];
+    // Only t1 reached the model — t0 was filtered out before the prompt was built.
+    expect(opts.prompt).not.toMatch(/^t0 \|/m);
+    expect(opts.prompt).toMatch(/^t1 \|/m);
+    expect(written).toBe(1);
+  });
+
+  it("never calls recordFailedMapIds when the batch threw (aiRan stays false) — a transient error can't poison the cache", async () => {
+    mockRunMappingBatch.mockRejectedValue(new Error("model unavailable"));
+
+    await mapUnmappedTransactions(env, "user-1", txns(3));
+
+    expect(mockRecordFailedMapIds).not.toHaveBeenCalled();
+  });
+
+  it("never records ids from a batch that THREW when a sibling batch succeeded — aiRan alone must not poison the cache", async () => {
+    // 21 txns → two batches (BATCH_SIZE 20): batch 0 = t0..t19, batch 1 = [t20].
+    // Batch 0 returns (everything below threshold → genuinely failed ids);
+    // batch 1 throws (transient error). aiRan is true because SOME batch ran,
+    // but t20 never got a model response, so it must NOT enter the cache.
+    mockRunMappingBatch
+      .mockResolvedValueOnce(
+        Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, envelope_id: "e1", confidence: 0.3 })),
+      )
+      .mockRejectedValueOnce(new Error("model unavailable"));
+
+    await mapUnmappedTransactions(env, "user-1", txns(21));
+
+    expect(mockRecordFailedMapIds).toHaveBeenCalledTimes(1);
+    const newlyFailed = mockRecordFailedMapIds.mock.calls[0][4] as string[];
+    expect(newlyFailed).toEqual(Array.from({ length: 20 }, (_, i) => `t${i}`));
+    expect(newlyFailed).not.toContain("t20");
+  });
+
+  it("records ids that stayed below threshold after a genuine pass, preserving the still-valid map read earlier", async () => {
+    const stillValid = new Map([["prior-stuck", Date.now() + 60_000]]);
+    mockRecentlyFailedMapIds.mockResolvedValue(stillValid);
+    mockRunMappingBatch.mockResolvedValue([
+      { id: "t0", envelope_id: "e1", confidence: 0.3 }, // below threshold
+      { id: "t1", envelope_id: "e1", confidence: 0.95 }, // mapped
+    ]);
+
+    await mapUnmappedTransactions(env, "user-1", txns(2)); // t0, t1
+
+    expect(mockRecordFailedMapIds).toHaveBeenCalledWith(
+      env, "envelope", "user-1", stillValid, ["t0"],
+    );
   });
 });

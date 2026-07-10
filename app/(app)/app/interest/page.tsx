@@ -16,6 +16,8 @@ import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Stat from "@/components/ui/Stat";
+import StatGrid from "@/components/ui/StatGrid";
+import CollapsibleSection from "@/components/ui/CollapsibleSection";
 import { fmtCents, fmtCentsRound as fmt } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -28,6 +30,13 @@ function monthLabel(ym: string): string {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+// Categorical swatches are a deliberate exception to the app's 2-3
+// semantic-tone rule (brand green = positive, amber = cost/alert, neutral =
+// informational): the stacked bar chart + per-account list below need up to
+// five DISTINCT, at-a-glance-identifiable series, which a 2-3 hue palette
+// can't provide. Kept on brand-adjacent hues (rose stays the app's one
+// "danger" tone, reused here for the highest-anxiety category) rather than
+// an arbitrary rainbow.
 const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: string; deductible: string | null }> = {
   mortgage:    { label: "Mortgage",       tone: "text-indigo-700 dark:text-indigo-300", barColor: "bg-indigo-400", deductible: "Deductible on Schedule A (1098 Box 1)" },
   student:     { label: "Student Loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
@@ -138,18 +147,18 @@ export default async function InterestPage() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-rose-50 dark:bg-rose-950/30 rounded-2xl p-5">
-              <p className="text-xs font-bold text-rose-600 uppercase tracking-wider mb-1">{thisYear} year-to-date</p>
-              <p className="text-2xl font-bold text-rose-700 dark:text-rose-300">{fmt(ytdCents)}</p>
+          <StatGrid cols={3}>
+            <div className="bg-amber-50 dark:bg-amber-950/30 rounded-2xl p-5">
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">{thisYear} year-to-date</p>
+              <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{fmt(ytdCents)}</p>
               {lastMonthCents > 0 && (
-                <p className={`text-xs mt-1 ${momDelta > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                <p className={`text-xs mt-1 ${momDelta > 0 ? "text-amber-700 dark:text-amber-300" : "text-brand-green"}`}>
                   {momDelta > 0 ? "↑" : "↓"} {fmt(Math.abs(momDelta))} vs last month
                   {Math.abs(momPct) >= 1 && <> ({momPct > 0 ? "+" : ""}{momPct.toFixed(0)}%)</>}
                 </p>
               )}
               {lastYearCents > 0 && !lastMonthCents && (
-                <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
+                <p className="text-xs text-amber-700/70 dark:text-amber-300/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
             <Card bordered className="p-5">
@@ -158,7 +167,7 @@ export default async function InterestPage() {
             <Card bordered className="p-5">
               <Stat label="Opportunity Cost" value={fmt(oppCostCents)} hint="If Invested 10yr @ 7%" tone="brand" />
             </Card>
-          </div>
+          </StatGrid>
 
           {/* Lifetime + income-share line */}
           <Card bordered className="p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
@@ -170,7 +179,7 @@ export default async function InterestPage() {
             {annualIncomeCents > 0 && (
               <div>
                 <span className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mr-2">% of take-home</span>
-                <span className="text-lg font-bold text-rose-700 dark:text-rose-300">{interestIncomePct.toFixed(1)}%</span>
+                <span className="text-lg font-bold text-amber-700 dark:text-amber-300">{interestIncomePct.toFixed(1)}%</span>
                 <span className="text-xs text-gray-400 ml-2">Going to Interest</span>
               </div>
             )}
@@ -209,18 +218,18 @@ export default async function InterestPage() {
 
           {/* Refi / balance-transfer prompts — high-APR accounts with real burn */}
           {(refiCandidates.length > 0 || balanceTransferCandidates.length > 0) && (
-            <div className="bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900 rounded-2xl p-5 space-y-2">
-              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth Shopping the Rate</h3>
+            <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5 space-y-2">
+              <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Worth Shopping the Rate</h3>
               {balanceTransferCandidates.map((p) => (
-                <p key={`bt-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
-                  <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(1)}%
-                  {p.aprBps ? "" : " (est.)"} is high enough that a <b>0% intro balance-transfer card</b>
+                <p key={`bt-${p.accountId}`} className="text-xs text-gray-600 dark:text-ink-50/65">
+                  <b className="text-brand-black dark:text-ink-50">{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(1)}%
+                  {p.aprBps ? "" : " (est.)"} is high enough that a <b className="text-brand-black dark:text-ink-50">0% intro balance-transfer card</b>
                   {" "}(typical 18-21 month promo) could redirect most of this {fmt(p.cents)} to principal.
                 </p>
               ))}
               {refiCandidates.map((p) => (
-                <p key={`refi-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
-                  <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(2)}%
+                <p key={`refi-${p.accountId}`} className="text-xs text-gray-600 dark:text-ink-50/65">
+                  <b className="text-brand-black dark:text-ink-50">{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(2)}%
                   {p.aprBps ? "" : " (est.)"} is above the current 30-yr mortgage benchmark — a refinance quote
                   is worth pulling, especially if you plan to stay 5+ more years.
                 </p>
@@ -228,13 +237,16 @@ export default async function InterestPage() {
             </div>
           )}
 
-          {/* Per-account breakdown (by dollars) */}
+          {/* Per-account breakdown (by dollars) — collapsed by default (Taxes-style
+              progressive disclosure) since the stat row + biggest-culprit
+              callout above already surface the headline numbers. */}
           {perAccountByDollars.length > 0 && (
-            <Card bordered className="overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
-                By Account ({thisYear})
-              </h2>
-              <div className="divide-y divide-stone-50 dark:divide-white/8">
+            <CollapsibleSection
+              title={`By Account (${thisYear})`}
+              className="overflow-hidden"
+              summaryClassName="hover:bg-stone-50/60 dark:hover:bg-ink-750/40"
+              bodyClassName="border-t border-stone-100 dark:border-white/8 divide-y divide-stone-50 dark:divide-white/8"
+            >
                 {perAccountByDollars.map((p) => {
                   const meta = KIND_META[p.kind];
                   const pctOfTotal = ytdCents > 0 ? (p.cents / ytdCents) * 100 : 0;
@@ -278,17 +290,17 @@ export default async function InterestPage() {
                     </div>
                   );
                 })}
-              </div>
-            </Card>
+            </CollapsibleSection>
           )}
 
           {/* APR-weighted ranking — avalanche-method recommendation */}
           {perAccountByApr.length > 0 && (
-            <Card bordered className="overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
-                Pay Off in This Order (Highest APR First)
-              </h2>
-              <div className="divide-y divide-stone-50 dark:divide-white/8">
+            <CollapsibleSection
+              title="Pay Off in This Order (Highest APR First)"
+              className="overflow-hidden"
+              summaryClassName="hover:bg-stone-50/60 dark:hover:bg-ink-750/40"
+              bodyClassName="border-t border-stone-100 dark:border-white/8 divide-y divide-stone-50 dark:divide-white/8"
+            >
                 {perAccountByApr.slice(0, 5).map((p, idx) => {
                   const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
                   // Marginal payoff value: each $1 of principal you knock off
@@ -308,92 +320,98 @@ export default async function InterestPage() {
                     </div>
                   );
                 })}
-              </div>
-            </Card>
+            </CollapsibleSection>
           )}
 
           {/* Deductibility callout — feeds users back into /app/taxes */}
           {(byKind.mortgage > 0 || byKind.student > 0) && (
-            <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
-                Some of This Is Tax-Deductible
-              </h3>
-              <ul className="text-xs text-gray-600 dark:text-ink-50/65 space-y-1.5 mb-2">
-                {byKind.mortgage > 0 && (
-                  <li>
-                    <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.mortgage)}</span> mortgage interest —
-                    deductible on Schedule A. Use the exact amount from your lender&apos;s <b>1098 Box 1</b> (this estimate
-                    can drift from the official figure).
-                  </li>
-                )}
-                {byKind.student > 0 && (
-                  <li>
-                    <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.student)}</span> student loan interest —
-                    above-the-line adjustment, capped at <b>$2,500/yr</b>. Use your servicer&apos;s <b>1098-E</b> number.
-                  </li>
-                )}
-              </ul>
-              <Inline1098Form
-                taxYear={thisYear}
-                mortgageEstCents={byKind.mortgage}
-                studentEstCents={byKind.student}
-                mortgage1098Cents={taxInputs.mortgageInterest1098Cents}
-                student1098Cents={taxInputs.studentLoanInterest1098ECents}
-              />
-              <Link href="/app/taxes" className="block mt-3 text-xs font-semibold text-brand-green hover:underline">
-                Or open the full Tax Summary →
-              </Link>
-            </div>
+            <CollapsibleSection
+              title="Some of This Is Tax-Deductible"
+              tone="cream"
+              shadow={false}
+              className="overflow-hidden"
+              bodyClassName="px-5 pb-5"
+            >
+                <ul className="text-xs text-gray-600 dark:text-ink-50/65 space-y-1.5 mb-2">
+                  {byKind.mortgage > 0 && (
+                    <li>
+                      <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.mortgage)}</span> mortgage interest —
+                      deductible on Schedule A. Use the exact amount from your lender&apos;s <b>1098 Box 1</b> (this estimate
+                      can drift from the official figure).
+                    </li>
+                  )}
+                  {byKind.student > 0 && (
+                    <li>
+                      <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.student)}</span> student loan interest —
+                      above-the-line adjustment, capped at <b>$2,500/yr</b>. Use your servicer&apos;s <b>1098-E</b> number.
+                    </li>
+                  )}
+                </ul>
+                <Inline1098Form
+                  taxYear={thisYear}
+                  mortgageEstCents={byKind.mortgage}
+                  studentEstCents={byKind.student}
+                  mortgage1098Cents={taxInputs.mortgageInterest1098Cents}
+                  student1098Cents={taxInputs.studentLoanInterest1098ECents}
+                />
+                <Link href="/app/taxes" className="block mt-3 text-xs font-semibold text-brand-green hover:underline">
+                  Or open the full Tax Summary →
+                </Link>
+            </CollapsibleSection>
           )}
 
           {/* Stacked monthly bar chart by kind */}
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Last 13 Months</h2>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
-                {(["credit_card","mortgage","student","auto","other"] as InterestKind[]).map((k) => (
-                  byKind[k] > 0 && (
-                    <span key={k} className="flex items-center gap-1 text-gray-500 dark:text-ink-50/65">
-                      <span className={`w-2 h-2 rounded-sm ${KIND_META[k].barColor}`} />
-                      {KIND_META[k].label}
-                    </span>
-                  )
-                ))}
+          <CollapsibleSection
+            title="Last 13 Months"
+            className="overflow-hidden"
+            bodyClassName="px-5 pb-5"
+          >
+              <div className="flex items-center justify-end mb-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
+                  {(["credit_card","mortgage","student","auto","other"] as InterestKind[]).map((k) => (
+                    byKind[k] > 0 && (
+                      <span key={k} className="flex items-center gap-1 text-gray-500 dark:text-ink-50/65">
+                        <span className={`w-2 h-2 rounded-sm ${KIND_META[k].barColor}`} />
+                        {KIND_META[k].label}
+                      </span>
+                    )
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="flex items-end gap-1.5 h-32">
-              {monthly.length === 0 ? (
-                <p className="text-xs text-gray-400 italic">No data yet for this window.</p>
-              ) : monthly.map((m) => {
-                const stack = m.byKind;
-                const order: InterestKind[] = ["credit_card", "mortgage", "student", "auto", "other"];
-                return (
-                  <div key={m.ym} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
-                    <div
-                      className="w-full flex flex-col-reverse rounded-t-sm overflow-hidden"
-                      style={{ height: `${Math.max(2, (m.totalCents / maxMonth) * 100)}%` }}
-                      title={`${monthLabel(m.ym)}: ${fmt(m.totalCents)}`}
-                    >
-                      {order.map((k) => {
-                        const h = m.totalCents > 0 ? (stack[k] / m.totalCents) * 100 : 0;
-                        if (h === 0) return null;
-                        return <div key={k} className={KIND_META[k].barColor} style={{ height: `${h}%` }} />;
-                      })}
+              <div className="flex items-end gap-1.5 h-32">
+                {monthly.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic">No data yet for this window.</p>
+                ) : monthly.map((m) => {
+                  const stack = m.byKind;
+                  const order: InterestKind[] = ["credit_card", "mortgage", "student", "auto", "other"];
+                  return (
+                    <div key={m.ym} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                      <div
+                        className="w-full flex flex-col-reverse rounded-t-sm overflow-hidden"
+                        style={{ height: `${Math.max(2, (m.totalCents / maxMonth) * 100)}%` }}
+                        title={`${monthLabel(m.ym)}: ${fmt(m.totalCents)}`}
+                      >
+                        {order.map((k) => {
+                          const h = m.totalCents > 0 ? (stack[k] / m.totalCents) * 100 : 0;
+                          if (h === 0) return null;
+                          return <div key={k} className={KIND_META[k].barColor} style={{ height: `${h}%` }} />;
+                        })}
+                      </div>
+                      <span className="text-[10px] text-gray-400 truncate w-full text-center">{m.ym.slice(5)}</span>
                     </div>
-                    <span className="text-[10px] text-gray-400 truncate w-full text-center">{m.ym.slice(5)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                  );
+                })}
+              </div>
+          </CollapsibleSection>
 
           {/* Recent charges */}
           {txns.length > 0 && (
-            <Card bordered className="overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
-                Recent Interest Charges
-              </h2>
-              <div className="divide-y divide-stone-50 dark:divide-white/8">
+            <CollapsibleSection
+              title="Recent Interest Charges"
+              className="overflow-hidden"
+              summaryClassName="hover:bg-stone-50/60 dark:hover:bg-ink-750/40"
+              bodyClassName="border-t border-stone-100 dark:border-white/8 divide-y divide-stone-50 dark:divide-white/8"
+            >
                 {txns.slice(0, 12).map((t, i) => (
                   <div key={`${t.date}-${i}`} className="flex items-center gap-3 px-5 py-3">
                     <div className="flex-1 min-w-0">
@@ -407,8 +425,7 @@ export default async function InterestPage() {
                     <span className="text-sm font-semibold text-rose-600 shrink-0">{fmtCents(t.amountCents)}</span>
                   </div>
                 ))}
-              </div>
-            </Card>
+            </CollapsibleSection>
           )}
 
           {/* Action CTA — turn awareness into action */}

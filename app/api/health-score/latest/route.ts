@@ -16,7 +16,7 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { fallbackNarrative, type ScoreComponents } from "@/lib/health-score";
 import { generateHealthNarrative } from "@/lib/ai/health-narrative";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 
 export async function GET() {
   const user = await getApiUser();
@@ -24,30 +24,14 @@ export async function GET() {
 
   const env = await getEnvAsync();
 
-  // Budget Health Score is computed weekly per user, but since budgets +
-  // spend are household-shared (migration 0010 + recurring/forecast changes),
-  // every household member sees the same dashboard data. Show the most
-  // recent score from any member as the household's representative score.
-  const scope = await getHouseholdReadScope(user.id, env);
-  const sc = householdScopeSql(scope, "user_id");
-  const { results } = await env.DB_CORE
-    .prepare(
-      `SELECT user_id, score, score_date, components, narrative
-       FROM budget_health_scores
-       WHERE ${sc.whereClause}
-       ORDER BY score_date DESC
-       LIMIT 2`,
-    )
-    .bind(...sc.binds)
-    .all<{
-      user_id:    string;
-      score:      number;
-      score_date: string;
-      components: string;
-      narrative:  string | null;
-    }>();
+  // Budget Health Score is computed weekly per user, but budgets + spend are
+  // household-shared, so the household's deduped score history is the ONE
+  // representation every surface shows (lib/health-score-read — one row per
+  // week, viewer's own row preferred). [latest, previous] here are therefore
+  // two different WEEKS, never two members' rows for the same week.
+  const results = await getHouseholdScoreHistory(user.id, env, 2);
 
-  if (!results || results.length === 0) {
+  if (results.length === 0) {
     return jsonPrivate({
       score:         null,
       previousScore: null,
@@ -71,9 +55,9 @@ export async function GET() {
     // AI opt-out gates on the score row's OWNER (a household member may be
     // viewing) — the deterministic fallbackNarrative is persisted instead,
     // so the surface still renders.
-    narrative = (await isAiOptedOut(latest!.user_id, env))
+    narrative = (await isAiOptedOut(latest!.userId, env))
       ? fallbackNarrative(latest!.score)
-      : await generateHealthNarrative(env, latest!.user_id, latest!.score, components);
+      : await generateHealthNarrative(env, latest!.userId, latest!.score, components);
     // Best-effort write-back. Scope by (user_id, score_date) of the row we
     // read so a concurrent cron re-run can't clobber the wrong week. If the
     // write loses a race the worst case is a second cheap regeneration.
@@ -82,7 +66,7 @@ export async function GET() {
         `UPDATE budget_health_scores SET narrative = ?
          WHERE user_id = ? AND score_date = ? AND narrative IS NULL`,
       )
-      .bind(narrative, latest!.user_id, latest!.score_date)
+      .bind(narrative, latest!.userId, latest!.scoreDate)
       .run()
       .catch(() => { /* non-fatal — narrative still returned to the caller */ });
   }
@@ -94,6 +78,6 @@ export async function GET() {
     delta:         previous ? latest!.score - previous.score : null,
     narrative,
     components,
-    scoreDate:     latest!.score_date,
+    scoreDate:     latest!.scoreDate,
   }, { maxAge: 600, staleWhileRevalidate: 21600 });
 }

@@ -32,7 +32,9 @@ import {
   DateField,
   EmptyState,
   ErrorState,
+  FAB,
   NoteCard,
+  SegmentedControl,
   useToast,
 } from "@/components/ui";
 import { SessionNotesListSkeleton } from "@/components/skeletons";
@@ -272,24 +274,7 @@ export default function ClientNotesScreen() {
       )}
 
       {/* New note FAB */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="New note"
-        onPress={openNewNote}
-        className="absolute bottom-5 right-5 items-center justify-center rounded-full active:opacity-90"
-        style={{
-          width: 56,
-          height: 56,
-          backgroundColor: colors.primary,
-          shadowColor: colors.shadow,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.2,
-          shadowRadius: 6,
-          elevation: 5,
-        }}
-      >
-        <Text className="font-sans text-2xl text-white">＋</Text>
-      </Pressable>
+      <FAB icon="＋" onPress={openNewNote} accessibilityLabel="New note" />
 
       {/* Composer sheet */}
       <BottomSheet isOpen={sheetOpen} onClose={() => setSheetOpen(false)} snapPoints={[0.9, 0.95]}>
@@ -298,29 +283,14 @@ export default function ClientNotesScreen() {
             {editingNote ? "Edit note" : "New session note"}
           </Text>
           <ScrollView keyboardShouldPersistTaps="handled" className="flex-1">
-            {/* Session type — segmented control */}
-            <View className="mb-3 flex-row overflow-hidden rounded-xl border border-border">
-              {SESSION_TYPES.map((t) => (
-                <Pressable
-                  key={t}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: draftType === t }}
-                  onPress={() => setDraftType(t)}
-                  className="flex-1 items-center justify-center"
-                  style={{
-                    minHeight: MIN_TOUCH_TARGET,
-                    backgroundColor: draftType === t ? colors.primary : colors.surface,
-                  }}
-                >
-                  <Text
-                    className="px-1 text-center font-sans text-xs font-medium"
-                    style={{ color: draftType === t ? colors.onPrimary : colors.foreground }}
-                    numberOfLines={1}
-                  >
-                    {SESSION_TYPE_LABELS[t]}
-                  </Text>
-                </Pressable>
-              ))}
+            {/* Session type */}
+            <View className="mb-3">
+              <SegmentedControl
+                options={SESSION_TYPES.map((t) => ({ value: t, label: SESSION_TYPE_LABELS[t] }))}
+                value={draftType}
+                onChange={setDraftType}
+                accessibilityLabel="Session type"
+              />
             </View>
 
             {/* Session date */}

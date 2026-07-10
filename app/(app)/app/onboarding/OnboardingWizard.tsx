@@ -301,7 +301,10 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
           >
             <div>
               <Heading level={3} as="h2" className="mb-1">Tell Us About Yourself</Heading>
-              <p className="text-sm text-gray-500 dark:text-ink-50/65">This helps personalize your financial picture.</p>
+              <p className="text-sm text-gray-500 dark:text-ink-50/65">
+                This helps personalize your financial picture. Only your name is required —
+                everything else on this step is optional.
+              </p>
             </div>
 
             <div>
@@ -446,21 +449,25 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   Add your checking, savings, credit cards, and loans to see your full financial picture. You can enter them manually now, or your coach may connect them via Plaid.
                 </div>
 
-                {/* Plaid explanation — what it is, what it does, what it never sees */}
-                <details className="bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-200 dark:border-blue-800/40 overflow-hidden group">
+                {/* Plaid explanation — what it is, what it does, what it never sees.
+                    Restyled to the flow's neutral card idiom (stone/ink surface,
+                    rounded-xl, border, p-4 — matching the sibling card above and
+                    the step-0 "Before We Begin" card) instead of a one-off blue
+                    callout (2026-07-10 UI audit). Still collapsible. */}
+                <details className="bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5 overflow-hidden group">
                   <summary className="p-4 cursor-pointer list-none flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1">About Plaid bank connections</p>
-                      <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                      <p className="text-xs font-semibold text-gray-700 dark:text-ink-50 mb-1">About Plaid bank connections</p>
+                      <p className="text-xs text-gray-500 dark:text-ink-50/65 leading-relaxed">
                         If your coach connects your bank, we use Plaid — a service that powers Venmo, Robinhood, and 8,000+ apps.
                       </p>
                     </div>
-                    <span className="text-blue-700 dark:text-blue-400 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
+                    <span className="text-gray-400 dark:text-ink-50/50 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
                   </summary>
 
-                  <div className="px-4 pb-4 space-y-3 text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                  <div className="px-4 pb-4 space-y-3 text-xs text-gray-500 dark:text-ink-50/65 leading-relaxed border-t border-stone-200 dark:border-white/5 pt-3">
                     <div>
-                      <p className="font-semibold mb-1">What is Plaid?</p>
+                      <p className="font-semibold text-gray-700 dark:text-ink-50 mb-1">What is Plaid?</p>
                       <p>
                         Plaid is a regulated financial-data network that lets you securely share read-only access to your bank
                         accounts with apps you choose. It&apos;s used by major banks, brokers, and budgeting apps.
@@ -468,7 +475,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     </div>
 
                     <div>
-                      <p className="font-semibold mb-1">Why we need bank access</p>
+                      <p className="font-semibold text-gray-700 dark:text-ink-50 mb-1">Why we need bank access</p>
                       <p>
                         With Plaid, your transactions and balances sync automatically — no manual entry, no spreadsheets.
                         Your coach can see the same picture you do, so coaching sessions focus on decisions rather than data entry.
@@ -476,7 +483,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     </div>
 
                     <div>
-                      <p className="font-semibold mb-1">What we receive</p>
+                      <p className="font-semibold text-gray-700 dark:text-ink-50 mb-1">What we receive</p>
                       <ul className="list-disc list-inside space-y-0.5 ml-1">
                         <li>Account names, types, and balances</li>
                         <li>Transaction history (date, amount, merchant)</li>
@@ -485,7 +492,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     </div>
 
                     <div>
-                      <p className="font-semibold mb-1">What we never see</p>
+                      <p className="font-semibold text-gray-700 dark:text-ink-50 mb-1">What we never see</p>
                       <ul className="list-disc list-inside space-y-0.5 ml-1">
                         <li>Your bank username or password — those go directly to Plaid</li>
                         <li>The ability to move money — Plaid grants read-only access</li>
@@ -494,7 +501,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     </div>
 
                     <div>
-                      <p className="font-semibold mb-1">Control</p>
+                      <p className="font-semibold text-gray-700 dark:text-ink-50 mb-1">Control</p>
                       <p>
                         You can disconnect any bank from your Accounts page at any time — instantly revoking access at Plaid
                         and deleting the synced data. Deleting your account does the same automatically.
@@ -502,9 +509,9 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     </div>
 
                     <div className="pt-1">
-                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-500 underline hover:text-blue-800 dark:hover:text-blue-300">
+                      <TextLink href="/privacy" external underline>
                         Read our full Privacy Policy →
-                      </a>
+                      </TextLink>
                     </div>
                   </div>
                 </details>

@@ -111,6 +111,29 @@ them safe and cheap.
   New Claude-tier features pin their Workers-AI model IDs in
   [lib/ai/models.ts](../lib/ai/models.ts) (reasoning/summarize/classify roles);
   pre-existing features keep their per-feature `MODEL` constants.
+  **Breaker coverage is complete as of 2026-07-10:** three previously-unguarded
+  single-call surfaces now run under `withAiBudget` — winback day-7
+  ([src/workers/cron/winback.ts](../src/workers/cron/winback.ts), which
+  previously bypassed the AI Gateway entirely and now also carries
+  `aiRunGatewayOpts("winback_day7", 86400)`), monthly-report's `aiOneSentence`
+  ([lib/reports/monthly.ts](../lib/reports/monthly.ts)), and nudge's subject
+  generator ([src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts)) — the
+  latter two were already gateway-routed and only gained the breaker. A new
+  unguarded `ai.run`/`env.AI.run` call site is a review defect.
+- **AI Gateway caching is EXACT-match, not semantic (clarified 2026-07-10).**
+  The gateway caches on a hash of the entire request body — any change to a
+  batched prompt (one new transaction joining a 20-row mapping batch) is a
+  full cache miss, never a partial hit. Don't design prompts assuming fuzzy
+  reuse. This is why the per-method mappers carry a **negative cache**
+  (2026-07-10): `recentlyFailedMapIds`/`recordFailedMapIds` in
+  [lib/budget-methods/categorize-shared.ts](../lib/budget-methods/categorize-shared.ts)
+  (KV `mapfail:<method>:<writerId>`, 48h TTL, ≤2 KV ops per mapping pass)
+  keep below-confidence transactions out of the next batch instead of
+  re-billing them on every dashboard view; only recorded when the AI pass
+  genuinely ran (`aiRan`) so a transient batch failure never poisons it, and
+  keyed on writerId (not ownerId) so concurrent household fan-out doesn't race.
+  The custom method's coach-override re-judgment (`recategorizeRecentTransactions`)
+  deliberately bypasses it — a bucket-set change re-judges immediately.
 - **Per-user cron narratives must be lazy.** The budget-health narrative is
   generated on first `/api/health-score/latest` read and persisted
   (`UPDATE … WHERE narrative IS NULL`, scoped by user_id+score_date), NOT for

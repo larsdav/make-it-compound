@@ -2,20 +2,23 @@
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useTransition } from "react";
+import SegmentedControl from "@/components/ui/SegmentedControl";
 
-const OPTIONS: Array<{ value: "month" | "90d" | "year"; label: string }> = [
+type MerchantRange = "month" | "90d" | "year";
+
+const OPTIONS: Array<{ value: MerchantRange; label: string }> = [
   { value: "month", label: "This Month" },
   { value: "90d",   label: "90 Days" },
   { value: "year",  label: "This Year" },
 ];
 
-export default function MerchantRangeToggle({ value }: { value: "month" | "90d" | "year" }) {
+export default function MerchantRangeToggle({ value }: { value: MerchantRange }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  function select(next: "month" | "90d" | "year") {
+  function select(next: MerchantRange) {
     if (next === value) return;
     const usp = new URLSearchParams(params);
     if (next === "month") usp.delete("merchants");
@@ -26,31 +29,12 @@ export default function MerchantRangeToggle({ value }: { value: "month" | "90d" 
   }
 
   return (
-    <div
-      role="tablist"
-      aria-label="Top merchants time range"
-      className="inline-flex rounded-lg border border-stone-200 dark:border-white/5 bg-stone-50 dark:bg-ink-750 p-0.5"
-    >
-      {OPTIONS.map((o) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => select(o.value)}
-            disabled={isPending}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-              active
-                ? "bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 shadow-sm"
-                : "text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50"
-            } disabled:opacity-60`}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedControl<MerchantRange>
+      label="Top merchants time range"
+      size="sm"
+      options={OPTIONS.map((o) => ({ ...o, disabled: isPending }))}
+      value={value}
+      onChange={select}
+    />
   );
 }

@@ -39,3 +39,11 @@ export { TrendChip, type TrendChipProps } from "./TrendChip";
 export { StatePickerSheet, type StatePickerSheetProps } from "./StatePickerSheet";
 // ── Engagement primitives ──
 export { Celebration, type CelebrationProps } from "./Celebration";
+// ── Shared single-select / list-row primitives ──
+export { SegmentedControl, type SegmentedControlProps, type SegmentedControlOption } from "./SegmentedControl";
+export { Chip, type ChipProps } from "./Chip";
+export { SectionLabel, type SectionLabelProps } from "./SectionLabel";
+export { SettingsRow, SettingsSection, type SettingsRowProps, type SettingsSectionProps } from "./SettingsRow";
+export { FAB, type FABProps } from "./FAB";
+export { DismissButton, type DismissButtonProps } from "./DismissButton";
+export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from "./InlineAlert";

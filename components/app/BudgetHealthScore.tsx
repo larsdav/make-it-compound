@@ -10,6 +10,7 @@
  */
 
 import { brand, lightTokens } from "@/lib/brand";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
@@ -134,13 +135,21 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
             {narrative && (
               <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
             )}
-            <button
-              type="button"
-              onClick={() => setExpanded(true)}
-              className="self-start mt-2 text-xs font-semibold text-brand-green dark:text-brand-gold-light underline underline-offset-2 hover:opacity-100 opacity-80 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-current rounded transition-opacity"
-            >
-              Show more →
-            </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                className="self-start text-xs font-semibold text-brand-green dark:text-brand-gold-light underline underline-offset-2 hover:opacity-100 opacity-80 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-current rounded transition-opacity"
+              >
+                Show more →
+              </button>
+              <Link
+                href="/app/progress"
+                className="self-start text-xs font-semibold text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-brand-black dark:hover:text-ink-50 focus:outline-none focus:ring-2 focus:ring-current rounded transition-colors"
+              >
+                See full history →
+              </Link>
+            </div>
           </div>
         </div>
       </Card>

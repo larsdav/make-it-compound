@@ -26,7 +26,7 @@ import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
 import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { partitionAbstained } from "@/lib/budget-methods/merchant-automap";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
-import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
+import { runMappingBatch, recentlyFailedMapIds, recordFailedMapIds } from "@/lib/budget-methods/categorize-shared";
 import { logger } from "@/lib/log";
 import {
   buildCustomMappingPrompt,
@@ -73,18 +73,22 @@ export async function mapTransactionsToCustomBuckets(
   env: CompoundEnv,
   transactions: CustomPromptTxn[],
   buckets: CustomPromptBucket[],
-): Promise<{ results: Map<string, CustomMappingResult>; aiRan: boolean }> {
+): Promise<{ results: Map<string, CustomMappingResult>; aiRan: boolean; respondedIds: Set<string> }> {
   // aiRan distinguishes "the model ran and produced a confident-free result"
   // (a real degradation signal) from "the model never ran" — budget exhausted
   // or every batch threw (already logged as batch_failed). The caller gates
   // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
+  // respondedIds tracks WHICH ids belonged to a batch that returned a parseable
+  // response — with parallel batches, aiRan=true only proves SOME batch ran, so
+  // the negative-cache write must key off per-id membership, not the flag.
   const results = new Map<string, CustomMappingResult>();
+  const respondedIds = new Set<string>();
   for (const t of transactions) results.set(t.id, { bucketId: null, confidence: 0 });
-  if (transactions.length === 0 || buckets.length === 0) return { results, aiRan: false };
+  if (transactions.length === 0 || buckets.length === 0) return { results, aiRan: false, respondedIds };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return { results, aiRan: false };
+    return { results, aiRan: false, respondedIds };
   }
 
   let aiRan = false;
@@ -103,6 +107,7 @@ export async function mapTransactionsToCustomBuckets(
         responseFormat,
       });
       aiRan = true; // the model call returned (vs. threw / was skipped)
+      for (const t of batch) respondedIds.add(t.id);
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -138,7 +143,7 @@ export async function mapTransactionsToCustomBuckets(
     }
   }));
 
-  return { results, aiRan };
+  return { results, aiRan, respondedIds };
 }
 
 /**
@@ -206,9 +211,20 @@ export async function mapUnmappedToCustomBuckets(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; bucketId: string; confidence: number; source: CustomMappingSource }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
-    const { results: mapped, aiRan } = await mapTransactionsToCustomBuckets(
+    // Negative cache (2026-07-10, categorize-shared.ts): exclude ids that
+    // stayed below threshold on a recent pass BEFORE building this batch —
+    // see the zero-based categorizer for the full rationale. Note this is
+    // orthogonal to the snapshot-vs-live-template distinction above: a coach
+    // override triggers a SEPARATE one-shot recategorizeRecentTransactions
+    // pass (lib/budget-methods/custom/recategorize.ts) that calls the batch
+    // mapper directly and never touches this cache, so a bucket-set change
+    // re-judges immediately rather than waiting out the 48h TTL.
+    const stillFailing = await recentlyFailedMapIds(env, "custom", writerId);
+    const toAttempt = remaining.filter((t) => !stillFailing.has(t.id));
+
+    const { results: mapped, aiRan, respondedIds } = await mapTransactionsToCustomBuckets(
       env,
-      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      toAttempt.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       buckets,
     );
 
@@ -226,6 +242,14 @@ export async function mapUnmappedToCustomBuckets(
         err: new Error("custom mapping pass wrote 0 mappings"),
         fingerprint: ["ai_confidence_degradation", "custom"],
       });
+    }
+    // Only ids from a batch that actually ran are eligible for the negative
+    // cache — a parse failure / thrown batch must never poison it.
+    if (aiRan) {
+      const newlyFailed = toAttempt
+        .map((t) => t.id)
+        .filter((id) => respondedIds.has(id) && !mapped.get(id)?.bucketId);
+      await recordFailedMapIds(env, "custom", writerId, stillFailing, newlyFailed);
     }
     await dbInsertAiCustomMappings(env.DB_CORE, writerId, inserts);
   }

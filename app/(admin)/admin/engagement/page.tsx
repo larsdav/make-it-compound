@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getActiveUserCounts, getDailyActiveSeries, getWeeklyRetentionCohorts } from "@/lib/analytics/activity";
-import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Admin · Engagement",
@@ -48,14 +49,11 @@ export default async function EngagementPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <Heading level={1}>Engagement</Heading>
-        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2 max-w-2xl">
-          Active users and signup-cohort retention, from the activity ledger. A reflective view for the
-          founder — not a customer-facing surface.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Admin"
+        title="Engagement"
+        description="Active users and signup-cohort retention, from the activity ledger. A reflective view for the founder — not a customer-facing surface."
+      />
 
       {/* ── DAU / WAU / MAU ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
@@ -88,14 +86,17 @@ export default async function EngagementPage() {
             </p>
             <div className="flex items-end gap-[3px] h-32" aria-hidden="true">
               {series.map((d) => (
-                <div
+                <ProgressBar
                   key={d.day}
-                  className="flex-1 h-full flex flex-col-reverse overflow-hidden rounded-t-[3px] bg-stone-100 dark:bg-ink-750"
-                  title={`${formatDay(d.day)} — ${d.count} active (${d.webCount} web, ${d.mobileCount} mobile)`}
-                >
-                  <div className="w-full bg-brand-green dark:bg-pine-deep" style={{ height: `${(d.webCount / maxDaily) * 100}%` }} />
-                  <div className="w-full bg-brand-gold" style={{ height: `${(d.mobileCount / maxDaily) * 100}%` }} />
-                </div>
+                  orientation="vertical"
+                  max={maxDaily}
+                  className="flex-1 h-full"
+                  segments={[
+                    { value: d.webCount, className: "bg-brand-green dark:bg-pine-deep", label: `${d.webCount} web` },
+                    { value: d.mobileCount, className: "bg-brand-gold", label: `${d.mobileCount} mobile` },
+                  ]}
+                  aria-label={`${formatDay(d.day)} — ${d.count} active (${d.webCount} web, ${d.mobileCount} mobile)`}
+                />
               ))}
             </div>
             <div className="flex justify-between text-xs text-gray-400 mt-2" aria-hidden="true">

@@ -7,6 +7,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { decryptAccountMask, decryptHomeValueAddress, isEncrypted } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
+import ConnectBankHeaderButton from "./ConnectBankHeaderButton";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
@@ -255,7 +256,9 @@ export default async function AccountsPage() {
 
   return (
     <PageShell width="standard" className="space-y-6">
-      <PageHeader eyebrow="Money" title="Your Accounts" />
+      {/* The primary "Connect a Bank" CTA rides the header action slot like
+          Transactions/Analytics; the empty state below keeps its own copy. */}
+      <PageHeader eyebrow="Money" title="Your Accounts" action={<ConnectBankHeaderButton />} />
 
       <div className="space-y-2 sm:space-y-3">
         {/* Featured net-worth card with 30-day trend — the single most

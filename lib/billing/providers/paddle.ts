@@ -19,6 +19,7 @@
 import {
   SeatPaymentDeclinedError,
   SeatTrialBlockedError,
+  type ApplyReferralDiscountResult,
   type BillingPriceRefKey,
   type BillingProvider,
   type CanonicalBillingEvent,
@@ -220,6 +221,8 @@ interface PaddleSubscription {
   current_billing_period?: { ends_at?: string | null } | null;
   scheduled_change?: { action?: string; effective_at?: string | null } | null;
   custom_data?: Record<string, string> | null;
+  /** Paddle subs carry at most ONE discount; non-null = the slot is occupied. */
+  discount?: { id?: string | null } | null;
 }
 
 // A transaction (for prorated refunds). `details.line_items[].totals.total` is
@@ -541,7 +544,24 @@ export class PaddleBillingProvider implements BillingProvider {
   // free; annual gets the prorated 1/12 — the D2 decision) and attach it
   // effective from the next billing period. Not checkout-enabled — it can
   // only ever be attached server-side here.
-  async applyReferralDiscount(subscriptionRef: string, plan: "monthly" | "annual"): Promise<void> {
+  async applyReferralDiscount(
+    subscriptionRef: string,
+    plan: "monthly" | "annual",
+  ): Promise<ApplyReferralDiscountResult> {
+    // A Paddle subscription holds ONE discount — PATCHing a new one REPLACES
+    // whatever is attached (a recurring checkout promo, an earlier unused
+    // referral reward), destroying it once this one-time discount is consumed.
+    // An occupied slot therefore resolves as skipped, never overwrites; the
+    // caller records the missed side and words the notification honestly.
+    const sub = await paddleApi<PaddleSubscription>(`/subscriptions/${subscriptionRef}`);
+    if (sub.discount) {
+      log.info("paddle_referral_discount_skipped_existing", {
+        subscriptionRef,
+        existingDiscountId: sub.discount.id ?? null,
+      });
+      return { applied: false, skippedReason: "existing_discount" };
+    }
+
     const discount = await paddleApi<{ id: string }>("/discounts", {
       method: "POST",
       body: JSON.stringify({
@@ -558,6 +578,7 @@ export class PaddleBillingProvider implements BillingProvider {
         discount: { id: discount.id, effective_from: "next_billing_period" },
       }),
     });
+    return { applied: true };
   }
 
   // Switch the plan price in place. Paddle PATCH replaces items[], so we GET the

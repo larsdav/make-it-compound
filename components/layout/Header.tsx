@@ -61,14 +61,17 @@ export default function Header() {
 
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
+              {/* Single primary CTA — "Try It Free" is demoted to a ghost
+                  text link (2026-07-10 UI audit) so the two CTAs aren't the
+                  same visual weight. */}
               <div className="hidden lg:block">
-                <Button href="/coaches/apply" variant="accent" size="sm">
-                  Apply as a Coach
+                <Button href="/signup" variant="ghost" size="sm">
+                  Try It Free
                 </Button>
               </div>
               <div className="hidden lg:block">
-                <Button href="/signup" variant="secondary" size="sm">
-                  Try It Free
+                <Button href="/coaches/apply" variant="accent" size="sm">
+                  Apply as a Coach
                 </Button>
               </div>
               <button
@@ -119,9 +122,10 @@ export default function Header() {
               >
                 Apply as a Coach
               </Button>
+              {/* Demoted to a ghost text link — see desktop nav comment above. */}
               <Button
                 href="/signup"
-                variant="secondary"
+                variant="ghost"
                 size="md"
                 className="w-full"
                 onClick={() => setMobileOpen(false)}

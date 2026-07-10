@@ -4,8 +4,12 @@
  * GET /api/progress for mobile), per the REST-mirror contract.
  *
  * Streak semantics are TOLERANCE-BANDED (2026-07-09 engagement audit):
- *   • Green weeks — consecutive `budget_health_scores` rows at 70+. Weeks
- *     with no row (cron gap, pre-signup) pause a run, never zero it.
+ *   • Green weeks — consecutive score weeks at 70+. Weeks with no row
+ *     (cron gap, pre-signup) pause a run, never zero it. Score weeks come
+ *     from the shared HOUSEHOLD resolver (lib/health-score-read — one row
+ *     per week, viewer's own row preferred), the same source the dashboard
+ *     card reads, so Progress and the dashboard can never show different
+ *     scores (the 2026-07-10 47-vs-79 report).
  *   • Months under budget — a completed month counts when it had a budget
  *     (≥1 `budgets` row) and total budget-judgment spend ≤ total envelope
  *     (amount + rollover). Months with NO budget rows are unknown → pause.
@@ -22,12 +26,16 @@
  * the health score is computed weekly for every method.
  *
  * Cached per user in KV (6h TTL) — a reflective surface, not a live one.
+ * Score writes bust it eagerly: scoreOneUser (weekly cron + on-demand
+ * /api/health-score/compute) calls invalidateProgressCache for every
+ * household member, so a fresh score never lags here behind the dashboard.
  * Badge evaluation runs on every cache MISS and grants silently
  * (lib/achievements — see the noise rationale there).
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
@@ -44,7 +52,9 @@ const WINS_LIMIT = 12;
 const MONTH_WINDOW = 12; // completed months judged for the under-budget streak
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
 
-const cacheKey = (userId: string) => `progress:${userId}:v1`;
+// v2: scoreHistory switched from user-scoped rows to the shared household
+// resolver (2026-07-10) — bumped so stale user-scoped payloads age out.
+const cacheKey = (userId: string) => `progress:${userId}:v2`;
 
 /** Bust the cached progress payload — call after an out-of-band badge grant
  *  (celebration seams, net-worth cron) so the shelf doesn't lag the moment
@@ -202,15 +212,11 @@ export async function computeProgressForUser(
   userId: string,
   env: CompoundEnv,
 ): Promise<ProgressData> {
-  const [scoresRes, winsRes, profileRow, setupRow, statsRow, monthsUnderBudget] =
+  const [scoreRows, winsRes, profileRow, setupRow, statsRow, monthsUnderBudget] =
     await Promise.all([
-      env.DB_CORE
-        .prepare(
-          `SELECT score_date, score FROM budget_health_scores
-           WHERE user_id = ? ORDER BY score_date DESC LIMIT ?`,
-        )
-        .bind(userId, SCORE_HISTORY_WEEKS)
-        .all<{ score_date: string; score: number }>(),
+      // Household-deduped, newest-first — the same resolver the dashboard
+      // card reads, so the two surfaces always show the same score.
+      getHouseholdScoreHistory(userId, env, SCORE_HISTORY_WEEKS),
       env.DB_CORE
         .prepare(
           `SELECT week_start, win_type, win_title, win_narrative
@@ -249,8 +255,8 @@ export async function computeProgressForUser(
       computeMonthsUnderBudget(userId, env),
     ]);
 
-  const scoreHistory = (scoresRes.results ?? [])
-    .map((r) => ({ weekStart: r.score_date, score: r.score }))
+  const scoreHistory = scoreRows
+    .map((r) => ({ weekStart: r.scoreDate, score: r.score }))
     .reverse();
   const greenRuns = computeRuns(scoreHistory.map((s) => s.score >= GREEN_SCORE_THRESHOLD));
   const currentScore = scoreHistory.at(-1)?.score ?? null;

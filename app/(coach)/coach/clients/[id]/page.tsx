@@ -28,6 +28,8 @@ import { coachCanUsePayments } from "@/lib/coach/payments-access";
 import AssignmentsPanel from "@/components/coach/AssignmentsPanel";
 import SessionNavBar from "@/components/coach/SessionNavBar";
 import Card from "@/components/ui/Card";
+import Badge from "@/components/ui/Badge";
+import CollapsibleSection from "@/components/coach/CollapsibleSection";
 import { listAssignmentsForCoach } from "@/lib/coach/assignments";
 
 export const metadata: Metadata = {
@@ -110,6 +112,19 @@ export default async function CoachClientPage({
     ? false
     : await coachCanUsePayments(user.id).catch(() => false);
 
+  // Urgency signals for the collapsed sidebar sections (all three groups
+  // default closed by design — CollapsibleSection — so each needs a badge
+  // count + an auto-open cue when it holds something actionable, otherwise
+  // the panel silently hides work the coach needs to see).
+  const outstandingInvoiceCount = clientInvoices.filter(
+    (inv) => inv.status === "sent" || inv.status === "overdue",
+  ).length;
+  const pendingAssignmentCount = assignments.filter((a) => a.status === "open").length;
+  const pendingProposalCount = goalProposals.filter((p) => p.status === "proposed").length;
+  const pendingActionCount = pendingAssignmentCount + pendingProposalCount;
+  const sessionOverdue = !!cadence?.nextSessionAt && new Date(cadence.nextSessionAt) <= new Date();
+  const sessionPrepBadgeCount = discussionPoints.length;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="min-w-0">
@@ -123,43 +138,76 @@ export default async function CoachClientPage({
         />
       </div>
       <aside className="lg:sticky lg:top-20 self-start space-y-4">
-        <SessionNavBar customerId={customerId} readOnly={!!access.isAdminBypass} />
-        <DiscussionPointsCard customerId={customerId} initialPoints={discussionPoints} />
-        {seatUsage && (
-          <SponsorshipPanel
+        <CollapsibleSection
+          title="Session prep"
+          defaultOpen={sessionPrepBadgeCount > 0 || sessionOverdue}
+          badge={
+            sessionPrepBadgeCount > 0 ? (
+              <Badge size="xs" variant="neutral-outline">{sessionPrepBadgeCount}</Badge>
+            ) : sessionOverdue ? (
+              <Badge size="xs" variant="rose-outline">Overdue</Badge>
+            ) : undefined
+          }
+        >
+          <SessionNavBar customerId={customerId} readOnly={!!access.isAdminBypass} />
+          <DiscussionPointsCard customerId={customerId} initialPoints={discussionPoints} />
+          <CadencePanel
             customerId={customerId}
-            initialSponsored={sponsored}
-            initialUsage={seatUsage}
+            initialCadence={cadence?.cadence ?? null}
+            initialNextAt={cadence?.nextSessionAt ?? null}
             readOnly={!!access.isAdminBypass}
           />
-        )}
-        <OutstandingInvoicesPanel
-          customerId={customerId}
-          invoices={clientInvoices}
-          services={coachServices}
-          readOnly={!!access.isAdminBypass}
-          locked={!access.isAdminBypass && !canBillClient}
-        />
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="Money & billing"
+          defaultOpen={outstandingInvoiceCount > 0}
+          badge={
+            outstandingInvoiceCount > 0 ? (
+              <Badge size="xs" variant="rose-outline">{outstandingInvoiceCount} due</Badge>
+            ) : undefined
+          }
+        >
+          {seatUsage && (
+            <SponsorshipPanel
+              customerId={customerId}
+              initialSponsored={sponsored}
+              initialUsage={seatUsage}
+              readOnly={!!access.isAdminBypass}
+            />
+          )}
+          <OutstandingInvoicesPanel
+            customerId={customerId}
+            invoices={clientInvoices}
+            services={coachServices}
+            readOnly={!!access.isAdminBypass}
+            locked={!access.isAdminBypass && !canBillClient}
+          />
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="Assignments & goals"
+          defaultOpen={pendingActionCount > 0}
+          badge={
+            pendingActionCount > 0 ? (
+              <Badge size="xs" variant="amber">{pendingActionCount} pending</Badge>
+            ) : undefined
+          }
+        >
+          <AssignmentsPanel
+            customerId={customerId}
+            initialAssignments={assignments}
+            readOnly={!!access.isAdminBypass}
+          />
+
+          <GoalProposalsPanel
+            customerId={customerId}
+            initialProposals={goalProposals}
+            readOnly={!!access.isAdminBypass}
+          />
+        </CollapsibleSection>
+
         <ActionItemsPanel customerId={customerId} initialItems={actionItems} />
-
-        <AssignmentsPanel
-          customerId={customerId}
-          initialAssignments={assignments}
-          readOnly={!!access.isAdminBypass}
-        />
-
-        <GoalProposalsPanel
-          customerId={customerId}
-          initialProposals={goalProposals}
-          readOnly={!!access.isAdminBypass}
-        />
-
-        <CadencePanel
-          customerId={customerId}
-          initialCadence={cadence?.cadence ?? null}
-          initialNextAt={cadence?.nextSessionAt ?? null}
-          readOnly={!!access.isAdminBypass}
-        />
 
         {!access.isAdminBypass && (
           <>

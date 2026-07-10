@@ -13,12 +13,14 @@ import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import SmartSearchResults from "./SmartSearchResults";
 import ActionsMenu from "./ActionsMenu";
 import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
+import AttentionStack, { type AttentionItem } from "./AttentionStack";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 import { getRecurringMerchantBadges } from "@/lib/recurring";
@@ -470,8 +472,91 @@ export default async function TransactionsPage({
     }
   }
 
+  // ── "Attention" slot (UI consolidation) ───────────────────────────────
+  // Up to five independent banners used to stack above the list. Bundle
+  // them into one AttentionStack in priority order — only the top-priority
+  // item that actually has something to show is visible by default, the
+  // rest sit behind a "+N more suggestions" toggle. Each item's own
+  // render/visibility logic is unchanged; only where/how they're displayed
+  // changes.
+  //
+  // Four of these five are only ever pushed once the server already knows
+  // they're non-empty (the `if` guard above each push IS the emptiness
+  // check) — so they carry `known: true` and AttentionStack trusts that
+  // outright instead of measuring the DOM, killing the stacked hydration
+  // flash for the common case. SuggestedTransfersCard is the one exception:
+  // it fetches its own data client-side, so its emptiness genuinely isn't
+  // known here — it's left `known` unset and AttentionStack falls back to
+  // measuring it (pre-paint) like before.
+  const attentionItems: AttentionItem[] = [];
+  if (q) {
+    // SmartSearchResults streams its results in client-side after mount —
+    // there's nothing to measure at hydration time, so an active search
+    // always claims the top slot per the priority order.
+    attentionItems.push({ key: "smart-search", forceVisible: true, node: <SmartSearchResults query={q} /> });
+  }
+  if (uncategorizedCount > 0 && category !== "uncategorized") {
+    attentionItems.push({
+      key: "uncategorized-nudge",
+      known: true,
+      node: (
+        <Link
+          href={`/app/transactions?${new URLSearchParams({
+            ...(from && to ? { from, to } : crossMonth ? { all: "1" } : { month: activeMonth }),
+            ...(account ? { account } : {}),
+            category: "uncategorized",
+          }).toString()}`}
+          className="block hover:opacity-90 transition-opacity"
+        >
+          <Alert variant="warning" icon={<span className="text-base" aria-hidden="true">🏷️</span>}>
+            <div className="flex items-center justify-between gap-3">
+              <span>
+                <span className="font-semibold">{uncategorizedCount}</span>{" "}
+                transaction{uncategorizedCount === 1 ? "" : "s"} need{uncategorizedCount === 1 ? "s" : ""} a category
+              </span>
+              <span className="text-sm font-semibold shrink-0">Review →</span>
+            </div>
+          </Alert>
+        </Link>
+      ),
+    });
+  }
+  attentionItems.push({ key: "suggested-transfers", node: <SuggestedTransfersCard userId={userId} /> });
+  if (topSuggestion) {
+    attentionItems.push({
+      key: "suggestion-banner",
+      known: true,
+      node: (
+        <SuggestionBanner
+          merchantLabel={topSuggestion.merchantLabel}
+          categoryName={topSuggestion.categoryName}
+          categoryId={topSuggestion.categoryId}
+          ids={topSuggestion.ids}
+        />
+      ),
+    });
+  }
+  if (txns.some((t) => t.ai_confidence === "low") && !dismissedHints.has(HINT_KEYS.lowAiConfidence)) {
+    attentionItems.push({
+      key: "low-ai-hint",
+      known: true,
+      node: (
+        <ProactiveHint
+          hintKey={HINT_KEYS.lowAiConfidence}
+          tone="info"
+          title="The ✨ Check category badge means we want a second opinion"
+          learnMoreHref="/help/categorization-rules"
+        >
+          A few of your transactions are flagged for review. The auto-categorizer
+          wasn&apos;t sure, so we&apos;re asking you. Tap the category and pick the right one
+          — Compound will remember the merchant and skip the guess next time.
+        </ProactiveHint>
+      ),
+    });
+  }
+
   return (
-    <PageShell width="standard">
+    <PageShell width="standard" className="space-y-6">
       <PageHeader
         eyebrow="Money"
         title="Transaction History"
@@ -500,63 +585,10 @@ export default async function TransactionsPage({
         activeTo={to ?? ""}
       />
 
-      {/* Semantic "smart matches" — method-scoped Vectorize search that
-          catches what the keyword filter can't (raw Plaid merchant strings).
-          Enhancement only: renders nothing on failure. */}
-      {q && <SmartSearchResults query={q} />}
-
-      {/* First-time "what is this badge?" hint. Fires when the user first
-          sees the ✨ Check category badge on this page. Dismissed
-          permanently once they get it. */}
-      {txns.some((t) => t.ai_confidence === "low") && !dismissedHints.has(HINT_KEYS.lowAiConfidence) && (
-        <ProactiveHint
-          hintKey={HINT_KEYS.lowAiConfidence}
-          tone="info"
-          title="The ✨ Check category badge means we want a second opinion"
-          learnMoreHref="/help/categorization-rules"
-        >
-          A few of your transactions are flagged for review. The auto-categorizer
-          wasn&apos;t sure, so we&apos;re asking you. Tap the category and pick the right one
-          — Compound will remember the merchant and skip the guess next time.
-        </ProactiveHint>
-      )}
-
-      {/* Uncategorized nudge — uncategorized spend silently corrupts the
-          savings rate, health score, and analytics, so push the user to
-          clear it. Hidden when they're already filtered to uncategorized. */}
-      {uncategorizedCount > 0 && category !== "uncategorized" && (
-        <Link
-          href={`/app/transactions?${new URLSearchParams({
-            ...(from && to ? { from, to } : crossMonth ? { all: "1" } : { month: activeMonth }),
-            ...(account ? { account } : {}),
-            category: "uncategorized",
-          }).toString()}`}
-          className="flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl px-5 py-3.5 mb-4 hover:border-amber-300 dark:hover:border-amber-700 transition-colors group"
-        >
-          <span className="flex items-center gap-2.5 text-sm text-amber-900 dark:text-amber-200">
-            <span className="text-base">🏷️</span>
-            <span>
-              <span className="font-semibold">{uncategorizedCount}</span>{" "}
-              transaction{uncategorizedCount === 1 ? "" : "s"} need{uncategorizedCount === 1 ? "s" : ""} a category
-            </span>
-          </span>
-          <span className="text-sm font-semibold text-amber-800 dark:text-amber-300 group-hover:underline shrink-0">
-            Review →
-          </span>
-        </Link>
-      )}
-
-      {topSuggestion && (
-        <SuggestionBanner
-          merchantLabel={topSuggestion.merchantLabel}
-          categoryName={topSuggestion.categoryName}
-          categoryId={topSuggestion.categoryId}
-          ids={topSuggestion.ids}
-        />
-      )}
-
-      <SuggestedTransfersCard userId={userId} />
-
+      {/* Consolidated "attention" slot — see attentionItems above. Only the
+          highest-priority banner that has something to show is visible by
+          default; the rest sit behind a "+N more suggestions" toggle. */}
+      <AttentionStack items={attentionItems} />
 
       {txns.length === 0 ? (
         <div>
@@ -656,7 +688,7 @@ export default async function TransactionsPage({
             const last = txns[txns.length - 1]!;
             const nextCursor = Buffer.from(JSON.stringify({ d: last.date, i: last.id }), "utf8").toString("base64url");
             return (
-              <div className="flex flex-col items-center gap-2 mt-6">
+              <div className="flex flex-col items-center gap-2">
                 <p className="text-xs text-gray-500 dark:text-ink-50/65">
                   Showing {txns.length} transaction{txns.length === 1 ? "" : "s"}
                   {cursor ? " on this page" : ""}

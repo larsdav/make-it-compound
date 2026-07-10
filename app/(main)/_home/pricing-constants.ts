@@ -24,7 +24,8 @@ export const PRICE_ANNUAL_SAVINGS_PCT = annualSavingsPct(PRICE_MONTHLY_USD, PRIC
 /** Absolute dollar savings of annual vs. 12× monthly. Drives the badge copy. */
 export const PRICE_ANNUAL_SAVINGS_USD = Math.round(PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD);
 
-// ── Plus plan (upper tier — adds Ask AI, investing projections, tax export;
+// ── Plus plan (upper tier — adds Ask AI, investing projections, precision
+//    bank-powered bill tracking, automatic home valuation, tax export;
 //    gated server-side by `plan_tier='plus'`, see lib/billing/tier.ts).
 //    These display amounts MUST match the Paddle products behind
 //    PADDLE_PLUS_MONTHLY_PRICE_ID / PADDLE_PLUS_ANNUAL_PRICE_ID. ──

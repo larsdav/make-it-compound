@@ -74,11 +74,14 @@ const NAV: NavItem[] = [
   { label: "Engagement",      href: "/admin/engagement",      icon: ChartIcon,  section: "staff", roles: ["admin"] },
   { label: "My Clients",      href: "/admin/clients",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
   { label: "Coaches",         href: "/admin/coaches",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
+  { label: "Coach Applications", href: "/admin/coaches/applications", icon: CoachIcon, section: "staff", roles: ["admin"] },
   { label: "All Users",       href: "/admin/users",           icon: ListIcon,   section: "staff", roles: ["admin"] },
   { label: "Subscriptions",   href: "/admin/subscriptions",   icon: RepeatIcon, section: "staff", roles: ["admin"] },
-  { label: "Invites",         href: "/admin/invites",         icon: InviteIcon, section: "staff", roles: ["admin"] },
+  { label: "Recurring Streams", href: "/admin/recurring-streams", icon: RepeatIcon, section: "staff", roles: ["admin"] },
+  { label: "Testimonials",   href: "/admin/testimonials",    icon: ReportIcon, section: "staff", roles: ["admin"] },
   { label: "Audit Log",       href: "/admin/audit",           icon: ReportIcon, section: "staff", roles: ["admin"] },
   { label: "Orphaned Items",  href: "/admin/orphaned-items",  icon: BankIcon,   section: "staff", roles: ["admin"] },
+  { label: "Legacy Invites",  href: "/admin/invites",         icon: InviteIcon, section: "staff", roles: ["admin"] },
 ];
 
 /** Active when the path matches exactly OR is a descendant (with root carve-outs). */
@@ -263,7 +266,11 @@ function NavLinks({ pathname, isAdmin, isCoach, isPlus, userEmail, userFullName,
         {/* ── Nav sections ── */}
         {grouped.map(({ section, items: sectionItems }, idx) => {
           const isStaff = section === "staff";
-          const label = (isStaff && showSwitcher) ? "" : isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
+          // Staff items only ever render once the switcher has narrowed to a
+          // single staff context (Coach tab or Admin tab — see contextItems
+          // above), so a small "Coach"/"Admin" label here sub-groups the
+          // roster without duplicating the switcher's own big pill label.
+          const label = isStaff ? (navContext === "admin" ? "Admin" : "Coach") : SECTION_LABELS[section];
           // Sections with a label can be collapsed when the sidebar is expanded.
           const canCollapse = !!label && !collapsed;
           const sectionOpen = !canCollapse || isSectionOpen(section, sectionItems);

@@ -23,6 +23,7 @@ import {
   EmptyState,
   ErrorState,
   Input,
+  SectionLabel,
   useToast,
 } from "@/components/ui";
 import { TransactionRowSkeleton } from "@/components/skeletons";
@@ -302,9 +303,7 @@ export default function RulesSettingsScreen() {
 
           {smartRules.length > 0 ? (
             <>
-              <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
-                Smart rules ({smartRules.length})
-              </Text>
+              <SectionLabel>Smart rules ({smartRules.length})</SectionLabel>
               <Text className="mb-1 px-4 font-sans text-xs text-muted-foreground">
                 Learned automatically when you re-categorize — these match by merchant identity, so
                 they keep working when the name changes slightly.

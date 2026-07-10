@@ -3,8 +3,10 @@
 import { useState } from "react";
 
 /**
- * Prominent coach code display on /coach/invite.
- * Clients can enter this code in their settings to connect — no invite email needed.
+ * Slim coach-code strip at the top of /coach/invite. Clients can enter this
+ * code in their settings to connect — no invite email needed. Deliberately
+ * lightweight (a single-line tinted strip, not a full Card) so it doesn't
+ * compete visually with the two invite-mechanism sections below it.
  */
 export default function CoachCodeCard({ code }: { code: string | null }) {
   const [copied, setCopied] = useState(false);
@@ -20,18 +22,16 @@ export default function CoachCodeCard({ code }: { code: string | null }) {
   }
 
   return (
-    <div className="bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-6 mb-8 flex flex-col sm:flex-row sm:items-center gap-4">
-      <div className="flex-1 min-w-0">
-        <p className="text-xs font-bold uppercase tracking-widest text-white/70 mb-1">Your coach code</p>
-        <p className="font-mono text-3xl font-bold text-brand-gold tracking-wider">{code}</p>
-        <p className="text-xs text-white/70 mt-1.5 leading-relaxed">
-          Share this directly — clients enter it in <strong className="text-white">Settings → Coach</strong> to connect instantly without an invitation email.
-        </p>
-      </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-stone-200/70 dark:border-white/8 bg-stone-50 dark:bg-ink-750 px-4 py-3 mb-6 text-sm">
+      <span className="text-gray-500 dark:text-ink-50/65">Your code:</span>
+      <code className="font-mono font-bold text-brand-green dark:text-emerald-400 tracking-wide">{code}</code>
+      <span className="text-xs text-gray-500 dark:text-ink-50/65 hidden sm:inline">
+        Clients enter it in Settings → Coach to connect instantly, no email needed.
+      </span>
       <button
         type="button"
         onClick={copy}
-        className="shrink-0 px-5 py-3 rounded-xl bg-white text-brand-green font-semibold text-sm hover:bg-white/90 transition-colors min-h-[44px]"
+        className="ml-auto shrink-0 px-3 py-1.5 rounded-lg border border-stone-200/70 dark:border-white/8 text-xs font-semibold text-brand-green dark:text-emerald-400 hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors min-h-[36px]"
       >
         {copied ? "Copied!" : "Copy code"}
       </button>

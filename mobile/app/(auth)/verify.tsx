@@ -211,15 +211,12 @@ export default function VerifyScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="" />
-      <View className="flex-1 items-center px-8 pt-12">
+      <Header title="Check your email" />
+      <View className="flex-1 items-center px-6 pt-8">
         <Animated.View style={pulse}>
           <Text className="text-6xl">✉️</Text>
         </Animated.View>
-        <Text className="mt-6 text-center font-sans text-3xl font-bold text-foreground">
-          Check your email
-        </Text>
-        <Text className="mt-3 text-center font-sans text-base text-muted-foreground">
+        <Text className="mt-6 text-center font-sans text-base text-muted-foreground">
           We sent a sign-in link and a 6-digit code to{"\n"}
           <Text className="font-semibold text-foreground">{email ?? "your inbox"}</Text>
         </Text>

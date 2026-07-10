@@ -39,6 +39,11 @@ jest.mock("@/lib/notifications", () => ({
   notify: (...a: unknown[]) => notify(...a),
 }));
 
+const removeMarketingContact = jest.fn().mockResolvedValue("ok");
+jest.mock("@/lib/marketing/audience", () => ({
+  removeMarketingContact: (...a: unknown[]) => removeMarketingContact(...a),
+}));
+
 const listUsers = jest.fn().mockResolvedValue({
   data: { users: [{ id: "admin-user-id", email: "admin@test.com" }] },
 });
@@ -263,5 +268,57 @@ describe("bounce / complaint handling (log-only, no in-app alert)", () => {
     const res = await post(bounced, signedHeaders(bounced));
     expect(res.status).toBe(200);
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+// ── marketing-contact removal (2026-07-10) ─────────────────────────────────
+
+describe("marketing-contact removal on permanent bounce / complaint", () => {
+  const permanentBounced = JSON.stringify({
+    type: "email.bounced", created_at: "2026-06-01T00:00:00.000Z",
+    data: { email_id: "em_5", to: "dead@test.com", subject: "Receipt", bounce: { type: "Permanent" } },
+  });
+  const transientBounced = JSON.stringify({
+    type: "email.bounced", created_at: "2026-06-01T00:00:00.000Z",
+    data: { email_id: "em_6", to: "fullmailbox@test.com", subject: "Receipt", bounce: { type: "Transient" } },
+  });
+  const complained = JSON.stringify({
+    type: "email.complained", created_at: "2026-06-01T00:00:00.000Z",
+    data: { email_id: "em_7", to: "annoyed@test.com" },
+  });
+  const unclassifiedBounced = JSON.stringify({
+    type: "email.bounced", created_at: "2026-06-01T00:00:00.000Z",
+    data: { email_id: "em_8", to: "unclassified@test.com", subject: "Receipt" },
+  });
+
+  it("removes the address from the marketing audience on a PERMANENT bounce", async () => {
+    const res = await post(permanentBounced, signedHeaders(permanentBounced));
+    expect(res.status).toBe(200);
+    expect(removeMarketingContact).toHaveBeenCalledWith("dead@test.com");
+  });
+
+  it("removes the address from the marketing audience on a complaint", async () => {
+    const res = await post(complained, signedHeaders(complained));
+    expect(res.status).toBe(200);
+    expect(removeMarketingContact).toHaveBeenCalledWith("annoyed@test.com");
+  });
+
+  it("does NOT remove the address on a TRANSIENT bounce — only KV-suppresses", async () => {
+    const res = await post(transientBounced, signedHeaders(transientBounced));
+    expect(res.status).toBe(200);
+    expect(removeMarketingContact).not.toHaveBeenCalled();
+  });
+
+  it("does NOT remove the address on a bounce with no classification (treated as transient)", async () => {
+    const res = await post(unclassifiedBounced, signedHeaders(unclassifiedBounced)); // no data.bounce at all
+    expect(res.status).toBe(200);
+    expect(removeMarketingContact).not.toHaveBeenCalled();
+  });
+
+  it("still acks 200 when the marketing-contact removal throws", async () => {
+    removeMarketingContact.mockRejectedValueOnce(new Error("Resend down"));
+    const res = await post(permanentBounced, signedHeaders(permanentBounced, { svixId: "msg_remove_fail" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true });
   });
 });

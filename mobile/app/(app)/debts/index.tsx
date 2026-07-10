@@ -117,7 +117,7 @@ export default function DebtsScreen() {
       <FlashList
         data={rows}
         keyExtractor={(d) => d.id}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 80 }}
         refreshControl={
           <RefreshControl
             refreshing={debts.isRefetching}

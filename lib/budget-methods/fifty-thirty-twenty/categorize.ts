@@ -23,7 +23,7 @@ import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
 import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { partitionAbstained } from "@/lib/budget-methods/merchant-automap";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
-import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
+import { runMappingBatch, recentlyFailedMapIds, recordFailedMapIds } from "@/lib/budget-methods/categorize-shared";
 import { logger } from "@/lib/log";
 import {
   buildFiftyThirtyTwentyMappingPrompt,
@@ -70,18 +70,22 @@ export async function mapTransactionsToBuckets(
   env: CompoundEnv,
   transactions: FiftyThirtyTwentyPromptTxn[],
   categories: FiftyThirtyTwentyPromptCategory[],
-): Promise<{ results: Map<string, FiftyThirtyTwentyMappingResult>; aiRan: boolean }> {
+): Promise<{ results: Map<string, FiftyThirtyTwentyMappingResult>; aiRan: boolean; respondedIds: Set<string> }> {
   // aiRan distinguishes "the model ran and produced a confident-free result"
   // (a real degradation signal) from "the model never ran" — budget exhausted
   // or every batch threw (already logged as batch_failed). The caller gates
   // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
+  // respondedIds tracks WHICH ids belonged to a batch that returned a parseable
+  // response — with parallel batches, aiRan=true only proves SOME batch ran, so
+  // the negative-cache write must key off per-id membership, not the flag.
   const results = new Map<string, FiftyThirtyTwentyMappingResult>();
+  const respondedIds = new Set<string>();
   for (const t of transactions) results.set(t.id, { bucket: null, categoryId: null, confidence: 0 });
-  if (transactions.length === 0) return { results, aiRan: false };
+  if (transactions.length === 0) return { results, aiRan: false, respondedIds };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return { results, aiRan: false };
+    return { results, aiRan: false, respondedIds };
   }
 
   let aiRan = false;
@@ -99,6 +103,7 @@ export async function mapTransactionsToBuckets(
         responseFormat: FIFTY_THIRTY_TWENTY_RESPONSE_FORMAT,
       });
       aiRan = true; // the model call returned (vs. threw / was skipped)
+      for (const t of batch) respondedIds.add(t.id);
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -126,7 +131,7 @@ export async function mapTransactionsToBuckets(
     }
   }));
 
-  return { results, aiRan };
+  return { results, aiRan, respondedIds };
 }
 
 /**
@@ -182,9 +187,16 @@ export async function mapUnmappedToBuckets(
   if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
     const categories = await dbListFiftyThirtyTwentyCategories(env.DB_CORE, ownerId);
 
-    const { results: mapped, aiRan } = await mapTransactionsToBuckets(
+    // Negative cache (2026-07-10, categorize-shared.ts): exclude ids that
+    // stayed below threshold on a recent pass BEFORE building this batch —
+    // see the zero-based categorizer for the full rationale (household-view
+    // amplification + why this is keyed on writerId, not ownerId).
+    const stillFailing = await recentlyFailedMapIds(env, "fifty_thirty_twenty", writerId);
+    const toAttempt = remaining.filter((t) => !stillFailing.has(t.id));
+
+    const { results: mapped, aiRan, respondedIds } = await mapTransactionsToBuckets(
       env,
-      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      toAttempt.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       categories.map((c) => ({ id: c.id, bucket: c.bucket, name: c.name })),
     );
 
@@ -202,6 +214,14 @@ export async function mapUnmappedToBuckets(
         err: new Error("50/30/20 mapping pass wrote 0 mappings"),
         fingerprint: ["ai_confidence_degradation", "fifty_thirty_twenty"],
       });
+    }
+    // Only ids from a batch that actually ran are eligible for the negative
+    // cache — a parse failure / thrown batch must never poison it.
+    if (aiRan) {
+      const newlyFailed = toAttempt
+        .map((t) => t.id)
+        .filter((id) => respondedIds.has(id) && !mapped.get(id)?.bucket);
+      await recordFailedMapIds(env, "fifty_thirty_twenty", writerId, stillFailing, newlyFailed);
     }
     await dbInsertAiBucketMappings(env.DB_CORE, writerId, inserts);
   }

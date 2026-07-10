@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Card from "@/components/ui/Card";
 
 interface Props {
   initialDismissed:    boolean;
@@ -27,7 +28,7 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
   }
 
   return (
-    <div className="relative bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 rounded-2xl p-5">
+    <Card shadow={false} className="relative border border-stone-200 dark:border-white/5 p-5">
       <button
         onClick={dismiss}
         aria-label="Dismiss coach suggestion"
@@ -53,6 +54,6 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
           </Link>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { applyRoundupToGoal } from "@/app/(app)/actions";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface GoalOption {
   id:   string;
@@ -105,7 +106,7 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
   }
 
   return (
-    <div className="bg-gradient-to-br from-brand-green/10 to-brand-gold/10 dark:from-brand-green/20 dark:to-brand-gold/15 rounded-2xl p-5">
+    <Card surface={false} shadow={false} className="bg-gradient-to-br from-brand-green/10 to-brand-gold/10 dark:from-brand-green/20 dark:to-brand-gold/15 p-5">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">
@@ -159,6 +160,6 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
           {pending ? "Adding…" : "Apply →"}
         </Button>
       </div>
-    </div>
+    </Card>
   );
 }

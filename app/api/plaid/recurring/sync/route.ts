@@ -14,6 +14,11 @@
  * COST NOTE — Recurring Transactions is billed per connected account/month
  * (a subscription, not per-call), so manual triggers don't add marginal
  * cost beyond the monthly fee. We still rate-limit to avoid hammering Plaid.
+ *
+ * COMPOUND PLUS GATE (2026-07-10) — bank-powered recurring/bill-stream sync
+ * is a Plus feature (lib/plaid/recurring.ts double-gates the same way). A
+ * base-tier caller gets 402 `plus_required` before any rate-limit/DB work,
+ * mirroring the other Plus-gated REST routes (e.g. /api/ask, /api/funds/holdings).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -25,6 +30,7 @@ import { validateBody } from "@/lib/validate";
 import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { syncRecurringStreams } from "@/lib/plaid/recurring";
 import { classifyPlaidError } from "@/lib/plaid";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
 import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -47,6 +53,19 @@ export async function POST(req: NextRequest) {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate (2026-07-10) — bank-powered recurring/bill-stream sync
+  // is a Plus feature. Checked before the rate limit + any DB work so a
+  // base-tier caller gets a clean 402 instead of burning their rate-limit
+  // budget on a call that would no-op anyway (lib/plaid/recurring.ts also
+  // double-gates the underlying sync, so this is belt-and-suspenders — but
+  // the route should never even attempt the call for a base user).
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Bank-powered recurring/bill-stream sync is a Compound Plus feature.", {
+      code: PLUS_REQUIRED_CODE,
+    });
+  }
+
   const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
 
   // 10 manual syncs / 5 min / user — generous for QA, prevents a loop.

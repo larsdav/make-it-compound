@@ -157,3 +157,85 @@ describe("runMeetingCadenceCron outbound-messaging guard (NOTIF-1)", () => {
     expect(stampCall(sessions.calls)).toBeUndefined();
   });
 });
+
+/**
+ * KV idempotency guard (2026-07-10) — a crash between the Resend send and the
+ * D1 last_brief_sent_at UPDATE would otherwise double-email the coach on the
+ * next hourly tick (the row still matches the cron's eligibility WHERE
+ * clause). Mirrors the queue consumer's `email_sent:<idem>` marker
+ * convention; this cron sends via a direct fetch outside that queue, so it
+ * carries its own marker.
+ */
+describe("runMeetingCadenceCron KV dedup guard (double-send hardening)", () => {
+  function makeKv(stored: string | null = null) {
+    return {
+      get: jest.fn().mockResolvedValue(stored),
+      put: jest.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  const expectedKey = `email_sent:meeting_cadence_brief:${ROW.id}:${ROW.next_session_at}`;
+
+  it("skips the Resend send when the KV marker is already set, but still stamps last_brief_sent_at", async () => {
+    const kv = makeKv("1"); // already sent, per a prior crashed run
+    const { env, sessions } = makeEnv({
+      ENVIRONMENT: "production",
+      KV_CACHE:    kv as unknown as CadenceCronEnv["KV_CACHE"],
+    });
+    sessions.db._stmt.all.mockResolvedValueOnce({ results: [ROW], success: true, meta: {} });
+
+    await runMeetingCadenceCron(env);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(kv.get).toHaveBeenCalledWith(expectedKey);
+    expect(stampCall(sessions.calls)).toBeDefined();
+  });
+
+  it("writes the KV marker (48h TTL) after a successful send", async () => {
+    const kv = makeKv(null);
+    const { env, sessions } = makeEnv({
+      ENVIRONMENT: "production",
+      KV_CACHE:    kv as unknown as CadenceCronEnv["KV_CACHE"],
+    });
+    sessions.db._stmt.all.mockResolvedValueOnce({ results: [ROW], success: true, meta: {} });
+
+    await runMeetingCadenceCron(env);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(kv.put).toHaveBeenCalledWith(
+      expectedKey,
+      "1",
+      expect.objectContaining({ expirationTtl: 60 * 60 * 48 }),
+    );
+    expect(stampCall(sessions.calls)).toBeDefined();
+  });
+
+  it("does NOT write the KV marker on a transient Resend failure — the next tick must still retry", async () => {
+    fetchMock.mockResolvedValue({
+      ok:     false,
+      status: 500,
+      json:   async () => ({ name: "internal_server_error", message: "boom" }),
+    });
+    const kv = makeKv(null);
+    const { env, sessions } = makeEnv({
+      ENVIRONMENT: "production",
+      KV_CACHE:    kv as unknown as CadenceCronEnv["KV_CACHE"],
+    });
+    sessions.db._stmt.all.mockResolvedValueOnce({ results: [ROW], success: true, meta: {} });
+
+    await runMeetingCadenceCron(env);
+
+    expect(kv.put).not.toHaveBeenCalled();
+    expect(stampCall(sessions.calls)).toBeUndefined();
+  });
+
+  it("still sends normally when KV_CACHE is unbound — the guard is best-effort, not required", async () => {
+    const { env, sessions } = makeEnv({ ENVIRONMENT: "production" }); // no KV_CACHE
+    sessions.db._stmt.all.mockResolvedValueOnce({ results: [ROW], success: true, meta: {} });
+
+    await runMeetingCadenceCron(env);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stampCall(sessions.calls)).toBeDefined();
+  });
+});
