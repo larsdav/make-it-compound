@@ -81,6 +81,41 @@ export type FanoutQueueMessage =
       // Run timestamp — the dedup id keys on this calendar day so a retry
       // crossing midnight still collapses onto the intended day.
       runDate: string;
+    }
+  // ── Converted from inline-scan crons (perf audit 2026-07-10) ─────────────
+  // wrapped/net-worth-milestones/plus-upsell/annual-switch/meeting-cadence
+  // used to do a flat LIMIT scan + an inline per-candidate loop of several D1
+  // reads/writes inside ONE cron invocation — past a few hundred candidates
+  // that blows the ~1,000-subrequest-per-invocation ceiling. Each now scans
+  // with keyset pagination and enqueues one message per candidate; the
+  // per-candidate body (dedup checks, prefs, sends) is unchanged, just moved
+  // into the matching *OneUser/*ForCadence consumer function.
+  | {
+      kind:   "net_worth_milestone";
+      userId: string;
+    }
+  | {
+      kind:   "wrapped";
+      userId: string;
+      // Wrapped year, frozen at producer time (Dec 26–31 dispatcher) so a
+      // delayed/retried message still celebrates the intended year.
+      year:   number;
+    }
+  | {
+      kind:   "plus_upsell";
+      userId: string;
+    }
+  | {
+      kind:   "annual_switch";
+      userId: string;
+    }
+  | {
+      // One (coach, client) pre-session-brief send. Carries only the
+      // coach_meeting_cadences row id — the consumer re-fetches the row fresh
+      // (mirrors coach_activation_reminder) so a cadence rescheduled or
+      // turned off between scan and processing is respected.
+      kind:      "coach_session_brief";
+      cadenceId: string;
     };
 
 export const FANOUT_QUEUE_NAME = "compound-fanout-queue";

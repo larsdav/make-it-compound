@@ -85,6 +85,9 @@ CREATE INDEX IF NOT EXISTS idx_email_events_recipient
   ON email_events(recipient, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_events_type
   ON email_events(event_type, occurred_at DESC);
+-- Nightly retention sweep filters + sorts on received_at alone (migration 0131).
+CREATE INDEX IF NOT EXISTS idx_email_events_received
+  ON email_events(received_at);
 
 -- ── email_send_counters ─────────────────────────────────────────────────────
 -- Used by the daily cost cron to alert when approaching Resend plan limits.

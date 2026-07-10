@@ -1,13 +1,24 @@
 /**
- * Daily cron — runs at 02:00 UTC.
+ * Daily cron — runs at 02:00 UTC, plus a 02:30 UTC cold-archive follow-up.
  *
- * Tasks (in order, independent):
+ * 02:00 (`runDailyCron`) tasks (independent, no cold archivers — see below):
  *   1. D1 size monitoring — query the Cloudflare API for each DB's file_size,
  *      cache to KV so admin/metrics reads it, and alert when over the warn
  *      threshold.
- *   2. Audit-log archive — anything older than 90 days streams to R2 as
- *      NDJSON and is deleted from D1, keeping compound-audit small.
+ *   2. Retention sweeps, cost/heartbeat/integrity checks, notification fan-out.
  *   3. Vectorize quota check — alert at 90% of the 5M free-tier dimensions.
+ *
+ * 02:30 (`runDailyArchiveCron`, 2026-07-10 perf audit) — the four R2 cold
+ * archivers (archiveOldTransactions, archiveOldAuditLogs,
+ * archiveCancelledCoachSessionNotes, archiveOldCoachAccessLog). Each does its
+ * own bounded multi-page D1+R2 sweep; bundled into the SAME ~1,000-subrequest
+ * 02:00 invocation alongside ~16 unrelated tasks, the archivers alone could
+ * exceed the consumer worker's per-invocation subrequest ceiling (see each
+ * function's cap for the math). Splitting them into their own slot 30 minutes
+ * later gives them a dedicated budget. All four are age-based + idempotent
+ * (dedup on id / deterministic R2 key / ON CONFLICT) — nothing here assumes
+ * same-invocation ordering with the 02:00 tasks, so the 30-minute gap changes
+ * nothing about correctness, only CPU/subrequest isolation.
  *
  * Triggered by the consumer worker's `scheduled` handler. Receives the same
  * `env` shape the queue consumers do.
@@ -160,8 +171,13 @@ const TRANSACTION_HOT_WINDOW_MONTHS = 24;
 
 // Bound on per-run work — the daily cron processes at most this many
 // (user, month) groups per invocation so a backlog drains gradually
-// without blowing the worker CPU budget.
-const TRANSACTION_ARCHIVE_MAX_GROUPS = 200;
+// without blowing the worker CPU budget. 200 → 100 (2026-07-10 perf audit):
+// each group costs ~6-7 subrequests (live-row SELECT, R2 archive read(s),
+// R2 write, batched summary upsert, chunked Vectorize purge, chunked D1
+// delete), so 200 groups alone could reach ~1,200-1,400 — already over the
+// consumer worker's ~1,000-subrequest invocation ceiling before counting the
+// other three archivers it now runs alongside in runDailyArchiveCron (02:30).
+const TRANSACTION_ARCHIVE_MAX_GROUPS = 100;
 
 export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   // Stamp a run id into audit_log so we can prove the cron actually fired,
@@ -170,7 +186,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   // a Next.js context, so writeAuditLog()'s getEnvAsync() path isn't safe.
   const runId    = crypto.randomUUID();
   const startedAt = new Date().toISOString();
-  await writeCronAudit(env, runId, "cron.daily.started", { startedAt }).catch(
+  await writeCronAudit(env, runId, "cron.daily.started", { cron: "daily", startedAt }).catch(
     (err) => log.error("audit_start_failed", { runId, err }),
   );
 
@@ -178,10 +194,11 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   // (`metrics:dbSizeBytes`) to decide whether to fire the D1 size alert.
   await checkD1Sizes(env);
   const results = await Promise.allSettled([
-    archiveOldAuditLogs(env),
-    archiveOldCoachAccessLog(env),
-    archiveCancelledCoachSessionNotes(env),
-    archiveOldTransactions(env),
+    // The four R2 cold archivers (archiveOldTransactions, archiveOldAuditLogs,
+    // archiveCancelledCoachSessionNotes, archiveOldCoachAccessLog) moved to
+    // their own 02:30 invocation (runDailyArchiveCron, below) — bundled here
+    // with the ~16 tasks below they could exceed the per-invocation
+    // subrequest budget on their own (2026-07-10 perf audit).
     cleanupNotifications(env),
     cleanupLogs(env),
     // GDPR export R2 object + data_exports row purge (>30 days from
@@ -216,11 +233,76 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   const finishedAt = new Date().toISOString();
   const action: AuditAction = rejected > 0 ? "cron.daily.failed" : "cron.daily.completed";
   await writeCronAudit(env, runId, action, {
+    cron: "daily",
     startedAt,
     finishedAt,
     durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
     tasksFulfilled: fulfilled,
     tasksRejected:  rejected,
+  }).catch((err) => log.error("audit_end_failed", { runId, err }));
+}
+
+/**
+ * 02:30 UTC — cold-archive sweep (2026-07-10 perf audit). Split out of
+ * runDailyCron: see the file header for why. Shares writeCronAudit's
+ * "cron.daily.*" AuditAction trio with the 02:00 run (no separate literal
+ * exists) — `metadata.cron` discriminates which invocation a row belongs to.
+ */
+export async function runDailyArchiveCron(env: DailyCronEnv): Promise<void> {
+  const runId    = crypto.randomUUID();
+  const startedAt = new Date().toISOString();
+  await writeCronAudit(env, runId, "cron.daily.started", { cron: "daily_archive", startedAt }).catch(
+    (err) => log.error("audit_start_failed", { runId, err }),
+  );
+
+  // Sequential + cap-gated, NOT Promise.allSettled — all four archivers share
+  // this invocation's ~1,000-subrequest budget, and their individual caps
+  // (≈700/600/300/300 worst case) can sum past it on an everything-backlogged
+  // night. Each archiver returns true when it exhausted its own cap (a
+  // big-backlog signal); the run stops there so the invocation stays inside
+  // one archiver's worst case, and the rest run first thing tomorrow night —
+  // all four are age-based, idempotent, and resume where they left off. This
+  // bounds the common catch-up case; a night where several archivers each sit
+  // JUST under their caps can still stack, but that needs a knife-edge
+  // backlog in multiple tables at once and the failure mode is a logged
+  // partial run, not lost work.
+  const archivers: ReadonlyArray<
+    readonly [string, (env: DailyCronEnv) => Promise<boolean>]
+  > = [
+    ["transactions",        archiveOldTransactions],
+    ["audit_logs",          archiveOldAuditLogs],
+    ["coach_session_notes", archiveCancelledCoachSessionNotes],
+    ["coach_access_log",    archiveOldCoachAccessLog],
+  ];
+
+  let fulfilled = 0;
+  let rejected  = 0;
+  let stoppedAfter: string | null = null;
+  for (const [name, archiver] of archivers) {
+    try {
+      const cappedOut = await archiver(env);
+      fulfilled++;
+      if (cappedOut) {
+        stoppedAfter = name;
+        log.warn("daily_archive_stopped_early", { after: name });
+        break;
+      }
+    } catch (err) {
+      rejected++;
+      log.error("daily_archive_task_failed", { task: name, err });
+    }
+  }
+
+  const finishedAt = new Date().toISOString();
+  const action: AuditAction = rejected > 0 ? "cron.daily.failed" : "cron.daily.completed";
+  await writeCronAudit(env, runId, action, {
+    cron: "daily_archive",
+    startedAt,
+    finishedAt,
+    durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
+    tasksFulfilled: fulfilled,
+    tasksRejected:  rejected,
+    ...(stoppedAfter ? { stoppedAfter } : {}),
   }).catch((err) => log.error("audit_end_failed", { runId, err }));
 }
 
@@ -401,19 +483,20 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
 
     if (!results?.length) return;
 
-    // Filter dedup before enqueueing — KV check is cheap and avoids
-    // burning queue messages on already-notified coaches. The consumer
-    // re-checks under its own KV write so a race doesn't double-send.
+    // No producer-side KV dedup pre-filter (removed 2026-07-10 perf audit —
+    // it cost up to `results.length` KV.get subrequests here for zero
+    // behavior change): runCoachActivationReminder in fanout.ts already
+    // checks the SAME `coach:activation_reminder:<coachId>` marker under its
+    // own KV write before sending, so an already-notified coach's message is
+    // a cheap per-message no-op in the consumer instead of a producer-side
+    // read burning this invocation's budget.
     const runDate = new Date().toISOString();
-    const pending: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage> = [];
-    for (const row of results) {
-      const already = await env.KV_CACHE.get(`coach:activation_reminder:${row.coach_id}`);
-      if (already) continue;
-      pending.push({ kind: "coach_activation_reminder", coachId: row.coach_id, runDate });
-    }
-    if (pending.length === 0) return;
-    await sendFanoutBatch(env.FANOUT_QUEUE, pending);
-    log.info("coach_activation_enqueued", { coaches: pending.length });
+    await sendFanoutBatch(env.FANOUT_QUEUE, results.map((row) => ({
+      kind:    "coach_activation_reminder" as const,
+      coachId: row.coach_id,
+      runDate,
+    })));
+    log.info("coach_activation_enqueued", { coaches: results.length });
   } catch (err) {
     log.error("coach_activation_failed", { err });
   }
@@ -682,6 +765,14 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
 //   • merchant_intelligence_audit + fund_metrics_audit (cache, called_at) —
 //     enrichment call logs whose schema comments PROMISED "30-day retention via
 //     daily cron" but the deletion code was never written until now.
+//   • active_sessions (core, last_active_at) — migration 0008's comment
+//     promised a "sweep stale rows (last_active_at older than 90 days) —
+//     nightly cron" that was never built (2026-07-10 perf audit). Rows still
+//     being refreshed carry a recent last_active_at, so live sessions are
+//     naturally spared by the same column the sweep prunes on.
+//   • ops_counters (core, updated_at) — migration 0134's D1-backed atomic
+//     counters (email_cf_sent/email_cf_failed, ai:calls); its own comment
+//     documents this exact 60-day sweep.
 const LOG_RETENTION: ReadonlyArray<{
   binding: "DB_CORE" | "DB_AUDIT" | "DB_CACHE";
   table:   string;
@@ -694,6 +785,8 @@ const LOG_RETENTION: ReadonlyArray<{
   // Day-level activity ledger (migration 0128) — retention analytics only
   // need the same 2-year window as the score/wins history it joins against.
   { binding: "DB_CORE",  table: "user_activity_days",        column: "first_seen_at", days: 730 },
+  { binding: "DB_CORE",  table: "active_sessions",           column: "last_active_at", days: 90 },
+  { binding: "DB_CORE",  table: "ops_counters",              column: "updated_at", days: 60 },
   { binding: "DB_CACHE", table: "merchant_intelligence_audit", column: "called_at", days: 30 },
   { binding: "DB_CACHE", table: "fund_metrics_audit",        column: "called_at", days: 30 },
 ];
@@ -807,10 +900,26 @@ async function flagShardNeeded(env: DailyCronEnv, dbName: string, bytes: number)
 
 // ── Audit-log archive (>90 days → R2) ───────────────────────────────────────
 
-async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
+// Shared per-run iteration budget across the THREE sequential loops below
+// (audit_log, webhook_events, email_events) — 2026-07-10 perf audit. Each
+// iteration costs ≈15 subrequests worst case (a 1000-row SELECT + one R2
+// gzip PUT + up to 13 chunked DELETEs at D1_DELETE_CHUNK=80), so the old
+// independent per-loop caps (50+20+20=90) could reach ~1,350 subrequests on
+// their own — over the consumer worker's ~1,000/invocation ceiling even
+// after this function moved into its own 02:30 slot (runDailyArchiveCron),
+// since it now runs alongside three sibling archivers. A shared budget of 40
+// bounds this function's worst case to ≤40×15=600. A backlog beyond the
+// budget drains over subsequent nights (age-based + idempotent); truncation
+// is logged so a persistent backlog is visible.
+const ARCHIVE_AUDIT_LOG_ITERATION_BUDGET = 40;
+
+async function archiveOldAuditLogs(env: DailyCronEnv): Promise<boolean> {
   const cutoff = new Date();
   cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
   const cutoffISO = cutoff.toISOString();
+
+  let iterationsUsed = 0;
+  let truncated = false;
 
   // Loop in batches of 1000 — D1 quotas favour many small statements.
   // Each iteration is wrapped in try/catch so a transient R2 failure on
@@ -818,6 +927,8 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   // parent `runDailyCron` would let other tasks continue, but until this
   // function returned we'd lose observability of which batch failed).
   for (let i = 0; i < 50; i++) {
+    if (iterationsUsed >= ARCHIVE_AUDIT_LOG_ITERATION_BUDGET) { truncated = true; break; }
+    iterationsUsed++;
     try {
       const { results } = await env.DB_AUDIT
         .prepare(
@@ -856,6 +967,8 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   // dead-lettered, and stuck-in-received events are NEVER deleted — they're
   // flagged for ops review below so we never silently lose a broken signal.
   for (let i = 0; i < 20; i++) {
+    if (iterationsUsed >= ARCHIVE_AUDIT_LOG_ITERATION_BUDGET) { truncated = true; break; }
+    iterationsUsed++;
     const { results } = await env.DB_AUDIT
       .prepare(
         `SELECT id, source, payload_hash, webhook_type, webhook_code, item_id,
@@ -910,6 +1023,8 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   })();
 
   for (let i = 0; i < 20; i++) {
+    if (iterationsUsed >= ARCHIVE_AUDIT_LOG_ITERATION_BUDGET) { truncated = true; break; }
+    iterationsUsed++;
     const { results } = await env.DB_AUDIT
       .prepare(
         `SELECT id, resend_id, event_type, recipient, subject, payload, occurred_at, received_at
@@ -935,6 +1050,14 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     if (results.length < 1000) break;
   }
+
+  if (truncated) {
+    log.warn("archive_old_audit_logs_iteration_budget_reached", {
+      iterationsUsed,
+      budget: ARCHIVE_AUDIT_LOG_ITERATION_BUDGET,
+    });
+  }
+  return truncated;
 }
 
 // ── coach_access_log archive (>90 days → R2) ───────────────────────────────
@@ -946,11 +1069,12 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 // compound-audit — keep the archive prefix distinct so consumers can tell
 // the two apart.
 
-async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
+async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<boolean> {
   const cutoff = new Date();
   cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
   const cutoffISO = cutoff.toISOString();
 
+  let sawEndOfBacklog = false;
   for (let i = 0; i < 20; i++) {
     const { results } = await env.DB_CORE
       .prepare(
@@ -962,7 +1086,7 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
       )
       .bind(cutoffISO)
       .all<Record<string, unknown>>();
-    if (!results || results.length === 0) break;
+    if (!results || results.length === 0) { sawEndOfBacklog = true; break; }
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
@@ -971,8 +1095,9 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
 
     await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
-    if (results.length < 1000) break;
+    if (results.length < 1000) { sawEndOfBacklog = true; break; }
   }
+  return !sawEndOfBacklog;
 }
 
 // ── Session notes of cancelled coaches (90 days post-cancel → R2) ──────────
@@ -986,7 +1111,17 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
 // a coach who resubscribes after 90 days starts with an empty notes panel
 // (the archive is retrievable manually from R2 if ever needed).
 
-async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<void> {
+// GLOBAL cap on note-batches PER RUN, shared across every coach in the
+// candidate set — 2026-07-10 perf audit. The old bound was PER-COACH
+// (≤20 batches × up to 200 coaches = ≤4,000 batches/run, each ≈15
+// subrequests worst case — a multiplicative blow-up with no overall ceiling).
+// 20 batches/run × ≈15 subrequests ≈ 300, comfortably inside this function's
+// share of the 02:30 archive invocation's budget. A coach with a large
+// backlog drains over multiple nights (age-based + idempotent); truncation
+// is logged so a persistent backlog is visible.
+const SESSION_NOTES_ARCHIVE_BATCH_BUDGET = 20;
+
+async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<boolean> {
   const cutoff = new Date();
   cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
   const cutoffISO = cutoff.toISOString();
@@ -1003,11 +1138,15 @@ async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<voi
       )
       .bind(cutoffISO)
       .all<{ coach_id: string }>();
-    if (!coaches?.length) return;
+    if (!coaches?.length) return false;
 
     let archivedTotal = 0;
+    let batchesUsed   = 0;
     for (const { coach_id } of coaches) {
+      if (batchesUsed >= SESSION_NOTES_ARCHIVE_BATCH_BUDGET) break;
       for (let i = 0; i < 20; i++) {
+        if (batchesUsed >= SESSION_NOTES_ARCHIVE_BATCH_BUDGET) break;
+        batchesUsed++;
         const { results } = await env.DB_SESSIONS
           .prepare(
             `SELECT id, coach_id, client_id, note, session_date, created_at, updated_at
@@ -1035,10 +1174,19 @@ async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<voi
       }
     }
     if (archivedTotal > 0) {
-      log.info("session_notes_archived", { coaches: coaches.length, rows: archivedTotal });
+      log.info("session_notes_archived", { coaches: coaches.length, rows: archivedTotal, batchesUsed });
     }
+    if (batchesUsed >= SESSION_NOTES_ARCHIVE_BATCH_BUDGET) {
+      log.warn("session_notes_archive_batch_budget_reached", {
+        batchesUsed,
+        budget: SESSION_NOTES_ARCHIVE_BATCH_BUDGET,
+      });
+      return true;
+    }
+    return false;
   } catch (err) {
     log.error("session_notes_archive_failed", { err });
+    return false;
   }
 }
 
@@ -1190,7 +1338,7 @@ async function readArchivedTxns(env: DailyCronEnv, userId: string, month: string
   return out;
 }
 
-async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
+async function archiveOldTransactions(env: DailyCronEnv): Promise<boolean> {
   const cutoffDate = archiveCutoffMonth(); // YYYY-MM-01
 
   let groupsProcessed = 0;
@@ -1294,7 +1442,7 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       { expirationTtl: 60 * 60 * 24 * 7 },
     ).catch((err) => log.warn("kv_put_archive_health_failed", { err }));
 
-    if (groups.length === 0) return;
+    if (groups.length === 0) return false;
 
     log.info("transactions_archive", {
       groups: groupsProcessed,
@@ -1302,8 +1450,10 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       backlog: groupsRemaining,
       cutoff: cutoffDate,
     });
+    return groups.length >= TRANSACTION_ARCHIVE_MAX_GROUPS;
   } catch (err) {
     log.error("transactions_archive_failed", { err });
+    return false;
   }
 }
 

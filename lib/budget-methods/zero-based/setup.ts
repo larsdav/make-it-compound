@@ -19,6 +19,11 @@ import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause, budget
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { planStructureReconcile, pruneOrphanMappingTargetsStmts } from "@/lib/budget-methods/structure-reconcile";
 
+// D1 binds at most 100 parameters per statement — chunk IN(...) lists with
+// headroom for accompanying binds (mirrors lib/budget-methods/mapping.ts's
+// IN_CHUNK; that constant isn't exported, so each call site keeps its own).
+const MAPPING_ID_CHUNK = 90;
+
 export interface ZeroBasedCategoryRow {
   id: string;
   name: string;
@@ -212,37 +217,42 @@ export async function refreshZeroBasedRollup(
 
 /** Transaction ids mapped to a category AND dated in the current calendar
  *  month — the Gap 13 deletion flow's "what happens to these?" set. Mappings
- *  live in core, dates in the ledger; intersect in JS (no cross-DB JOIN). */
+ *  live in core, dates in the ledger; intersect in JS (no cross-DB JOIN).
+ *
+ *  Reads this month's ledger transaction ids FIRST, then bounds the mapping
+ *  read to just those — reversed from fetching the category's ENTIRE
+ *  lifetime mapping history and date-filtering the ledger side after (a
+ *  long-lived category can carry years of mappings, even though only
+ *  this-month rows are ever consumed by the delete-with-remap flow this
+ *  feeds). Bounded by the user's month of transactions instead, which is a
+ *  small, fixed-size set regardless of the category's age. */
 export async function listCurrentMonthMappedTxnIds(
   env: CompoundEnv,
   userId: string,
   categoryId: string,
   monthStart: string,
 ): Promise<string[]> {
-  const mappings = await env.DB_CORE
-    .prepare(
-      `SELECT transaction_id FROM zero_based_transaction_mappings
-       WHERE user_id = ? AND category_id = ?`,
-    )
-    .bind(userId, categoryId)
-    .all<{ transaction_id: string }>();
-  const mappedIds = (mappings.results ?? []).map((r) => r.transaction_id);
-  if (mappedIds.length === 0) return [];
-
   const ledger = ledgerForUser(userId, env);
+  const { results: monthTxnRows } = await ledger
+    .prepare(`SELECT id FROM transactions WHERE user_id = ? AND date >= ?`)
+    .bind(userId, monthStart)
+    .all<{ id: string }>();
+  const monthTxnIds = (monthTxnRows ?? []).map((r) => r.id);
+  if (monthTxnIds.length === 0) return [];
+
   const out: string[] = [];
   // Chunk at 90 ids to stay under D1's 100-bound-param limit.
-  for (let i = 0; i < mappedIds.length; i += 90) {
-    const chunk = mappedIds.slice(i, i + 90);
-    const ph = chunk.map(() => "?").join(",");
-    const { results } = await ledger
+  for (let i = 0; i < monthTxnIds.length; i += 90) {
+    const idsSlice = monthTxnIds.slice(i, i + 90);
+    const ph = idsSlice.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
       .prepare(
-        `SELECT id FROM transactions
-         WHERE user_id = ? AND date >= ? AND id IN (${ph})`,
+        `SELECT transaction_id FROM zero_based_transaction_mappings
+         WHERE user_id = ? AND category_id = ? AND transaction_id IN (${ph})`,
       )
-      .bind(userId, monthStart, ...chunk)
-      .all<{ id: string }>();
-    for (const r of results ?? []) out.push(r.id);
+      .bind(userId, categoryId, ...idsSlice)
+      .all<{ transaction_id: string }>();
+    for (const r of results ?? []) out.push(r.transaction_id);
   }
   return out;
 }
@@ -391,37 +401,53 @@ export async function computeZeroBasedSpendForUsers(
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
   const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
-  const [txns, mappings] = await Promise.all([
-    ledgerForUser(userIds[0]!, env)
-      .prepare(
-        `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
-         FROM transactions
-         WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
-         ORDER BY date DESC`,
-      )
-      .bind(...userIds, monthStart, ...cashExcl.binds)
-      .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>(),
-    env.DB_CORE
-      .prepare(
-        // JOIN against ACTIVE categories only — a transaction mapped to a
-        // soft-deleted category (Gap 13 "leave as uncategorized") reads as
-        // unmapped, so it surfaces in the needs-review list instead of
-        // silently vanishing from the dashboard.
-        `SELECT m.user_id, m.transaction_id, m.category_id, m.source
-         FROM zero_based_transaction_mappings m
-         JOIN zero_based_categories c ON c.id = m.category_id AND c.deleted_at IS NULL
-         WHERE m.user_id IN (${ph})`,
-      )
-      .bind(...userIds)
-      .all<{ user_id: string; transaction_id: string; category_id: string; source: MappingSource }>(),
-  ]);
+  // Fetch the month's transactions FIRST (sequenced, not Promise.all'd with
+  // the mapping read below): zero_based_transaction_mappings has no date
+  // column, so a mapping read unbounded by the month reads the users' ENTIRE
+  // lifetime mapping history on every dashboard/roster view even though only
+  // ids present in this month's transactions are ever consumed below. Trade:
+  // this loses the read/read overlap the old Promise.all got for free, in
+  // exchange for a bounded mapping read — mirrors the chunk pattern in
+  // lib/budget-methods/mapping.ts:151-169 (resolveTransactionMappings).
+  const { results: txnResults } = await ledgerForUser(userIds[0]!, env)
+    .prepare(
+      `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
+       FROM transactions
+       WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+       ORDER BY date DESC`,
+    )
+    .bind(...userIds, monthStart, ...cashExcl.binds)
+    .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>();
+  const txns = txnResults ?? [];
 
   const mappingByUserTxn = new Map<string, { categoryId: string; source: MappingSource }>();
-  for (const m of mappings.results ?? []) {
-    mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { categoryId: m.category_id, source: m.source });
+  if (txns.length > 0) {
+    const txnIds = txns.map((t) => t.id);
+    // D1 binds ≤100 params — chunk with headroom for the leading user_id list.
+    const idChunk = Math.max(1, MAPPING_ID_CHUNK - userIds.length);
+    for (let i = 0; i < txnIds.length; i += idChunk) {
+      const idsSlice = txnIds.slice(i, i + idChunk);
+      const idPh = idsSlice.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          // JOIN against ACTIVE categories only — a transaction mapped to a
+          // soft-deleted category (Gap 13 "leave as uncategorized") reads as
+          // unmapped, so it surfaces in the needs-review list instead of
+          // silently vanishing from the dashboard.
+          `SELECT m.user_id, m.transaction_id, m.category_id, m.source
+           FROM zero_based_transaction_mappings m
+           JOIN zero_based_categories c ON c.id = m.category_id AND c.deleted_at IS NULL
+           WHERE m.user_id IN (${ph}) AND m.transaction_id IN (${idPh})`,
+        )
+        .bind(...userIds, ...idsSlice)
+        .all<{ user_id: string; transaction_id: string; category_id: string; source: MappingSource }>();
+      for (const m of results ?? []) {
+        mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { categoryId: m.category_id, source: m.source });
+      }
+    }
   }
 
-  for (const t of txns.results ?? []) {
+  for (const t of txns) {
     const entry = out.get(t.user_id);
     if (!entry) continue;
     const mapping = mappingByUserTxn.get(`${t.user_id}:${t.id}`);

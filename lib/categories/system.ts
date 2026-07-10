@@ -105,6 +105,61 @@ export function budgetSpendExclusionClause(
 }
 
 /**
+ * React.cache()-memoized implementation, keyed on a SORTED, joined string of
+ * user ids rather than the array itself. React.cache() keys by argument
+ * IDENTITY: an array argument would defeat it outright, because nearly every
+ * call site of the exported wrapper below builds `userIds` fresh (a roster
+ * expansion, a `[userId]` literal, a client-id list) — those never share a
+ * reference across two calls, so a naive `cache(getCashflowExcluded...)` wrap
+ * would silently never hit. Joining to a string makes the memoization key by
+ * VALUE instead: any two calls for the same set of users hit, regardless of
+ * array identity. Sorting first makes id ORDER irrelevant to the key, matching
+ * this function's actual semantics (a union over the listed users — order
+ * carries no meaning, same as before this wrap: the underlying query is an
+ * unordered SQL IN-list either way).
+ *
+ * This is what pays off on the recurring-cache-miss path: computeRecurring /
+ * computeAllRecurring / computeRecurringIncome (lib/recurring.ts) each
+ * independently resolve the same (React.cache-wrapped) household scope and
+ * then fetch the identical transfer+reward exclusion list within one
+ * render — previously three full D1 round trips for one answer.
+ *
+ * Safe outside a request scope too (cron, queue consumer): mirrors the
+ * already-cache()-wrapped sibling getTransferCategoryIds below, which
+ * lib/coach/session-brief.ts's buildSessionBrief calls unconditionally —
+ * including from the consumer worker's hourly meeting-cadence cron
+ * (src/workers/cron/meeting-cadence.ts runMeetingCadenceCron, wired outside
+ * any Next.js request scope). React.cache is a transparent pass-through
+ * there — it just computes fresh every call, exactly like an unwrapped
+ * function; no cross-request or cross-user leak risk (see getHouseholdReadScope's
+ * doc comment in lib/household.ts for the same contract on the sibling this
+ * mirrors).
+ */
+const getCashflowExcludedCategoryIdsForUsersCached = cache(
+  async function getCashflowExcludedCategoryIdsForUsersCached(
+    idsKey: string,
+    env:    CompoundEnv,
+  ): Promise<string[]> {
+    const userIds = idsKey.split(",");
+    // Chunk the IN-list to stay under D1's 100 bound-parameter limit. Coach-roster
+    // callers chunk at 10 today, but this guards a future caller that passes the
+    // full client list (30–50+) — without it the query throws at runtime.
+    const CHUNK = 90;
+    const ids: string[] = [];
+    for (let i = 0; i < userIds.length; i += CHUNK) {
+      const chunk = userIds.slice(i, i + CHUNK);
+      const ph = chunk.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind IN ('transfer','reward')`)
+        .bind(...chunk)
+        .all<{ id: string }>();
+      for (const r of results ?? []) ids.push(r.id);
+    }
+    return ids;
+  },
+);
+
+/**
  * Cross-user version for aggregate cash-flow queries (e.g. coach insights),
  * where a single query sums income + expense across many clients. Returns the
  * union of every listed user's `transfer` (exclude from spend) and `reward`
@@ -118,21 +173,7 @@ export async function getCashflowExcludedCategoryIdsForUsers(
   env:     CompoundEnv,
 ): Promise<string[]> {
   if (userIds.length === 0) return [];
-  // Chunk the IN-list to stay under D1's 100 bound-parameter limit. Coach-roster
-  // callers chunk at 10 today, but this guards a future caller that passes the
-  // full client list (30–50+) — without it the query throws at runtime.
-  const CHUNK = 90;
-  const ids: string[] = [];
-  for (let i = 0; i < userIds.length; i += CHUNK) {
-    const chunk = userIds.slice(i, i + CHUNK);
-    const ph = chunk.map(() => "?").join(",");
-    const { results } = await env.DB_CORE
-      .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind IN ('transfer','reward')`)
-      .bind(...chunk)
-      .all<{ id: string }>();
-    for (const r of results ?? []) ids.push(r.id);
-  }
-  return ids;
+  return getCashflowExcludedCategoryIdsForUsersCached([...userIds].sort().join(","), env);
 }
 
 /**

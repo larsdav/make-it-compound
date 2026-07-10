@@ -765,21 +765,42 @@ export async function middleware(request: NextRequest) {
           trial_ends_at: string | null;
         } | null | undefined) ?? null;
 
-        // Household members ride on the owner's subscription. The LEFT JOIN
-        // returns a row whenever the caller belongs to a household they do
-        // NOT own (owner_id != self) — that's our "is a member" signal; the
-        // owner's sub columns are null when the owner has no subscriptions
-        // row. Cache-miss + member only, so the extra hop is rare.
-        if (isAppRoute && profile?.household_id) {
-          const ownerRow = await env.DB_CORE
-            .prepare(
-              "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial, s.plan_tier AS owner_tier " +
-              "FROM households h " +
-              "LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
-              "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
-            )
-            .bind(profile.household_id, user.id)
-            .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null; owner_tier: "base" | "plus" | null }>();
+        // Household members ride on the owner's subscription (needs
+        // profile.household_id, known by now) and coach-sponsored seat
+        // coverage (needs only user.id) are independent of each other — run
+        // them concurrently instead of blocking one on the other. Cache-miss
+        // + app-route only, so this extra hop is rare.
+        if (isAppRoute) {
+          const [ownerRow, seatRow] = await Promise.all([
+            // Household members ride on the owner's subscription. The LEFT
+            // JOIN returns a row whenever the caller belongs to a household
+            // they do NOT own (owner_id != self) — that's our "is a member"
+            // signal; the owner's sub columns are null when the owner has no
+            // subscriptions row.
+            profile?.household_id
+              ? env.DB_CORE
+                  .prepare(
+                    "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial, s.plan_tier AS owner_tier " +
+                    "FROM households h " +
+                    "LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+                    "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+                  )
+                  .bind(profile.household_id, user.id)
+                  .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null; owner_tier: "base" | "plus" | null }>()
+              : Promise.resolve(null),
+            // Coach-sponsored seat coverage. The latest row decides (active →
+            // covered; ended → the pure grace predicate). sponsor/revoke/lapse
+            // writes bust this user's gate key, so a 5-min-stale entry can't
+            // outlive a change.
+            env.DB_CORE
+              .prepare(
+                "SELECT status, ended_at FROM sponsored_seats " +
+                "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
+              )
+              .bind(user.id)
+              .first<{ status: string; ended_at: string | null }>()
+              .catch(() => null),
+          ]);
           if (ownerRow) {
             isHouseholdMember = true;
             // Member inherits the owner's tier (Plus flows to the partner).
@@ -787,21 +808,6 @@ export async function middleware(request: NextRequest) {
               ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial, plan_tier: ownerRow.owner_tier ?? "base" }
               : null;
           }
-        }
-
-        // Coach-sponsored seat coverage. One indexed read on the cache-miss
-        // path only; the latest row decides (active → covered; ended → the
-        // pure grace predicate). sponsor/revoke/lapse writes bust this
-        // user's gate key, so a 5-min-stale entry can't outlive a change.
-        if (isAppRoute) {
-          const seatRow = await env.DB_CORE
-            .prepare(
-              "SELECT status, ended_at FROM sponsored_seats " +
-              "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
-            )
-            .bind(user.id)
-            .first<{ status: string; ended_at: string | null }>()
-            .catch(() => null);
           if (seatRow) {
             isSponsoredClient = true;
             const { sponsorshipCovers } = await import("@/schemas/domain/subscription");

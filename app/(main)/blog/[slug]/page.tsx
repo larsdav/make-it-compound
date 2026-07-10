@@ -118,17 +118,32 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
   );
 }
 
-// This route MUST be dynamic — never static/ISR. The root layout reads
-// headers() (theme class + CSP nonce for the Paddle script), which throws
-// DynamicServerError in any static-generation render. The old
-// `revalidate = 3600` + generateStaticParams combo registered this route as
-// ISR-with-blocking-fallback whenever generateStaticParams returned [] (build
-// env missing NEXT_PUBLIC_SANITY_PROJECT_ID), so every runtime request did an
-// on-demand STATIC render and 500'd with digest DYNAMIC_SERVER_USAGE
-// (2026-07-02 incident: every blog post down). HTML caching is the CF edge's
-// job (s-maxage=300 in next.config.ts); data freshness is the per-fetch
-// `next: { revalidate: 3600 }` above — same effective behavior as before.
-export const dynamic = "force-dynamic";
+// Static + ISR, revalidating every hour (matches the per-fetch
+// `next: { revalidate: 3600 }` above and the sibling opengraph-image route).
+// This was force-dynamic from 2026-07-02–2026-07-10 (see git history) because
+// the ROOT layout's headers() call threw DynamicServerError under static
+// generation; that headers() call was removed 2026-07-08 (the `dark` class is
+// now stamped pre-paint by PortalThemeScript, mounted only in the portal
+// layouts — verified: no headers()/cookies()/connection() call anywhere in
+// app/layout.tsx, app/(main)/layout.tsx, or this page's own component tree).
+// generateStaticParams tolerates a missing/placeholder Sanity build env by
+// returning [] — dynamicParams defaults to true, so an empty list just means
+// every slug renders on-demand at request time instead of at build time,
+// never a build crash. NEXT_PUBLIC_SANITY_PROJECT_ID is now guaranteed
+// present at build time (committed in .env.build.{prod,dev}, guarded by
+// __tests__/build-env.test.ts) so that fallback path shouldn't trigger in a
+// real build, but the guard stays as defense-in-depth.
+export const revalidate = 3600;
+
+export async function generateStaticParams() {
+  if (!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || process.env.NEXT_PUBLIC_SANITY_PROJECT_ID === "placeholder") {
+    return [];
+  }
+  const slugs: { slug: { current: string } }[] = await client.fetch(
+    `*[_type == "post"]{ slug }`
+  );
+  return slugs.map(({ slug }) => ({ slug: slug.current }));
+}
 
 export async function generateMetadata({
   params,

@@ -13,6 +13,12 @@
  * (aiBudgetExhausted / recordAiCalls) is imported for real: this proves the
  * two modules are wired together, not just each independently correct.
  *
+ * The GLOBAL counter the breaker reads/writes moved off KV onto the D1
+ * ops_counters table (perf audit 2026-07-10 — lib/ops-counters.ts), so the
+ * DB_CORE stub below simulates that row; KV_CACHE stays in the env (opt-out
+ * caching still reads it, falling through to D1 on a miss) but no longer
+ * drives the breaker.
+ *
  * The existing __tests__/lib/ai/embeddings.test.ts covers the tenant-boundary
  * (userId filter) + opt-out behavior with a KV-less env (breaker fails open,
  * so those tests are unaffected). This file adds the KV-present budget cases.
@@ -23,42 +29,54 @@ import {
   type TransactionEmbeddingInput,
 } from "@/lib/ai/embeddings";
 
-// ── D1 stub for the ai_opt_out column filterAiOptedOut reads (nobody opted
-//    out here) — same shape as the sibling suite's makeCoreDb. ──────────────
-function makeCoreDb() {
+// ── D1 stub combining (a) the ai_opt_out column filterAiOptedOut reads
+//    (nobody opted out here) and (b) the ops_counters row the GLOBAL AI-call
+//    breaker reads/writes (lib/ai/budget.ts / lib/ops-counters.ts).
+//    Distinguishes by inspecting the prepared SQL text, same technique the
+//    original ai_opt_out-only stub used. `dailyCount` seeds what the
+//    breaker's SELECT sees; every INSERT (bumpOpsCounter's atomic UPSERT) is
+//    captured in `runCalls` so a test can assert what was recorded. ─────────
+function makeCoreDb(opts: { dailyCount?: number } = {}) {
+  const runCalls: Array<{ sql: string; binds: unknown[] }> = [];
   const prepare = jest.fn((sql: string) => ({
-    bind: () => ({
-      first: () =>
-        Promise.resolve(sql.includes("ai_opt_out") ? { ai_opt_out: 0 } : null),
+    bind: (...binds: unknown[]) => ({
+      first: () => {
+        if (sql.includes("ai_opt_out")) return Promise.resolve({ ai_opt_out: 0 });
+        if (sql.includes("ops_counters")) return Promise.resolve({ count: opts.dailyCount ?? 0 });
+        return Promise.resolve(null);
+      },
+      run: () => {
+        runCalls.push({ sql, binds });
+        return Promise.resolve({ success: true, meta: { changes: 1 } });
+      },
     }),
   }));
-  return { prepare };
+  return { db: { prepare }, runCalls };
 }
 
-// ── KV stub for the AI daily-breaker counter (ai:calls:<UTC-date>). Returns
-//    the seeded daily count for the counter key and null for everything else
-//    (so the opt-out KV read `ai-optout:*` falls through to D1). Captures
-//    every put so a test can assert what was recorded against the counter. ──
-function makeBudgetKv(opts: { dailyCount?: number } = {}) {
-  const puts: Array<{ key: string; value: string }> = [];
-  const kv = {
-    get: jest.fn(async (key: string) =>
-      key.startsWith("ai:calls:") ? String(opts.dailyCount ?? 0) : null,
-    ),
-    put: jest.fn(async (key: string, value: string) => {
-      puts.push({ key, value });
-    }),
+// ── Inert KV stub. The breaker's GLOBAL counter no longer lives in KV, but
+//    isAiOptedOut still reads/writes a KV cache before falling through to
+//    D1 (lib/ai/opt-out.ts) — `get` returns null so every check falls
+//    through to the D1 stub above, exactly like the pre-D1-migration tests
+//    that ran with dailyCount seeded straight into KV. ──────────────────────
+function makeInertKv() {
+  return {
+    get: jest.fn(async () => null),
+    put: jest.fn(async () => {}),
     delete: jest.fn(async () => {}),
   };
-  return { kv, puts };
 }
 
-function counterPuts(puts: Array<{ key: string; value: string }>): string[] {
-  return puts.filter((p) => p.key.startsWith("ai:calls:")).map((p) => p.value);
+/** Extracts the `by` (increment) argument bumpOpsCounter bound for every
+ *  ops_counters UPSERT — `.bind(counterKey, by, updatedAtIso)`, so index 1. */
+function opsCounterBumps(runCalls: Array<{ sql: string; binds: unknown[] }>): number[] {
+  return runCalls
+    .filter((c) => c.sql.includes("INSERT INTO ops_counters"))
+    .map((c) => c.binds[1] as number);
 }
 
 function makeEnv(opts: { dailyCount?: number } = {}) {
-  const { kv, puts } = makeBudgetKv(opts);
+  const { db, runCalls } = makeCoreDb(opts);
   const aiRun = jest.fn(async (_model: string, input: { text: string[] }) => ({
     data: input.text.map(() => new Array(768).fill(0.1)),
   }));
@@ -67,10 +85,10 @@ function makeEnv(opts: { dailyCount?: number } = {}) {
   const env = {
     AI: { run: aiRun },
     VECTORIZE: { upsert: vectorizeUpsert, query: vectorizeQuery, deleteByIds: jest.fn() },
-    DB_CORE: makeCoreDb(),
-    KV_CACHE: kv,
+    DB_CORE: db,
+    KV_CACHE: makeInertKv(),
   };
-  return { env, aiRun, vectorizeUpsert, vectorizeQuery, puts };
+  return { env, aiRun, vectorizeUpsert, vectorizeQuery, runCalls };
 }
 
 function makeTxnInput(overrides: Partial<TransactionEmbeddingInput> = {}): TransactionEmbeddingInput {
@@ -105,7 +123,7 @@ describe("upsertTransactionEmbeddings — global daily AI breaker", () => {
 
   it("records one model call per EMBED_BATCH against the daily counter before firing", async () => {
     // 150 inputs → 2 batches of ≤100 → one recordAiCalls(2) before the fan-out.
-    const { env, aiRun, vectorizeUpsert, puts } = makeEnv({ dailyCount: 0 });
+    const { env, aiRun, vectorizeUpsert, runCalls } = makeEnv({ dailyCount: 0 });
     const inputs = Array.from({ length: 150 }, (_, i) =>
       makeTxnInput({ transactionId: `txn-${i}`, userId: "user-1" }),
     );
@@ -113,7 +131,7 @@ describe("upsertTransactionEmbeddings — global daily AI breaker", () => {
 
     expect(aiRun).toHaveBeenCalledTimes(2); // 100 + 50
     expect(vectorizeUpsert).toHaveBeenCalledTimes(1);
-    expect(counterPuts(puts)).toEqual(["2"]); // ceil(150/100) recorded once
+    expect(opsCounterBumps(runCalls)).toEqual([2]); // ceil(150/100) recorded once, atomically
   });
 });
 
@@ -168,10 +186,10 @@ describe("searchTransactions — global daily AI breaker", () => {
   });
 
   it("records one model call for the query embedding when the breaker is open", async () => {
-    const { env, aiRun, vectorizeQuery, puts } = makeEnv({ dailyCount: 0 });
+    const { env, aiRun, vectorizeQuery, runCalls } = makeEnv({ dailyCount: 0 });
     await searchTransactions("coffee", "user-1", env as never);
     expect(aiRun).toHaveBeenCalledTimes(1);
     expect(vectorizeQuery).toHaveBeenCalledTimes(1);
-    expect(counterPuts(puts)).toEqual(["1"]);
+    expect(opsCounterBumps(runCalls)).toEqual([1]);
   });
 });

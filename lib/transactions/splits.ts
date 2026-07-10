@@ -75,11 +75,13 @@ export async function loadSplitsInRange(
   const parentIds  = parentRows.map((p) => p.id);
 
   // Step 2 — splits keyed on those parent ids.
-  // SQLite has a ~999 host-parameter limit per statement. Chunk to stay
-  // under it. In practice the parent count is small (most users split a
-  // handful per month) so usually one round-trip.
+  // D1's real per-statement bound-parameter cap is ~100 (not SQLite's
+  // generic ~999 — that ceiling is for vanilla SQLite; D1 is stricter).
+  // Chunk to stay under it, leaving headroom for the userIds bound
+  // alongside the parentIds IN-list. In practice the parent count is small
+  // (most users split a handful per month) so usually one round-trip.
   const out: SplitRow[] = [];
-  const chunkSize = 500;
+  const chunkSize = 90 - userIds.length;
   for (let i = 0; i < parentIds.length; i += chunkSize) {
     const chunk = parentIds.slice(i, i + chunkSize);
     const ph    = chunk.map(() => "?").join(",");

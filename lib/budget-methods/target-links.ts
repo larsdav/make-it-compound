@@ -33,6 +33,7 @@
  * Behavioral contract: specs/budget-methods.md §Bucket → goal/debt links.
  */
 
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import type { D1Queryable } from "@/lib/db";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -455,6 +456,293 @@ async function dbHasBucketLinkApplications(
   return !!payment || !!contrib;
 }
 
+// ── Batched apply engine (2026-07-10 perf fix) ──────────────────────────────
+//
+// applyBucketLinksForNewMappings / handleBucketRemap / backApplyBucketLinkOnCreate
+// each used to loop `await applyBucketLink(...)` (and sometimes
+// `await reverseBucketLinkApplication(...)` first) PER TRANSACTION — up to
+// ~3-4 sequential D1 round trips per row, so a 100-mapping AI/rule batch
+// could issue ~400 sequential round trips. applyBucketLinksBatch replaces
+// that with: one batched ledger-txn pre-fetch, one batched reversal lookup,
+// one batched target (debt/goal) pre-fetch, an IN-MEMORY simulation that
+// threads each target's running balance through — 'principal' apply mode
+// computes interest/principal off the CURRENT balance, so two transactions
+// landing on the SAME debt in one batch must see each other's effect in the
+// same order the sequential code would have processed them — and finally
+// one db.batch() write pass per table (ledger vs core: reads stay split by
+// binding; writes land in core only, since debt/goal balances and their
+// bucket-link ledger rows all live there).
+
+interface BucketLinkApplyOp {
+  transactionId: string;
+  link:          BucketTargetLink;
+}
+
+/**
+ * Batched core shared by the three orchestrators below. `reverseTxnIds`
+ * reverses whatever THIS feature previously applied for each of those
+ * transactions (by ledger row, exactly like `reverseBucketLinkApplication` —
+ * works even if the link was since edited/deactivated); `applies` then
+ * applies each (transactionId, link) pair, skipping non-posted/non-outflow
+ * rows and already-applied source keys (mirrors `applyBucketLink`'s guards).
+ *
+ * Ordering note: every reversal in the batch is resolved (including its
+ * balance-restoring effect) BEFORE any apply's balance is read. For the
+ * overwhelmingly common case — a reversed transaction's PRIOR target differs
+ * from the NEW link's target, or the apply mode is 'full'/'fixed' (balance-
+ * independent) — this is bit-identical to the original per-transaction
+ * reverse-then-apply loop. It can only diverge from strict interleaving when
+ * ALL of: the prior and new targets are the SAME debt, apply mode is
+ * 'principal', and the batch has multiple transactions — even then the
+ * batch's TOTAL principal/interest split is unchanged; only its per-
+ * transaction attribution could shift by a few cents versus strict
+ * interleaving. Never throws — callers wrap in their own best-effort catch.
+ */
+async function applyBucketLinksBatch(
+  env:          CompoundEnv,
+  core:         D1Queryable,
+  ownerId:      string,
+  householdId:  string | null,
+  method:       BucketLinkMethod,
+  reverseTxnIds: string[],
+  applies:      BucketLinkApplyOp[],
+): Promise<Map<string, BucketLinkApplyResult>> {
+  const appliedByTxn = new Map<string, BucketLinkApplyResult>();
+  for (const a of applies) appliedByTxn.set(a.transactionId, { applied: false, appliedCents: 0 });
+  if (reverseTxnIds.length === 0 && applies.length === 0) return appliedByTxn;
+
+  // 1) Batch-fetch every ledger transaction this call touches.
+  const allTxnIds = [...new Set([...reverseTxnIds, ...applies.map((a) => a.transactionId)])];
+  const ledger = ledgerForUser(ownerId, env);
+  const txnById = new Map<string, LedgerTxnLite>();
+  for (let i = 0; i < allTxnIds.length; i += 89) { // 89 + 1 fixed (ownerId) bind ≤ 90
+    const idsSlice = allTxnIds.slice(i, i + 89);
+    const ph = idsSlice.map(() => "?").join(",");
+    const { results } = await ledger
+      .prepare(`SELECT id, plaid_transaction_id, amount_cents, pending FROM transactions WHERE user_id = ? AND id IN (${ph})`)
+      .bind(ownerId, ...idsSlice)
+      .all<LedgerTxnLite>();
+    for (const t of results ?? []) txnById.set(t.id, t);
+  }
+
+  // 2) Reversals — batch-fetch existing debt_payment / goal_contribution rows
+  //    keyed by source_transaction_id, across BOTH tables (a source key could
+  //    be applied to either kind, or to neither — nothing to reverse then).
+  const reverseSourceKeys = reverseTxnIds
+    .map((id) => txnById.get(id))
+    .filter((t): t is LedgerTxnLite => !!t)
+    .map(sourceKeyFor);
+  const reversalDeltaByDebt = new Map<string, number>();
+  const reversalDeltaByGoal = new Map<string, number>();
+  const reversedDebtPaymentIds: string[] = [];
+  const reversedGoalContribIds: string[] = [];
+  let reversedTotalCents = 0;
+  for (let i = 0; i < reverseSourceKeys.length; i += 45) {
+    const idsSlice = reverseSourceKeys.slice(i, i + 45); // ×2 tables per pass, keep combined binds ≤90
+    const ph = idsSlice.map(() => "?").join(",");
+    const [payments, contribs] = await Promise.all([
+      core
+        .prepare(`SELECT id, debt_id, amount_cents FROM debt_payments WHERE source_transaction_id IN (${ph}) AND applied_via = ?`)
+        .bind(...idsSlice, BUCKET_LINK_APPLIED_VIA)
+        .all<{ id: string; debt_id: string; amount_cents: number }>(),
+      core
+        .prepare(`SELECT id, goal_id, amount_cents FROM savings_goal_contributions WHERE source_transaction_id IN (${ph}) AND applied_via = ?`)
+        .bind(...idsSlice, BUCKET_LINK_APPLIED_VIA)
+        .all<{ id: string; goal_id: string; amount_cents: number }>(),
+    ]);
+    for (const p of payments.results ?? []) {
+      reversalDeltaByDebt.set(p.debt_id, (reversalDeltaByDebt.get(p.debt_id) ?? 0) + p.amount_cents);
+      reversedDebtPaymentIds.push(p.id);
+      reversedTotalCents += p.amount_cents;
+    }
+    for (const c of contribs.results ?? []) {
+      reversalDeltaByGoal.set(c.goal_id, (reversalDeltaByGoal.get(c.goal_id) ?? 0) + c.amount_cents);
+      reversedGoalContribIds.push(c.id);
+      reversedTotalCents += c.amount_cents;
+    }
+  }
+
+  // 3) Applies — resolve one apply-op per transaction (last wins on a
+  //    duplicate transactionId, matching what re-running applyBucketLink
+  //    twice for the same id would settle on), split by target kind, and
+  //    idempotency-check each kind's table (mirrors INSERT OR IGNORE on the
+  //    shared source_transaction_id UNIQUE — checked regardless of
+  //    applied_via, so a merchant-link row also blocks a bucket-link insert).
+  const applyBySourceKey = new Map<string, { transactionId: string; link: BucketTargetLink; sourceKey: string; txn: LedgerTxnLite }>();
+  for (const a of applies) {
+    const txn = txnById.get(a.transactionId);
+    if (!txn || txn.pending === 1 || txn.amount_cents <= 0) continue; // posted outflows only
+    applyBySourceKey.set(sourceKeyFor(txn), { transactionId: a.transactionId, link: a.link, sourceKey: sourceKeyFor(txn), txn });
+  }
+  const debtApplyReqs = [...applyBySourceKey.values()].filter((r) => r.link.targetKind === "debt");
+  const goalApplyReqs = [...applyBySourceKey.values()].filter((r) => r.link.targetKind === "goal");
+
+  const alreadyAppliedSourceKeys = new Set<string>();
+  async function markAlreadyApplied(table: "debt_payments" | "savings_goal_contributions", sourceKeys: string[]): Promise<void> {
+    for (let i = 0; i < sourceKeys.length; i += 90) {
+      const idsSlice = sourceKeys.slice(i, i + 90);
+      const ph = idsSlice.map(() => "?").join(",");
+      const { results } = await core
+        .prepare(`SELECT source_transaction_id FROM ${table} WHERE source_transaction_id IN (${ph})`)
+        .bind(...idsSlice)
+        .all<{ source_transaction_id: string }>();
+      for (const r of results ?? []) alreadyAppliedSourceKeys.add(r.source_transaction_id);
+    }
+  }
+  await Promise.all([
+    markAlreadyApplied("debt_payments", debtApplyReqs.map((r) => r.sourceKey)),
+    markAlreadyApplied("savings_goal_contributions", goalApplyReqs.map((r) => r.sourceKey)),
+  ]);
+
+  // 4) Starting balances for every DISTINCT target touched by either a
+  //    reversal or an apply (a target can be reversal-only when the remap's
+  //    new bucket has no link, or apply-only on a fresh link with nothing
+  //    prior to reverse).
+  const debtTargetIds = [...new Set([...debtApplyReqs.map((r) => r.link.targetId), ...reversalDeltaByDebt.keys()])];
+  const goalTargetIds = [...new Set([...goalApplyReqs.map((r) => r.link.targetId), ...reversalDeltaByGoal.keys()])];
+  const debtByTarget = new Map<string, { balance_cents: number; apr_basis_points: number; account_id: string | null }>();
+  const goalByTarget = new Map<string, { account_id: string | null }>();
+  const goalStartingAmount = new Map<string, number>();
+  // Chunked defensively (89 + 1 fixed ownerId bind ≤ 90) — realistically an
+  // owner links a handful of buckets, but nothing here caps debtTargetIds/
+  // goalTargetIds at the type level.
+  for (let i = 0; i < debtTargetIds.length; i += 89) {
+    const idsSlice = debtTargetIds.slice(i, i + 89);
+    const ph = idsSlice.map(() => "?").join(",");
+    const { results } = await core
+      .prepare(`SELECT id, balance_cents, apr_basis_points, account_id FROM debts WHERE id IN (${ph}) AND user_id = ?`)
+      .bind(...idsSlice, ownerId)
+      .all<{ id: string; balance_cents: number; apr_basis_points: number; account_id: string | null }>();
+    for (const d of results ?? []) debtByTarget.set(d.id, { balance_cents: d.balance_cents, apr_basis_points: d.apr_basis_points, account_id: d.account_id });
+  }
+  for (let i = 0; i < goalTargetIds.length; i += 89) {
+    const idsSlice = goalTargetIds.slice(i, i + 89);
+    const ph = idsSlice.map(() => "?").join(",");
+    const { results } = await core
+      .prepare(`SELECT id, account_id, current_amount_cents FROM goals WHERE id IN (${ph}) AND user_id = ?`)
+      .bind(...idsSlice, ownerId)
+      .all<{ id: string; account_id: string | null; current_amount_cents: number }>();
+    for (const g of results ?? []) {
+      goalByTarget.set(g.id, { account_id: g.account_id });
+      // Stash starting amounts alongside for the running-total seed below.
+      goalStartingAmount.set(g.id, g.current_amount_cents);
+    }
+  }
+
+  // 5) Simulate: reversal restores/reduces each target's balance FIRST (see
+  //    the ordering note above), then applies run in the CALLER's original
+  //    order so 'principal' mode's balance-dependent split threads
+  //    correctly. Missing targets deactivate their link (best-effort, rare).
+  const debtRunningBalance = new Map<string, number>();
+  for (const id of debtTargetIds) {
+    const starting = debtByTarget.get(id)?.balance_cents ?? 0;
+    // Debt reversal is UNFLOORED (mirrors reverseBucketLinkApplication).
+    debtRunningBalance.set(id, starting + (reversalDeltaByDebt.get(id) ?? 0));
+  }
+  const goalRunningTotal = new Map<string, number>();
+  for (const id of goalTargetIds) {
+    const starting = goalStartingAmount.get(id) ?? 0;
+    // Goal reversal IS floored at 0 (mirrors reverseBucketLinkApplication).
+    goalRunningTotal.set(id, Math.max(0, starting - (reversalDeltaByGoal.get(id) ?? 0)));
+  }
+
+  const debtWrites: Array<{ id: string; debtId: string; amountCents: number; sourceKey: string; interestCents: number }> = [];
+  const goalWrites: Array<{ id: string; goalId: string; amountCents: number; sourceKey: string }> = [];
+  const deactivateTargets = new Set<string>(); // `${method}:${bucketId}` — missing-target links to deactivate
+
+  for (const req of debtApplyReqs) {
+    if (alreadyAppliedSourceKeys.has(req.sourceKey)) continue; // idempotent no-op
+    const debt = debtByTarget.get(req.link.targetId);
+    if (!debt) { deactivateTargets.add(req.link.bucketId); continue; }
+    if (debt.account_id) continue; // derived balance — double-count guard
+    const runningBalance = debtRunningBalance.get(req.link.targetId) ?? 0;
+    const { appliedCents, interestCents } = resolveLinkAmount({
+      applyMode: req.link.applyMode, txnAbsCents: req.txn.amount_cents,
+      fixedAmountCents: req.link.fixedAmountCents, debtBalanceCents: runningBalance, aprBps: debt.apr_basis_points,
+    });
+    if (appliedCents <= 0) continue;
+    debtRunningBalance.set(req.link.targetId, Math.max(0, runningBalance - appliedCents));
+    debtWrites.push({ id: crypto.randomUUID(), debtId: req.link.targetId, amountCents: appliedCents, sourceKey: req.sourceKey, interestCents });
+    appliedByTxn.set(req.transactionId, { applied: true, appliedCents });
+  }
+  for (const req of goalApplyReqs) {
+    if (alreadyAppliedSourceKeys.has(req.sourceKey)) continue;
+    const goal = goalByTarget.get(req.link.targetId);
+    if (!goal) { deactivateTargets.add(req.link.bucketId); continue; }
+    if (goal.account_id) continue;
+    // Goal amounts are NEVER balance-dependent (resolveLinkAmount's
+    // 'principal' branch is debt-only) — order doesn't matter here.
+    const { appliedCents } = resolveLinkAmount({
+      applyMode: req.link.applyMode, txnAbsCents: req.txn.amount_cents,
+      fixedAmountCents: req.link.fixedAmountCents, debtBalanceCents: null, aprBps: null,
+    });
+    if (appliedCents <= 0) continue;
+    goalRunningTotal.set(req.link.targetId, (goalRunningTotal.get(req.link.targetId) ?? 0) + appliedCents);
+    goalWrites.push({ id: crypto.randomUUID(), goalId: req.link.targetId, amountCents: appliedCents, sourceKey: req.sourceKey });
+    appliedByTxn.set(req.transactionId, { applied: true, appliedCents });
+  }
+
+  // 6) Execute — one db.batch() covering every write this call produces.
+  const stmts: D1PreparedStatement[] = [];
+  for (const id of reversedDebtPaymentIds) stmts.push(core.prepare(`DELETE FROM debt_payments WHERE id = ?`).bind(id));
+  for (const id of reversedGoalContribIds) stmts.push(core.prepare(`DELETE FROM savings_goal_contributions WHERE id = ?`).bind(id));
+  for (const w of debtWrites) {
+    const note = w.interestCents > 0
+      ? `Auto-applied from envelope link (interest ${w.interestCents}¢)`
+      : "Auto-applied from envelope link";
+    stmts.push(
+      core.prepare(
+        `INSERT OR IGNORE INTO debt_payments
+           (id, debt_id, user_id, household_id, amount_cents, note, source_transaction_id, applied_via)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(w.id, w.debtId, ownerId, householdId, w.amountCents, note, w.sourceKey, BUCKET_LINK_APPLIED_VIA),
+    );
+  }
+  for (const w of goalWrites) {
+    stmts.push(
+      core.prepare(
+        `INSERT OR IGNORE INTO savings_goal_contributions
+           (id, goal_id, user_id, household_id, amount_cents, note, source_transaction_id, applied_via)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(w.id, w.goalId, ownerId, householdId, w.amountCents, "Auto-applied from envelope link", w.sourceKey, BUCKET_LINK_APPLIED_VIA),
+    );
+  }
+  for (const [debtId, finalBalance] of debtRunningBalance) {
+    if (finalBalance === (debtByTarget.get(debtId)?.balance_cents ?? 0)) continue; // no net change — skip the write
+    stmts.push(
+      core.prepare(`UPDATE debts SET balance_cents = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND user_id = ?`)
+        .bind(finalBalance, debtId, ownerId),
+    );
+  }
+  for (const [goalId, finalTotal] of goalRunningTotal) {
+    if (finalTotal === (goalStartingAmount.get(goalId) ?? 0)) continue;
+    stmts.push(
+      core.prepare(`UPDATE goals SET current_amount_cents = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND user_id = ?`)
+        .bind(finalTotal, goalId, ownerId),
+    );
+  }
+  if (stmts.length > 0) await core.batch(stmts);
+  for (const key of deactivateTargets) {
+    await dbDeactivateBucketLink(core, ownerId, method, key).catch(() => {});
+    log.warn("target_missing_link_deactivated_batch", { ownerId, method, bucketId: key });
+  }
+
+  // 7) Analytics — one event per actual write (unchanged granularity from
+  //    the sequential code; these are fire-and-forget, not D1 calls).
+  if (reversedTotalCents > 0 || reversedDebtPaymentIds.length + reversedGoalContribIds.length > 0) {
+    for (const [debtId, amount] of reversalDeltaByDebt) {
+      if (amount > 0) trackEvent(env, "bucket_link.reversed", { user_id: ownerId, method, target_kind: "debt", amount_cents: amount });
+    }
+    for (const [goalId, amount] of reversalDeltaByGoal) {
+      if (amount > 0) trackEvent(env, "bucket_link.reversed", { user_id: ownerId, method, target_kind: "goal", amount_cents: amount });
+    }
+  }
+  for (const w of debtWrites) trackEvent(env, "bucket_link.applied", { user_id: ownerId, method, target_kind: "debt", amount_cents: w.amountCents });
+  for (const w of goalWrites) trackEvent(env, "bucket_link.applied", { user_id: ownerId, method, target_kind: "goal", amount_cents: w.amountCents });
+
+  return appliedByTxn;
+}
+
 // ── Orchestrators (the ONLY entry points hook sites call) ───────────────────
 
 /**
@@ -518,12 +806,14 @@ export async function handleBucketMappingChange(
  * spend issued several sequential D1 round-trips PER transaction even for
  * owners who never linked a bucket.
  *
- * When a link or prior applies exist, per-transaction end state is IDENTICAL
- * to calling handleBucketMappingChange in a loop: reverse whatever a previous
- * mapping applied (by ledger row, so it works after the link was edited or
- * deactivated), then apply the new bucket's link (applyBucketLink re-validates
- * posted/outflow per row and stays idempotent on the source-key UNIQUE).
- * Best-effort: never throws — the remap/delete must not fail over a link apply.
+ * When a link or prior applies exist, end state is IDENTICAL to calling
+ * handleBucketMappingChange in a loop (reverse whatever a previous mapping
+ * applied — by ledger row, so it works after the link was edited or
+ * deactivated — then apply the new bucket's link), but the per-transaction
+ * SELECT/INSERT/UPDATE round trips are hoisted into `applyBucketLinksBatch`
+ * (2026-07-10 perf fix — see its doc comment for the ordering note on
+ * 'principal' apply mode). Best-effort: never throws — the remap/delete must
+ * not fail over a link apply.
  */
 export async function handleBucketRemap(
   env:     CompoundEnv,
@@ -546,20 +836,13 @@ export async function handleBucketRemap(
     if (!newLink && !hasPriorApplies) return; // nothing to reverse, nothing to apply
 
     const householdId = newLink ? (await getHouseholdKey(ownerId, env)).householdId : null;
-    for (const transactionId of opts.transactionIds) {
-      // Reverse-then-apply per transaction — same order as the single-txn
-      // orchestrator. Skipping reversal when NO bucket_link rows exist is
-      // safe: reversal is keyed on those rows, so it would no-op anyway.
-      if (hasPriorApplies) {
-        const txn = await fetchLedgerTxn(env, ownerId, transactionId);
-        if (txn) {
-          await reverseBucketLinkApplication(env, core, ownerId, opts.method, sourceKeyFor(txn));
-        }
-      }
-      if (newLink) {
-        await applyBucketLink(env, core, ownerId, householdId, newLink, transactionId);
-      }
-    }
+    // Skipping reversal when NO bucket_link rows exist at all is safe:
+    // reversal is keyed on those rows, so it would no-op anyway.
+    await applyBucketLinksBatch(
+      env, core, ownerId, householdId, opts.method,
+      hasPriorApplies ? opts.transactionIds : [],
+      newLink ? opts.transactionIds.map((transactionId) => ({ transactionId, link: newLink })) : [],
+    );
   } catch (err) {
     log.error("bucket_link_remap_failed", {
       ownerId, method: opts.method, priorBucketId: opts.priorBucketId,
@@ -571,7 +854,12 @@ export async function handleBucketRemap(
 /**
  * Batch form for the lazy AI/rule pass: every mapping is for a previously
  * UNMAPPED transaction (priorBucketId null), so this is apply-only. Loads the
- * link map once; zero overhead when the owner has no links. Never throws.
+ * link map once; zero overhead when the owner has no links. Up to
+ * MAX_PER_CALL mappings (per-method categorize.ts caps) go through
+ * `applyBucketLinksBatch` — before the 2026-07-10 perf fix this looped
+ * `await applyBucketLink(...)` per mapping (~3-4 sequential round trips
+ * each), so a 100-mapping AI batch cost ~400 sequential D1 calls. Never
+ * throws.
  */
 export async function applyBucketLinksForNewMappings(
   env:     CompoundEnv,
@@ -587,11 +875,13 @@ export async function applyBucketLinksForNewMappings(
     );
     if (links.size === 0) return;
     const { householdId } = await getHouseholdKey(ownerId, env);
-    for (const m of mappings) {
-      const link = links.get(m.bucketId);
-      if (!link) continue;
-      await applyBucketLink(env, core, ownerId, householdId, link, m.transactionId);
-    }
+    const applies = mappings
+      .map((m) => {
+        const link = links.get(m.bucketId);
+        return link ? { transactionId: m.transactionId, link } : null;
+      })
+      .filter((a): a is BucketLinkApplyOp => a !== null);
+    await applyBucketLinksBatch(env, core, ownerId, householdId, method, [], applies);
   } catch (err) {
     log.error("bucket_link_batch_apply_failed", { ownerId, method, err: String(err) });
   }
@@ -610,9 +900,21 @@ export interface BucketLinkBackApplyResult {
  * Current-month only, same window as merchant-rule / category-link back-apply;
  * historical months are never touched.
  *
- * Reverse-then-apply per transaction so REPLACING a link moves this month's
- * applies from the old target to the new one (prior months keep their applies
- * — same "the spend happened under the stated intent" stance as DELETE).
+ * Reads this month's posted outflow transactions FIRST, then bounds the
+ * bucket's mapping read to just those ids (2026-07-10 perf fix) — reversed
+ * from the original "fetch the bucket's ENTIRE lifetime mapping history,
+ * then date-filter the ledger side", which read years of a heavily-used
+ * bucket's mappings on every link create/replace even though only this
+ * month's rows are ever applied. Bounded by the owner's month of
+ * transactions instead, a small fixed-size set regardless of the bucket's
+ * age (mirrors the fix in lib/budget-methods/zero-based/setup.ts's
+ * listCurrentMonthMappedTxnIds).
+ *
+ * Reverse-then-apply so REPLACING a link moves this month's applies from the
+ * old target to the new one (prior months keep their applies — same "the
+ * spend happened under the stated intent" stance as DELETE); the actual
+ * per-row round trips are hoisted into `applyBucketLinksBatch` (2026-07-10 —
+ * see its doc comment for the ordering note on 'principal' apply mode).
  * Best-effort: never throws; the link save must not fail over an apply error.
  */
 export async function backApplyBucketLinkOnCreate(
@@ -625,42 +927,50 @@ export async function backApplyBucketLinkOnCreate(
   try {
     const table = link.method === "envelope" ? "envelope_transaction_mappings" : "zero_based_transaction_mappings";
     const bucketCol = link.method === "envelope" ? "envelope_id" : "category_id";
-    const { results } = await core
-      .prepare(`SELECT transaction_id FROM ${table} WHERE user_id = ? AND ${bucketCol} = ?`)
-      .bind(ownerId, link.bucketId)
-      .all<{ transaction_id: string }>();
-    const mappedIds = (results ?? []).map((r) => r.transaction_id);
-    if (mappedIds.length === 0) return out;
 
-    // Current-month posted outflows only (applyBucketLink re-validates per
-    // row; this filter just keeps the loop small).
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-    const ledger = ledgerForUser(ownerId, env);
+    const { results: monthTxnRows } = await ledgerForUser(ownerId, env)
+      .prepare(
+        `SELECT id, plaid_transaction_id, amount_cents, pending FROM transactions
+         WHERE user_id = ? AND date >= ? AND pending = 0 AND amount_cents > 0`,
+      )
+      .bind(ownerId, monthStart)
+      .all<LedgerTxnLite>();
+    const monthTxnById = new Map((monthTxnRows ?? []).map((r) => [r.id, r]));
+    if (monthTxnById.size === 0) return out;
+
+    const monthTxnIds = [...monthTxnById.keys()];
     const txns: LedgerTxnLite[] = [];
-    for (let i = 0; i < mappedIds.length; i += 90) {
-      const chunk = mappedIds.slice(i, i + 90);
-      const { results: rows } = await ledger
+    for (let i = 0; i < monthTxnIds.length; i += 88) { // 88 + 2 fixed (ownerId, bucketId) binds ≤ 90
+      const idsSlice = monthTxnIds.slice(i, i + 88);
+      const idPh = idsSlice.map(() => "?").join(",");
+      const { results } = await core
         .prepare(
-          `SELECT id, plaid_transaction_id, amount_cents, pending FROM transactions
-           WHERE user_id = ? AND date >= ? AND pending = 0 AND amount_cents > 0
-             AND id IN (${chunk.map(() => "?").join(",")})`,
+          `SELECT transaction_id FROM ${table}
+           WHERE user_id = ? AND ${bucketCol} = ? AND transaction_id IN (${idPh})`,
         )
-        .bind(ownerId, monthStart, ...chunk)
-        .all<LedgerTxnLite>();
-      txns.push(...(rows ?? []));
+        .bind(ownerId, link.bucketId, ...idsSlice)
+        .all<{ transaction_id: string }>();
+      for (const r of results ?? []) {
+        const t = monthTxnById.get(r.transaction_id);
+        if (t) txns.push(t);
+      }
     }
     if (txns.length === 0) return out;
 
     const { householdId } = await getHouseholdKey(ownerId, env);
-    for (const txn of txns) {
-      // Reverse first: on a link REPLACE the txn may already be applied to
-      // the old target; a fresh link has nothing to reverse (no-op).
-      await reverseBucketLinkApplication(env, core, ownerId, link.method, sourceKeyFor(txn));
-      const res = await applyBucketLink(env, core, ownerId, householdId, link, txn.id);
-      if (res.applied) {
+    const txnIds = txns.map((t) => t.id);
+    // Reverse first: on a link REPLACE the txn may already be applied to the
+    // old target; a fresh link has nothing to reverse (no-op inside the batch).
+    const results = await applyBucketLinksBatch(
+      env, core, ownerId, householdId, link.method,
+      txnIds, txnIds.map((transactionId) => ({ transactionId, link })),
+    );
+    for (const r of results.values()) {
+      if (r.applied) {
         out.appliedCount += 1;
-        out.appliedCents += res.appliedCents;
+        out.appliedCents += r.appliedCents;
       }
     }
   } catch (err) {

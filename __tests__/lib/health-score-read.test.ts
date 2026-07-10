@@ -127,6 +127,7 @@ describe("every score surface reads through the shared resolver", () => {
     "lib/progress/index.ts",
     "lib/coach/session-brief.ts",
     "lib/reports/monthly.ts",
+    "src/workers/cron/weekly-digest.ts",
   ])("%s resolves scores via getHouseholdScoreHistory, not a raw table query", (rel) => {
     const src = readSource(rel);
     expect(src).toMatch(/getHouseholdScoreHistory\(/);

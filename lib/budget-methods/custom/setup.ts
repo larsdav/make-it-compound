@@ -26,6 +26,11 @@ import {
 } from "@/lib/budget-methods/types";
 import type { CustomBucketRow, CustomTemplateRow } from "@/lib/budget-methods/custom/templates";
 
+// D1 binds at most 100 parameters per statement — chunk IN(...) lists with
+// headroom for accompanying binds (mirrors lib/budget-methods/mapping.ts's
+// IN_CHUNK; that constant isn't exported, so each call site keeps its own).
+const MAPPING_ID_CHUNK = 90;
+
 // ── Snapshot ────────────────────────────────────────────────────────────────
 
 export const snapshotBucketSchema = z.object({
@@ -291,31 +296,47 @@ export async function computeCustomSpendForUsers(
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
   const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
-  const [txns, mappings] = await Promise.all([
-    ledgerForUser(userIds[0]!, env)
-      .prepare(
-        `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
-         FROM transactions
-         WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
-         ORDER BY date DESC`,
-      )
-      .bind(...userIds, monthStart, ...cashExcl.binds)
-      .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>(),
-    env.DB_CORE
-      .prepare(
-        `SELECT user_id, transaction_id, bucket_id, source
-         FROM custom_method_mappings WHERE user_id IN (${ph})`,
-      )
-      .bind(...userIds)
-      .all<{ user_id: string; transaction_id: string; bucket_id: string; source: CustomMappingSource }>(),
-  ]);
+  // Fetch the month's transactions FIRST (sequenced, not Promise.all'd with
+  // the mapping read below): custom_method_mappings has no date column, so a
+  // mapping read unbounded by the month reads the users' ENTIRE lifetime
+  // mapping history on every dashboard/roster view even though only ids
+  // present in this month's transactions are ever consumed below. Trade: this
+  // loses the read/read overlap the old Promise.all got for free, in exchange
+  // for a bounded mapping read — mirrors the chunk pattern in
+  // lib/budget-methods/mapping.ts:151-169 (resolveTransactionMappings).
+  const { results: txnResults } = await ledgerForUser(userIds[0]!, env)
+    .prepare(
+      `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
+       FROM transactions
+       WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+       ORDER BY date DESC`,
+    )
+    .bind(...userIds, monthStart, ...cashExcl.binds)
+    .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>();
+  const txns = txnResults ?? [];
 
   const mappingByUserTxn = new Map<string, { bucketId: string; source: CustomMappingSource }>();
-  for (const m of mappings.results ?? []) {
-    mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { bucketId: m.bucket_id, source: m.source });
+  if (txns.length > 0) {
+    const txnIds = txns.map((t) => t.id);
+    // D1 binds ≤100 params — chunk with headroom for the leading user_id list.
+    const idChunk = Math.max(1, MAPPING_ID_CHUNK - userIds.length);
+    for (let i = 0; i < txnIds.length; i += idChunk) {
+      const idsSlice = txnIds.slice(i, i + idChunk);
+      const idPh = idsSlice.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT user_id, transaction_id, bucket_id, source
+           FROM custom_method_mappings WHERE user_id IN (${ph}) AND transaction_id IN (${idPh})`,
+        )
+        .bind(...userIds, ...idsSlice)
+        .all<{ user_id: string; transaction_id: string; bucket_id: string; source: CustomMappingSource }>();
+      for (const m of results ?? []) {
+        mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { bucketId: m.bucket_id, source: m.source });
+      }
+    }
   }
 
-  for (const t of txns.results ?? []) {
+  for (const t of txns) {
     const entry = out.get(t.user_id);
     if (!entry) continue;
     const mapping = mappingByUserTxn.get(`${t.user_id}:${t.id}`) ?? null;

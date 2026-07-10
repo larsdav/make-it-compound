@@ -196,8 +196,11 @@ describe("shouldSend", () => {
 /**
  * generateSubject (2026-07-10) — the AI subject-line call is now wrapped in
  * withAiBudget (lib/ai/budget.ts), mirroring lib/coach/session-brief.ts's
- * wrapper pattern. Uses the REAL withAiBudget (not mocked) against a fake KV
- * so the daily-cap exhaustion path is exercised end-to-end, not just wired.
+ * wrapper pattern. Uses the REAL withAiBudget (not mocked) against a fake
+ * DB_CORE so the daily-cap exhaustion path is exercised end-to-end, not just
+ * wired. (The breaker's GLOBAL counter moved off KV onto the D1
+ * ops_counters table — perf audit 2026-07-10, lib/ops-counters.ts — so the
+ * fake here is DB_CORE, not KV_CACHE.)
  */
 describe("generateSubject", () => {
   const STATUS: BudgetStatus = {
@@ -215,15 +218,18 @@ describe("generateSubject", () => {
   // mirrors src/workers/cron/nudge.ts's templatedSubject() switch case.
   const TEMPLATED_ON = "Halfway check-in — you're on track, Sam";
 
-  function makeKv(stored: string | null) {
-    return {
-      get: jest.fn().mockResolvedValue(stored),
-      put: jest.fn().mockResolvedValue(undefined),
-    };
+  /** Stands in for DB_CORE's ops_counters row — `count === null` means no
+   *  row yet (readOpsCounter reads that as 0), mirroring makeCoreDb() in the
+   *  shouldSend tests above. */
+  function makeCoreDb(count: number | null) {
+    const first = jest.fn().mockResolvedValue(count === null ? null : { count });
+    const bind = jest.fn().mockReturnValue({ first });
+    const prepare = jest.fn().mockReturnValue({ bind });
+    return { prepare } as unknown as NudgeEnv["DB_CORE"];
   }
 
-  function makeEnv(kvStored: string | null, aiRun: jest.Mock): NudgeEnv {
-    return { AI: { run: aiRun }, KV_CACHE: makeKv(kvStored) } as unknown as NudgeEnv;
+  function makeEnv(globalCounter: number | null, aiRun: jest.Mock): NudgeEnv {
+    return { AI: { run: aiRun }, DB_CORE: makeCoreDb(globalCounter) } as unknown as NudgeEnv;
   }
 
   const origCap = process.env.AI_DAILY_CALL_CAP;
@@ -234,7 +240,7 @@ describe("generateSubject", () => {
 
   it("skips the model entirely when useAi is false (inactive user)", async () => {
     const aiRun = jest.fn();
-    const env = makeEnv("0", aiRun);
+    const env = makeEnv(0, aiRun);
     const subject = await generateSubject(env, "Sam", STATUS, false);
     expect(subject).toBe(TEMPLATED_ON);
     expect(aiRun).not.toHaveBeenCalled();
@@ -243,7 +249,7 @@ describe("generateSubject", () => {
   it("returns the AI-generated subject when the daily budget has room", async () => {
     process.env.AI_DAILY_CALL_CAP = "1000";
     const aiRun = jest.fn().mockResolvedValue({ response: "Your March check-in" });
-    const env = makeEnv("0", aiRun);
+    const env = makeEnv(0, aiRun);
     const subject = await generateSubject(env, "Sam", STATUS, true);
     expect(subject).toBe("Your March check-in");
     expect(aiRun).toHaveBeenCalledTimes(1);
@@ -252,7 +258,7 @@ describe("generateSubject", () => {
   it("falls back to the deterministic templated subject when the global AI budget is exhausted, without calling the model", async () => {
     process.env.AI_DAILY_CALL_CAP = "1";
     const aiRun = jest.fn().mockResolvedValue({ response: "should never be seen" });
-    const env = makeEnv("1", aiRun); // counter already at the cap
+    const env = makeEnv(1, aiRun); // counter already at the cap
     const subject = await generateSubject(env, "Sam", STATUS, true);
     expect(subject).toBe(TEMPLATED_ON);
     expect(aiRun).not.toHaveBeenCalled();
@@ -261,7 +267,7 @@ describe("generateSubject", () => {
   it("falls back to the templated subject when the model call throws (pre-existing failure behavior, preserved)", async () => {
     process.env.AI_DAILY_CALL_CAP = "1000";
     const aiRun = jest.fn().mockRejectedValue(new Error("model unavailable"));
-    const env = makeEnv("0", aiRun);
+    const env = makeEnv(0, aiRun);
     const subject = await generateSubject(env, "Sam", STATUS, true);
     expect(subject).toBe(TEMPLATED_ON);
     expect(aiRun).toHaveBeenCalledTimes(1);

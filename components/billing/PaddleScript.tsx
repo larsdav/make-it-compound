@@ -1,59 +1,35 @@
 "use client";
 
-import { useEffect } from "react";
-import { initializePaddle } from "@paddle/paddle-js";
+import dynamic from "next/dynamic";
 
 /**
- * Loads + initializes Paddle.js (the official `@paddle/paddle-js` package) with
- * our public client-side token, solely so Paddle Retain can operate.
+ * Lazy-loading wrapper around PaddleScriptClient — mirrors the
+ * DashboardChartsLazy.tsx / SpendingChartsLazy.tsx pattern (next/dynamic +
+ * ssr:false) so the `@paddle/paddle-js` SDK ships as its own chunk, fetched
+ * only once this component actually mounts client-side, instead of being
+ * statically bundled into every page that imports { PaddleScript } —
+ * previously every authenticated /app/* page (via app/(app)/layout.tsx) plus
+ * the marketing homepage.
  *
- * Paddle recommends initializing Paddle.js — beyond the pricing/checkout pages —
- * on BOTH:
- *   • public-facing marketing pages (the homepage) that Retain dunning emails
- *     can redirect a customer to, to confirm/complete a payment action, and
- *   • logged-in authenticated pages (the `/app` portal) so Retain can surface
- *     in-app payment-recovery / term-optimization notifications and its
- *     cancellation flows.
+ * `ssr: false` because Paddle.js is a browser-only SDK (it injects its own
+ * <script> tag and touches `window`); there's nothing useful to render on the
+ * server. This is safe to call here specifically because THIS file is itself
+ * "use client" — `ssr: false` is only disallowed when `dynamic()` is called
+ * directly inside a Server Component. Server Components (both mount sites
+ * are async Server Components) can still freely render the resulting
+ * `PaddleScript` the same as before; only the SDK import moves off their
+ * critical bundle.
  *
- * Public marketing pages init with the standard config (no `pwCustomer`); a
- * live client token authenticates Billing AND Retain (no separate Retain
- * key/script). On AUTHENTICATED in-app pages, Paddle requires a `pwCustomer`
- * with the viewer's Paddle CUSTOMER id (`ctm_…`, NOT our user id) so Retain can
- * target in-app payment-recovery / term-optimization notifications and its
- * cancellation flows at the right customer — pass it via `pwCustomerId`. A user
- * who has never checked out has no customer id yet (still on the free trial);
- * we simply omit `pwCustomer` then, which Retain tolerates.
+ * No `loading` fallback needed: PaddleScriptClient always renders `null`
+ * itself (it's a side-effect-only script loader, never visible UI), so the
+ * pre-chunk-load gap is already a zero-layout-impact null — matching the
+ * skeleton rule's exception for elements that render nothing by default.
  *
- * Retain features only load on LIVE accounts; in sandbox the init is a harmless
- * no-op for Retain. This does NOT open a checkout — that's `app/checkout`.
- *
- * Best-effort and non-blocking: renders nothing, never throws into the page.
+ * Callers (app/(app)/layout.tsx, app/(main)/page.tsx) import this exact
+ * `{ PaddleScript }` name from this exact module path, unchanged — only the
+ * internals moved to PaddleScriptClient.tsx.
  */
-export function PaddleScript({
-  token,
-  environment,
-  pwCustomerId,
-}: {
-  token: string;
-  environment: "sandbox" | "production";
-  /** Paddle customer id (`ctm_…`) for authenticated pages; omit on public pages. */
-  pwCustomerId?: string | null;
-}) {
-  useEffect(() => {
-    if (!token) return;
-    // initializePaddle injects cdn.paddle.com/paddle/v2/paddle.js and sets the
-    // environment for us — no manual Paddle.Environment.set needed.
-    void initializePaddle({
-      token,
-      environment,
-      // Only a real Paddle customer id is valid here — other ids/internal
-      // identifiers don't work with Retain, so omit the key entirely otherwise.
-      ...(pwCustomerId ? { pwCustomer: { id: pwCustomerId } } : {}),
-    }).catch(() => {
-      // Retain payment-recovery is non-critical — swallow init failures so a
-      // Paddle/CDN hiccup never surfaces an error on a customer-facing page.
-    });
-  }, [token, environment, pwCustomerId]);
-
-  return null;
-}
+export const PaddleScript = dynamic(
+  () => import("./PaddleScriptClient").then((m) => m.PaddleScriptClient),
+  { ssr: false, loading: () => null },
+);

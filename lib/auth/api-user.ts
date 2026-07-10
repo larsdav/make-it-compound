@@ -43,7 +43,7 @@
  */
 
 import { createClient } from "@/lib/auth/server";
-import { headers } from "next/headers";
+import { headers, cookies } from "next/headers";
 import { logger } from "@/lib/log";
 // NOTE: jwt-fast is imported lazily inside getApiUser to avoid pulling
 // `jose` (ESM) into Jest's module graph for every test that imports a
@@ -96,11 +96,65 @@ function decodeAalClaim(jwt: string): Aal | undefined {
   }
 }
 
+/**
+ * Read + reassemble the Supabase access-token JWT out of the request's
+ * `sb-*-auth-token` cookie(s) (possibly `.0`/`.1`-chunked when over the size
+ * limit). A minimal, request-object-agnostic re-implementation of
+ * jwt-fast.ts's `readAccessToken` — that helper takes a `NextRequest`
+ * (middleware's cookie jar), but a Route Handler has no request object to
+ * read `req.cookies` from; `next/headers`' `cookies()` is the Route Handler
+ * equivalent and exposes the same `{name, value}[]` shape via `.getAll()`.
+ * Duplicated rather than exported off jwt-fast.ts (out of scope here) — keep
+ * the two in sync if the cookie format ever changes.
+ */
+function readAccessTokenFromCookieList(all: Array<{ name: string; value: string }>): string | null {
+  const chunks: Record<number, string> = {};
+  let single: string | null = null;
+
+  for (const c of all) {
+    if (!c.name.endsWith("-auth-token") && !c.name.match(/-auth-token\.\d+$/)) continue;
+    const m = c.name.match(/-auth-token\.(\d+)$/);
+    if (m) {
+      chunks[Number(m[1])] = c.value;
+    } else if (c.name.endsWith("-auth-token")) {
+      single = c.value;
+    }
+  }
+
+  const raw = single ?? (Object.keys(chunks).length
+    ? Object.keys(chunks).sort((a, b) => Number(a) - Number(b)).map((k) => chunks[Number(k)]).join("")
+    : null);
+  if (!raw) return null;
+
+  let json: string;
+  try {
+    if (raw.startsWith("base64-")) {
+      const b64 = raw.slice(7);
+      const std = b64.replace(/-/g, "+").replace(/_/g, "/");
+      json = atob(std);
+    } else {
+      json = decodeURIComponent(raw);
+    }
+  } catch {
+    return null;
+  }
+
+  try {
+    const obj = JSON.parse(json) as { access_token?: string };
+    return obj.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 interface Resolved {
   user:      ApiUser;
   aal:       Aal;
   /** Enrollment known cheaply from the cookie-path getUser() `factors`; null on
-   *  the bearer path (the token doesn't carry it → resolve via the KV cache). */
+   *  the bearer path (the token doesn't carry it → resolve via the KV cache).
+   *  Also null on the cookie LOCAL-VERIFY fast path (below) — the JWT carries
+   *  `aal`/`amr` but not the enrolled-factors list, so it resolves via the
+   *  same KV cache as the bearer path. */
   enrolled:  boolean | null;
   transport: "bearer" | "cookie";
 }
@@ -133,7 +187,38 @@ async function resolveApiIdentity(): Promise<Resolved | null> {
     // headers() throws outside a request context — fall through to cookie path.
   }
 
-  // 2. Cookie path — web app.
+  // 2. Cookie path — web app. Local-verify first (mirrors middleware.ts's
+  // verifyAccessTokenFast): read + reassemble the sb-*-auth-token cookie and
+  // verify it locally — no Supabase network round trip (~30-80ms saved on
+  // the happy path). Falls back to the network path below on ANY failure:
+  // missing/malformed cookie, expired/near-expiry token, bad signature, or
+  // cookies() throwing outside a request scope. The fallback also covers
+  // token refresh, which local verification can never do.
+  try {
+    const cookieStore = await cookies();
+    const token = readAccessTokenFromCookieList(cookieStore.getAll());
+    if (token) {
+      const { verifyAccessTokenString } = await import("@/lib/auth/jwt-fast");
+      const fast = await verifyAccessTokenString(token);
+      if (fast) {
+        return {
+          user:      { id: fast.id, email: fast.email },
+          aal:       fast.aal === "aal2" ? "aal2" : "aal1",
+          // Enrollment isn't a JWT claim (only aal/amr are) — the getUser()
+          // path below gets it for free off the returned user's `factors`,
+          // but local verification has no equivalent. Leave it null so
+          // getApiUser's aal1 branch resolves it via the KV-cached
+          // isMfaEnrolled lookup, exactly like the bearer path.
+          enrolled:  null,
+          transport: "cookie",
+        };
+      }
+    }
+  } catch {
+    // cookies() threw outside a request context, or the token was present
+    // but unverifiable — fall through to the network path.
+  }
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;

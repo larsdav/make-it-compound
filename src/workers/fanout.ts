@@ -43,6 +43,9 @@ interface FanoutEnv {
   FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Used by the coach_session_brief handler (meeting-cadence.ts) to build
+   *  the coach-dashboard deep link. Falls back to the prod origin. */
+  NEXT_PUBLIC_SITE_URL?: string;
 }
 
 export async function handleFanoutBatch(
@@ -119,6 +122,43 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
         msg.userId,
         msg.runDate,
         env as unknown as Parameters<typeof dailySafeToSpendOneUser>[2],
+      );
+    }
+    // ── Converted from inline-scan crons (2026-07-10 perf audit) ────────────
+    case "net_worth_milestone": {
+      const { netWorthMilestoneOneUser } = await import("./cron/net-worth-milestones");
+      return netWorthMilestoneOneUser(
+        msg.userId,
+        env as unknown as Parameters<typeof netWorthMilestoneOneUser>[1],
+      );
+    }
+    case "wrapped": {
+      const { wrappedOneUser } = await import("./cron/wrapped");
+      return wrappedOneUser(
+        msg.userId,
+        msg.year,
+        env as unknown as Parameters<typeof wrappedOneUser>[2],
+      );
+    }
+    case "plus_upsell": {
+      const { plusUpsellOneUser } = await import("./cron/plus-upsell");
+      return plusUpsellOneUser(
+        msg.userId,
+        env as unknown as Parameters<typeof plusUpsellOneUser>[1],
+      );
+    }
+    case "annual_switch": {
+      const { annualSwitchOneUser } = await import("./cron/annual-switch");
+      return annualSwitchOneUser(
+        msg.userId,
+        env as unknown as Parameters<typeof annualSwitchOneUser>[1],
+      );
+    }
+    case "coach_session_brief": {
+      const { sendCoachSessionBriefForCadence } = await import("./cron/meeting-cadence");
+      return sendCoachSessionBriefForCadence(
+        msg.cadenceId,
+        env as unknown as Parameters<typeof sendCoachSessionBriefForCadence>[1],
       );
     }
   }

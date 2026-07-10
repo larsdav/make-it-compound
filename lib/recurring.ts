@@ -16,7 +16,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend, hasUnstableAmounts } from "@/lib/merchants/variable-spend";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
@@ -338,10 +338,22 @@ function monthKey(d = new Date()): string {
  * members sharing the same cache slot (so a member's first visit doesn't
  * recompute what the owner already computed) and is also what migrates
  * old per-user keys off the hot path — the new prefix doesn't match them.
+ *
+ * Accepts an optional pre-resolved `scope` so a caller that already has one
+ * (invalidateRecurringCaches resolves it once up front for all four keys)
+ * skips a redundant getHouseholdReadScope round trip. Omitted → resolves its
+ * own via the same (React.cache-wrapped) helper — every read-through cache
+ * getter below still calls this with no scope, unchanged.
  */
-async function scopeKey(prefix: string, userId: string, env: CompoundEnv): Promise<string> {
-  const { getHouseholdKey } = await import("@/lib/household");
-  const { householdId } = await getHouseholdKey(userId, env);
+async function scopeKey(
+  prefix: string,
+  userId: string,
+  env:    CompoundEnv,
+  scope?: HouseholdReadScope,
+): Promise<string> {
+  const householdId = scope
+    ? scope.householdId
+    : (await getHouseholdReadScope(userId, env)).householdId;
   if (householdId) return `${prefix}:hh:${householdId}:${monthKey()}`;
   return `${prefix}:${userId}:${monthKey()}`;
 }
@@ -356,11 +368,20 @@ async function scopeKey(prefix: string, userId: string, env: CompoundEnv): Promi
  * older months age out on their own at the 25h/4h TTL.
  */
 export async function invalidateRecurringCaches(userId: string, env: CompoundEnv): Promise<void> {
+  // Resolve the household scope ONCE and thread it through every call below.
+  // Before this, the four scopeKey() calls each independently re-resolved
+  // getHouseholdReadScope, and invalidateDashboardAggCaches +
+  // invalidateWealthBuildingCaches each resolved it a fifth and sixth time —
+  // on a cold scope cache, up to six redundant KV/D1 lookups (and six
+  // redundant re-puts) for the identical answer, on a function that fires on
+  // ~every transaction-write request/sync. Net after this change: one scope
+  // resolution, the same set of deletes.
+  const scope = await getHouseholdReadScope(userId, env);
   const keys = await Promise.all([
-    scopeKey("recurring",        userId, env),
-    scopeKey("bills",            userId, env),
-    scopeKey("income",           userId, env),
-    scopeKey("recurring-badges", userId, env),
+    scopeKey("recurring",        userId, env, scope),
+    scopeKey("bills",            userId, env, scope),
+    scopeKey("income",           userId, env, scope),
+    scopeKey("recurring-badges", userId, env, scope),
   ]);
   // The dashboard cash-flow / prev-3-month aggregates are the same shape of
   // transaction-derived, household-scoped, month-keyed ledger cache, so every
@@ -371,8 +392,8 @@ export async function invalidateRecurringCaches(userId: string, env: CompoundEnv
   const { invalidateWealthBuildingCaches } = await import("@/lib/wealth-building");
   await Promise.all([
     ...keys.map((k) => env.KV_CACHE.delete(k)),
-    invalidateDashboardAggCaches(userId, env),
-    invalidateWealthBuildingCaches(userId, env),
+    invalidateDashboardAggCaches(userId, env, scope),
+    invalidateWealthBuildingCaches(userId, env, scope),
   ]);
 }
 

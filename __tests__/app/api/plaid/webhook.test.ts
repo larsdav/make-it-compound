@@ -471,6 +471,89 @@ describe("full signature verification path", () => {
   });
 });
 
+// ── JWK caching (2026-07-10: avoid a Plaid API call on every delivery) ───────
+//
+// jest.resetModules() in beforeEach gives every `it` a fresh module registry
+// (and therefore a fresh, empty lib/plaid/webhook-jwk-cache.ts Map) — so
+// caching is only observable ACROSS multiple post() calls within a single
+// `it`, which is exactly what these tests do.
+
+describe("webhook-verification key caching", () => {
+  it("fetches the key once and reuses it for a second delivery with the same kid", async () => {
+    configureFullVerification();
+    const token = tokenWithKid("kid-cache-1");
+    const body1 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-cache-a" });
+    const body2 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-cache-b" });
+
+    const res1 = await post(body1, { "plaid-verification": token });
+    expect(res1.status).toBe(200);
+    expect(mockCallPlaid).toHaveBeenCalledTimes(1);
+
+    const res2 = await post(body2, { "plaid-verification": token });
+    expect(res2.status).toBe(200);
+    // Second delivery with the SAME kid reuses the cached key — no second
+    // /webhook_verification_key/get call.
+    expect(mockCallPlaid).toHaveBeenCalledTimes(1);
+  });
+
+  it("refetches once when a cached key fails signature verification (rotation edge), then succeeds", async () => {
+    configureFullVerification();
+    const token = tokenWithKid("kid-rotate-1");
+    const body1 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-rotate-a" });
+    await post(body1, { "plaid-verification": token });
+    expect(mockCallPlaid).toHaveBeenCalledTimes(1); // key now cached for kid-rotate-1
+
+    // Simulate a rotated key: the cached key fails verification once, the
+    // refetched key succeeds.
+    mockJwtVerify
+      .mockRejectedValueOnce(new Error("signature mismatch"))
+      .mockResolvedValueOnce({ payload: { request_body_sha256: "abc123hash" } });
+
+    const body2 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-rotate-b" });
+    const res2 = await post(body2, { "plaid-verification": token });
+    expect(res2.status).toBe(200);
+    // One refetch after the cached key failed verification.
+    expect(mockCallPlaid).toHaveBeenCalledTimes(2);
+    expect(env.PLAID_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "item-rotate-b" }),
+    );
+  });
+
+  it("rejects (400) when both the cached key AND the refetched key fail verification", async () => {
+    configureFullVerification();
+    const token = tokenWithKid("kid-rotate-2");
+    const body1 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-rotate-c" });
+    await post(body1, { "plaid-verification": token });
+    expect(mockCallPlaid).toHaveBeenCalledTimes(1);
+
+    mockJwtVerify.mockRejectedValue(new Error("signature mismatch — permanently bad"));
+
+    const body2 = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-rotate-d" });
+    const res2 = await post(body2, { "plaid-verification": token });
+    expect(res2.status).toBe(400);
+    // Exactly one refetch attempt — not an infinite retry loop.
+    expect(mockCallPlaid).toHaveBeenCalledTimes(2);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "item-rotate-d" }),
+    );
+  });
+
+  it("does not share a cached key across different kids", async () => {
+    configureFullVerification();
+    const tokenA = tokenWithKid("kid-a");
+    const tokenB = tokenWithKid("kid-b");
+    const bodyA = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-kid-a" });
+    const bodyB = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-kid-b" });
+
+    await post(bodyA, { "plaid-verification": tokenA });
+    expect(mockCallPlaid).toHaveBeenCalledTimes(1);
+
+    await post(bodyB, { "plaid-verification": tokenB });
+    // A different kid is a cache miss — its own fetch, independent of kid-a.
+    expect(mockCallPlaid).toHaveBeenCalledTimes(2);
+  });
+});
+
 // ── Production fail-closed ────────────────────────────────────────────────────
 
 describe("deployed-worker fail-closed when Plaid client is unavailable (SEC-1)", () => {

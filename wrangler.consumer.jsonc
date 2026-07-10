@@ -212,7 +212,11 @@
   // jobs should be added to that dispatcher, NOT as new entries here.
   "triggers": {
     "crons": [
-      "0 2 * * *",         // daily archive + cost monitoring (runDailyCron)
+      "0 2 * * *",         // cost monitoring + retention sweeps + fan-out (runDailyCron)
+      "30 2 * * *",        // R2 cold-archive sweep (runDailyArchiveCron) — split out of the
+                            // 02:00 run 2026-07-10 (perf audit): the four archivers alone could
+                            // exceed the consumer worker's per-invocation subrequest ceiling
+                            // bundled with the ~16 other 02:00 tasks. See src/workers/cron/daily.ts.
       "0 9 * * *",         // 09:00 dispatcher (trial emails always, plus weekday-keyed work)
       "0 * * * *",         // hourly — pre-session brief emails (~24h before session)
       "*/30 * * * *",      // reconcile (self-heal Plaid pipeline) + sync backstop
@@ -428,6 +432,7 @@
       "triggers": {
         "crons": [
           "0 2 * * *",
+          "30 2 * * *",    // R2 cold-archive sweep — see prod env comment above.
           "0 9 * * *",
           "0 * * * *",
           "*/30 * * * *",

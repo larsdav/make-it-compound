@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -8,6 +9,7 @@ import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import { Skeleton } from "@/components/ui/skeleton";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "admin.layout" });
@@ -77,8 +79,14 @@ export default async function AdminLayout({
           avatarKey={profile.avatarR2Key}
         />
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative">
+          {/* Suspense-wrapped so the bell's D1 read can't block the shell/
+              route from streaming; fallback is a dimension-matched circle
+              (h-9 w-9 = the rendered button's w-5 icon + p-2 padding) so
+              nothing shifts when the real bell pops in. */}
           <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6">
-            <NotificationsBellMount userId={user.id} />
+            <Suspense fallback={<Skeleton rounded="full" className="h-9 w-9" tone="subtle" />}>
+              <NotificationsBellMount userId={user.id} />
+            </Suspense>
           </div>
           {children}
         </main>

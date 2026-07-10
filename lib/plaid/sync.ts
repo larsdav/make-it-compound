@@ -866,30 +866,46 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   return dedupedUsable.length;
 }
 
-async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?: CompoundEnv): Promise<number> {
+export async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?: CompoundEnv): Promise<number> {
   if (plaidTxIds.length === 0) return 0;
   const env = await resolveEnv(envArg);
-  const ph = plaidTxIds.map(() => "?").join(",");
   const ledger = ledgerForUser(userId, env);
 
-  // Grab our internal ids first so the matching Vectorize embeddings can be
-  // deleted too (vector ids are transactions.id, not the plaid id).
-  const { results } = await ledger
-    .prepare(
-      `SELECT id FROM transactions
-       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
-    )
-    .bind(userId, ...plaidTxIds)
-    .all<{ id: string }>();
-  const internalIds = (results ?? []).map((r) => r.id);
+  // D1's real per-statement bound-parameter cap is ~100. A /transactions/sync
+  // page can report well over that many removed ids (large statement-import
+  // cleanups, dedup sweeps) — an unchunked IN-list on the SELECT or DELETE
+  // below would throw "too many SQL variables", and since the sync cursor
+  // has already advanced past this page, the retry would refetch the
+  // identical page and wedge the Item permanently. Chunk at the same CHUNK
+  // size the pending-promotion collision check above uses (~200 lines up)
+  // for the same reason (one bind for userId alongside the id list).
+  const CHUNK = 80;
+  const internalIds: string[] = [];
+  let changes = 0;
+  for (let i = 0; i < plaidTxIds.length; i += CHUNK) {
+    const chunk = plaidTxIds.slice(i, i + CHUNK);
+    const ph = chunk.map(() => "?").join(",");
 
-  const res = await ledger
-    .prepare(
-      `DELETE FROM transactions
-       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
-    )
-    .bind(userId, ...plaidTxIds)
-    .run();
+    // Grab our internal ids first so the matching Vectorize embeddings can
+    // be deleted too (vector ids are transactions.id, not the plaid id).
+    const { results } = await ledger
+      .prepare(
+        `SELECT id FROM transactions
+         WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+      )
+      .bind(userId, ...chunk)
+      .all<{ id: string }>();
+    internalIds.push(...(results ?? []).map((r) => r.id));
+
+    const res = await ledger
+      .prepare(
+        `DELETE FROM transactions
+         WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+      )
+      .bind(userId, ...chunk)
+      .run();
+    changes += res.meta?.changes ?? 0;
+  }
 
   if (internalIds.length > 0) {
     waitUntil(
@@ -899,7 +915,7 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
     );
   }
 
-  return res.meta?.changes ?? 0;
+  return changes;
 }
 
 // ── initialSync ──────────────────────────────────────────────────────────────

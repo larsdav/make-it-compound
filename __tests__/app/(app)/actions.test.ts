@@ -720,7 +720,14 @@ describe("importTransactions — canonical matcher + ownership", () => {
     entity_id: string | null; counterparty_entity_id: string | null; created_at: string | null;
   };
 
-  function wireCore(opts: { rules?: RuleRow[]; accounts?: { id: string }[]; categories?: { id: string }[] }) {
+  function wireCore(opts: {
+    rules?: RuleRow[];
+    accounts?: { id: string }[];
+    categories?: { id: string }[];
+    /** Response for ensureSystemCategories' 4-name lookup (the transfer-
+     *  category fallback used by the CSV import hoisting test below). */
+    systemCategories?: { id: string; name: string; kind: string }[];
+  }) {
     let lastSql = "";
     env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return env.DB_CORE._stmt; });
     env.DB_CORE._stmt.all.mockImplementation(async () => {
@@ -732,6 +739,9 @@ describe("importTransactions — canonical matcher + ownership", () => {
       }
       if (/FROM category_rules cr/.test(lastSql)) {
         return { results: opts.rules ?? [], meta: {}, success: true };
+      }
+      if (/SELECT id, name, kind FROM categories\s+WHERE user_id = \? AND name IN/.test(lastSql)) {
+        return { results: opts.systemCategories ?? [], meta: {}, success: true };
       }
       return { results: [], meta: {}, success: true };
     });
@@ -853,5 +863,62 @@ describe("importTransactions — canonical matcher + ownership", () => {
       { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID, category_id: CAT_STREAMING },
     ]);
     expect(res).toMatchObject({ code: "category_not_found" });
+  });
+
+  // 2026-07-10 N+1 fix: the transfer-category fallback used to call
+  // ensureSystemCategories (a 4-category SELECT, +INSERT on a fresh
+  // account) once PER transfer-shaped row via resolveManualCategoryId. A
+  // CSV full of "Transfer to X" rows meant one redundant lookup per row.
+  it("resolves the transfer-category fallback ONCE for a batch of transfer-shaped rows, not once per row", async () => {
+    setupAuthUser();
+    const ACCOUNT_TRANSFER_ID = "ffffffff-ffff-4fff-8fff-ffffffffff01";
+    wireCore({
+      rules: [],
+      systemCategories: [
+        { id: "11111111-1111-4111-8111-111111111101", name: "Credit card payment", kind: "transfer" },
+        { id: ACCOUNT_TRANSFER_ID,                     name: "Account transfer",    kind: "transfer" },
+        { id: "11111111-1111-4111-8111-111111111102", name: "Interest paid",       kind: "interest" },
+        { id: "11111111-1111-4111-8111-111111111103", name: "Card reward",         kind: "reward" },
+      ],
+    });
+    const ledgerCalls = captureLedger();
+
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "Transfer to Savings", amount: "100.00", is_income: false, account_id: VALID_UUID },
+      { date: "2026-06-02", name: "ACH Transfer",        amount: "50.00",  is_income: false, account_id: VALID_UUID },
+      { date: "2026-06-03", name: "Online Xfer",         amount: "25.00",  is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toEqual({ imported: 3 });
+
+    // The 4-category system lookup ran ONCE for the whole import, never
+    // once per transfer-shaped row.
+    const systemCategoryCalls = env.DB_CORE.prepare.mock.calls.filter(
+      ([sql]) => /SELECT id, name, kind FROM categories\s+WHERE user_id = \? AND name IN/.test(sql as string),
+    );
+    expect(systemCategoryCalls).toHaveLength(1);
+
+    // Every transfer-shaped row still resolved to the Account transfer
+    // category — the hoist didn't change the OUTCOME, only the call count.
+    const inserts = ledgerCalls.filter((c) => /INSERT INTO transactions/.test(c.sql));
+    expect(inserts).toHaveLength(3);
+    for (const insert of inserts) {
+      expect(insert.bindings[7]).toBe(ACCOUNT_TRANSFER_ID);
+    }
+  });
+
+  it("does not call the transfer-category lookup at all when no row needs it", async () => {
+    setupAuthUser();
+    wireCore({ rules: [] });
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID },
+      { date: "2026-06-02", name: "Grocery Store", amount: "42.10", is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toEqual({ imported: 2 });
+    const systemCategoryCalls = env.DB_CORE.prepare.mock.calls.filter(
+      ([sql]) => /SELECT id, name, kind FROM categories\s+WHERE user_id = \? AND name IN/.test(sql as string),
+    );
+    expect(systemCategoryCalls).toHaveLength(0);
   });
 });

@@ -25,8 +25,12 @@
  */
 export function extractCreateTable(schemaSql: string, tableName: string): string {
   // Match the exact header, tolerating any whitespace before the `(`.
+  // Also accepts `CREATE VIRTUAL TABLE ... USING fts5(` — transactions_fts is
+  // a baseline table too (migration 0133's trigger rebuild is the first
+  // migration statement to reference it); the balanced-paren scan below works
+  // identically on the fts5 argument list.
   const headerRe = new RegExp(
-    `CREATE TABLE IF NOT EXISTS ${tableName}\\s*\\(`,
+    `CREATE (?:VIRTUAL )?TABLE IF NOT EXISTS ${tableName}\\s*(?:USING \\w+\\s*)?\\(`,
   );
   const headerMatch = headerRe.exec(schemaSql);
   if (!headerMatch) {

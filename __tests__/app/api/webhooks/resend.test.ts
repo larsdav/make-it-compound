@@ -51,6 +51,21 @@ jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ auth: { admin: { listUsers } } }),
 }));
 
+// Resend's marketing-contact client — used only by reconcileMarketingPrefs
+// (contact.updated / contact.created events). Kept separate from `listUsers`
+// above: the 2026-07-10 fix REMOVED resolveUserIdByEmail's listUsers()
+// fallback, so these tests assert it's never called for this path.
+const contactsGet = jest.fn().mockResolvedValue({ data: { unsubscribed: false } });
+const topicsList  = jest.fn().mockResolvedValue({ data: { data: [] } });
+jest.mock("resend", () => ({
+  Resend: jest.fn().mockImplementation(() => ({
+    contacts: {
+      get:    (...a: unknown[]) => contactsGet(...a),
+      topics: { list: (...a: unknown[]) => topicsList(...a) },
+    },
+  })),
+}));
+
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 function sign(body: string, svixId: string, ts: number, keyBytes: Buffer = SECRET_BYTES): string {
@@ -320,5 +335,77 @@ describe("marketing-contact removal on permanent bounce / complaint", () => {
     const res = await post(permanentBounced, signedHeaders(permanentBounced, { svixId: "msg_remove_fail" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ received: true });
+  });
+});
+
+// ── contact sync — resolveUserIdByEmail (2026-07-10: listUsers fallback removed) ─
+//
+// contact.updated / contact.created reconcile the in-app newsletter toggle via
+// resolveUserIdByEmail, an INDEXED `WHERE LOWER(email) = ?` D1 lookup with NO
+// Supabase admin listUsers() fallback (that scan was capped at perPage:1000 and
+// silently reintroduced the exact >1000-user bug the index was built to fix).
+// These pin: the indexed path alone drives reconciliation, and a miss degrades
+// to a no-op rather than ever falling back to the admin scan.
+describe("contact sync (resolveUserIdByEmail — no listUsers fallback)", () => {
+  const contactUpdated = (email: string) => JSON.stringify({
+    type:       "contact.updated",
+    created_at: "2026-07-10T00:00:00.000Z",
+    data:       { email },
+  });
+
+  beforeEach(() => {
+    (env as unknown as Record<string, string>).RESEND_MARKETING_API_KEY = "rk_test_key";
+    (env as unknown as Record<string, string>).RESEND_TOPIC_NEWSLETTER_ID = "topic_newsletter";
+    topicsList.mockResolvedValue({
+      data: { data: [{ id: "topic_newsletter", subscription: "opt_in" }] },
+    });
+    contactsGet.mockResolvedValue({ data: { unsubscribed: false } });
+  });
+
+  afterEach(() => {
+    delete (env as unknown as Record<string, string>).RESEND_MARKETING_API_KEY;
+    delete (env as unknown as Record<string, string>).RESEND_TOPIC_NEWSLETTER_ID;
+  });
+
+  it("reconciles prefs via the indexed lookup on a hit, and never calls listUsers", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({ id: "user-hit-1" }); // resolveUserIdByEmail SELECT
+    const body = contactUpdated("synced@test.com");
+    const res = await post(body, signedHeaders(body, { svixId: "msg_contact_hit" }));
+
+    expect(res.status).toBe(200);
+    expect(listUsers).not.toHaveBeenCalled();
+    const updateCall = env.DB_CORE.prepare.mock.calls.find(
+      ([sql]: [string]) => sql.includes("UPDATE notification_preferences"),
+    );
+    expect(updateCall).toBeDefined();
+    const updateBinds = env.DB_CORE._stmt.bind.mock.calls.at(-1);
+    expect(updateBinds).toContain("user-hit-1");
+  });
+
+  it("degrades to a no-op on a miss — never falls back to listUsers past the indexed lookup", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce(null); // no matching profile
+    const body = contactUpdated("newsletter-only@test.com");
+    const res = await post(body, signedHeaders(body, { svixId: "msg_contact_miss" }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true });
+    // The old bug: a miss fell back to a perPage:1000 admin scan. The fix
+    // returns null immediately — resolveUserIdByEmail's only caller treats
+    // that as "newsletter-only subscriber" and stops, so no prefs write and
+    // no admin scan happen either.
+    expect(listUsers).not.toHaveBeenCalled();
+    const updateCall = env.DB_CORE.prepare.mock.calls.find(
+      ([sql]: [string]) => sql.includes("UPDATE notification_preferences"),
+    );
+    expect(updateCall).toBeUndefined();
+  });
+
+  it("degrades to a no-op when the indexed lookup itself errors — never falls back to listUsers", async () => {
+    env.DB_CORE._stmt.first.mockRejectedValueOnce(new Error("D1 unavailable"));
+    const body = contactUpdated("dberror@test.com");
+    const res = await post(body, signedHeaders(body, { svixId: "msg_contact_dberror" }));
+
+    expect(res.status).toBe(200);
+    expect(listUsers).not.toHaveBeenCalled();
   });
 });

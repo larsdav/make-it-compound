@@ -257,7 +257,7 @@ export default async function AppDashboard({
   // (the discoverability surface — the notification/email link to a settings
   // sub-page a client may never open). Client-scoped read; auto-hides when
   // nothing is outstanding. Best-effort so it never blocks the hero.
-  const clientInvoicesP = dbListClientInvoices(userId).catch(() => []);
+  const clientInvoicesP = dbListClientInvoices(userId, ["sent", "overdue"]).catch(() => []);
 
   const cachedCategoriesP = getCategoriesForScope(scope.userIds, env);
 

@@ -108,3 +108,35 @@ describe("isEntitledToApp — platform-admin override", () => {
     expect(DB._stmt.first).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("isEntitledToApp — read shape (2026-07-10 perf fix: parallel reads + started_at ordering)", () => {
+  it("orders sponsored_seats by started_at, not created_at (matches the recency index + middleware's identical query)", async () => {
+    const DB = dbReturning(null, null, null); // coachSub, profile(household_id), seat
+    await isEntitledToApp({ DB_CORE: DB as never }, "u1", CANCELLED_SUB, NOW);
+    const seatCall = (DB.prepare as jest.Mock).mock.calls.find(([sql]: [string]) => sql.includes("sponsored_seats"));
+    expect(seatCall?.[0]).toContain("ORDER BY started_at DESC");
+    expect(seatCall?.[0]).not.toMatch(/ORDER BY created_at/);
+  });
+
+  it("still resolves household-owner coverage correctly now that it runs after the parallel batch (previously untested path)", async () => {
+    const DB = dbReturning(
+      null,                                            // coach_subscriptions
+      { household_id: "hh-1" },                        // profiles household_id
+      null,                                             // sponsored_seats
+      { owner_status: "active", owner_trial: null },    // households/owner sub — dependent read, after the batch
+    );
+    const noOwnSub = {
+      status: "cancelled" as const, trial_ends_at: null,
+      current_period_ends_at: null, entitlement_lost_at: "2026-01-01T00:00:00Z",
+    };
+    // Member's own sub is cancelled/denied, but the household owner's active
+    // sub covers them — gateForApp's household-bundle branch allows without
+    // ever touching the admin override.
+    expect(await isEntitledToApp({ DB_CORE: DB as never }, "member-1", noOwnSub, NOW)).toBe(true);
+  });
+
+  it("a thrown own-sub read (ownSub undefined) propagates instead of resolving false (fail-closed, matches prior sequential behavior)", async () => {
+    const DB = dbReturning(new Error("d1 blip")); // the own-sub read itself throws
+    await expect(isEntitledToApp({ DB_CORE: DB as never }, "u1")).rejects.toThrow("d1 blip");
+  });
+});

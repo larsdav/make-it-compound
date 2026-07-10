@@ -35,6 +35,11 @@ import { planStructureReconcile, pruneOrphanMappingTargetsStmts } from "@/lib/bu
 /** Lazy-roll back-walk bound: months older than this read as carry_in = 0. */
 export const ROLL_WALKBACK_MONTHS = 12;
 
+// D1 binds at most 100 parameters per statement — chunk IN(...) lists with
+// headroom for accompanying binds (mirrors lib/budget-methods/mapping.ts's
+// IN_CHUNK; that constant isn't exported, so each call site keeps its own).
+const MAPPING_ID_CHUNK = 90;
+
 // ── Month math ───────────────────────────────────────────────────────────────
 
 /** Previous YYYY-MM-01 for a YYYY-MM-01 input. */
@@ -459,48 +464,50 @@ async function netSpendByMonthEnvelope(
   return out;
 }
 
+/** Read the already-materialized envelope_ledger rows for one (user, month). */
+async function readEnvelopeMonthRows(
+  db: D1Queryable,
+  userId: string,
+  monthStart: string,
+): Promise<EnvelopeLedgerRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT envelope_id, month, funded_cents, carry_in_cents
+       FROM envelope_ledger WHERE user_id = ? AND month = ?`,
+    )
+    .bind(userId, monthStart)
+    .all<{ envelope_id: string; month: string; funded_cents: number; carry_in_cents: number }>();
+  return (results ?? []).map((r) => ({
+    envelopeId:   r.envelope_id,
+    month:        r.month,
+    fundedCents:  r.funded_cents,
+    carryInCents: r.carry_in_cents,
+  }));
+}
+
 /**
- * Materialize the envelope_ledger rows for `monthStart`, lazily rolling
- * forward from the most recent materialized month (bounded at
- * ROLL_WALKBACK_MONTHS — older gaps read as carry_in = 0). Idempotent and
- * race-safe: inserts are INSERT OR IGNORE on (user_id, envelope_id, month),
- * so concurrent first-reads (web + mobile racing on the 1st) settle on one
- * row. Returns the month's rows for the ACTIVE envelopes plus whether this
- * call actually materialized new rows (`rolled` — the telemetry signal; a
- * re-read of an already-rolled month returns rolled: false).
+ * The pure-ish carry-chain computation shared by `ensureEnvelopeMonth`
+ * (persists the result) and `projectEnvelopeMonth` (coach-view read-only
+ * projection — does not persist). Reads whatever IS already materialized for
+ * `monthStart`, and for any ACTIVE envelope still missing that month, walks
+ * back to the nearest anchor (bounded at ROLL_WALKBACK_MONTHS) and runs
+ * `chainCarries` to compute the rows that WOULD be inserted. Never writes.
  *
- * Partner view (Gap 2): callers pass the budget OWNER's userId — the roll is
- * a state-advancing read and persists under the owner like mapping writes.
+ * `envelopes` is the caller's already-fetched active-envelope list (both
+ * callers need it anyway for their own row-building, so it's passed in
+ * rather than re-queried here).
  */
-export async function ensureEnvelopeMonth(
+async function computeEnvelopeMonthRows(
   db: D1Queryable,
   env: CompoundEnv,
   userId: string,
   monthStart: string,
-): Promise<{ rows: EnvelopeLedgerRow[]; rolled: boolean }> {
-  const envelopes = await dbListEnvelopes(db, userId);
-  if (envelopes.length === 0) return { rows: [], rolled: false };
-
-  const readMonth = async (): Promise<EnvelopeLedgerRow[]> => {
-    const { results } = await db
-      .prepare(
-        `SELECT envelope_id, month, funded_cents, carry_in_cents
-         FROM envelope_ledger WHERE user_id = ? AND month = ?`,
-      )
-      .bind(userId, monthStart)
-      .all<{ envelope_id: string; month: string; funded_cents: number; carry_in_cents: number }>();
-    return (results ?? []).map((r) => ({
-      envelopeId:   r.envelope_id,
-      month:        r.month,
-      fundedCents:  r.funded_cents,
-      carryInCents: r.carry_in_cents,
-    }));
-  };
-
-  const existing = await readMonth();
+  envelopes: EnvelopeBucketRow[],
+): Promise<{ existing: EnvelopeLedgerRow[]; generated: EnvelopeLedgerRow[] }> {
+  const existing = await readEnvelopeMonthRows(db, userId, monthStart);
   const have = new Set(existing.map((r) => r.envelopeId));
   const missing = envelopes.filter((e) => !have.has(e.id));
-  if (missing.length === 0) return { rows: existing, rolled: false };
+  if (missing.length === 0) return { existing, generated: [] };
 
   // Walk-back anchor: the most recent materialized month before the target,
   // within the bound. Older history reads as carry 0.
@@ -518,19 +525,7 @@ export async function ensureEnvelopeMonth(
   let anchorRows: EnvelopeLedgerRow[] = [];
   let netByMonthEnvelope = new Map<string, number>();
   if (anchorMonth) {
-    const { results } = await db
-      .prepare(
-        `SELECT envelope_id, month, funded_cents, carry_in_cents
-         FROM envelope_ledger WHERE user_id = ? AND month = ?`,
-      )
-      .bind(userId, anchorMonth)
-      .all<{ envelope_id: string; month: string; funded_cents: number; carry_in_cents: number }>();
-    anchorRows = (results ?? []).map((r) => ({
-      envelopeId:   r.envelope_id,
-      month:        r.month,
-      fundedCents:  r.funded_cents,
-      carryInCents: r.carry_in_cents,
-    }));
+    anchorRows = await readEnvelopeMonthRows(db, userId, anchorMonth);
     netByMonthEnvelope = await netSpendByMonthEnvelope(env, userId, anchorMonth, monthStart);
   }
 
@@ -539,19 +534,89 @@ export async function ensureEnvelopeMonth(
     anchorMonth, anchorRows, netByMonthEnvelope,
     targetMonth: monthStart,
   });
-  if (generated.length > 0) {
-    await db.batch(
-      generated.map((r) =>
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO envelope_ledger (id, user_id, envelope_id, month, funded_cents, carry_in_cents)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(crypto.randomUUID(), userId, r.envelopeId, r.month, r.fundedCents, r.carryInCents),
-      ),
-    );
-  }
-  return { rows: await readMonth(), rolled: generated.length > 0 };
+  return { existing, generated };
+}
+
+/**
+ * Materialize the envelope_ledger rows for `monthStart`, lazily rolling
+ * forward from the most recent materialized month (bounded at
+ * ROLL_WALKBACK_MONTHS — older gaps read as carry_in = 0). Idempotent and
+ * race-safe: inserts are INSERT OR IGNORE on (user_id, envelope_id, month),
+ * so concurrent first-reads (web + mobile racing on the 1st) settle on one
+ * row. Returns the month's rows for the ACTIVE envelopes plus whether this
+ * call actually materialized new rows (`rolled` — the telemetry signal; a
+ * re-read of an already-rolled month returns rolled: false).
+ *
+ * Partner view (Gap 2): callers pass the budget OWNER's userId — the roll is
+ * a state-advancing read and persists under the owner like mapping writes.
+ *
+ * CLIENT-facing paths only (`/api/envelope/summary` and the AI summary
+ * generators) — this is the spec's "lazy, page-first" write. COACH-view
+ * surfaces (the roster, the coach client-detail route) must never trigger
+ * this write from a coach's own GET; they call `projectEnvelopeMonth`
+ * instead, which shares this function's carry math but never persists.
+ */
+export async function ensureEnvelopeMonth(
+  db: D1Queryable,
+  env: CompoundEnv,
+  userId: string,
+  monthStart: string,
+): Promise<{ rows: EnvelopeLedgerRow[]; rolled: boolean }> {
+  const envelopes = await dbListEnvelopes(db, userId);
+  if (envelopes.length === 0) return { rows: [], rolled: false };
+
+  const { existing, generated } = await computeEnvelopeMonthRows(db, env, userId, monthStart, envelopes);
+  if (generated.length === 0) return { rows: existing, rolled: false };
+
+  await db.batch(
+    generated.map((r) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO envelope_ledger (id, user_id, envelope_id, month, funded_cents, carry_in_cents)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(crypto.randomUUID(), userId, r.envelopeId, r.month, r.fundedCents, r.carryInCents),
+    ),
+  );
+  // Re-read rather than trusting the in-memory `generated` values: concurrent
+  // first-reads race on INSERT OR IGNORE, and the canonical row is whatever
+  // actually landed, not necessarily what THIS call computed.
+  return { rows: await readEnvelopeMonthRows(db, userId, monthStart), rolled: generated.length > 0 };
+}
+
+/**
+ * Read-only twin of `ensureEnvelopeMonth` for COACH-view surfaces
+ * (`buildEnvelopeMonthOverview` — the roster + coach client-detail route):
+ * computes the exact rows `ensureEnvelopeMonth` would insert for `monthStart`
+ * (same carry math, same anchor walk-back), but never writes to
+ * `envelope_ledger`. A coach's GET must not have a side effect on the
+ * client's data — this is what keeps a 100-envelope-client roster load from
+ * issuing one INSERT batch per client on the first render after a month
+ * rollover.
+ *
+ * Because nothing is persisted, a coach viewing a client who hasn't opened
+ * their OWN dashboard yet this month recomputes the projection on every
+ * read (no materialized row to short-circuit against) — more D1 reads than
+ * the persisted path in that specific window, but zero writes, which is the
+ * point. The values are identical either way: the write path and this
+ * projection share `computeEnvelopeMonthRows`.
+ *
+ * `envelopes` is optional — pass the caller's already-fetched active-envelope
+ * list to skip a redundant `dbListEnvelopes` call (both `ensureEnvelopeMonth`
+ * and this function otherwise each fetch it independently).
+ */
+export async function projectEnvelopeMonth(
+  db: D1Queryable,
+  env: CompoundEnv,
+  userId: string,
+  monthStart: string,
+  envelopes?: EnvelopeBucketRow[],
+): Promise<{ rows: EnvelopeLedgerRow[] }> {
+  const list = envelopes ?? (await dbListEnvelopes(db, userId));
+  if (list.length === 0) return { rows: [] };
+
+  const { existing, generated } = await computeEnvelopeMonthRows(db, env, userId, monthStart, list);
+  return { rows: [...existing, ...generated] };
 }
 
 // ── Current-month spend aggregation ──────────────────────────────────────────
@@ -637,37 +702,53 @@ export async function computeEnvelopeSpendForUsers(
   // envelope. The exclusion is applied in JS to the unmapped branch only.
   const excludedCatIds = new Set(await getCashflowExcludedCategoryIdsForUsers(userIds, env));
 
-  const [txns, mappings] = await Promise.all([
-    ledgerForUser(userIds[0]!, env)
-      .prepare(
-        `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date,
-                category_id, excluded_from_rate
-         FROM transactions
-         WHERE user_id IN (${ph}) AND date >= ?
-         ORDER BY date DESC`,
-      )
-      .bind(...userIds, monthStart)
-      .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string; category_id: string | null; excluded_from_rate: number }>(),
-    env.DB_CORE
-      .prepare(
-        // JOIN against ACTIVE envelopes only — a transaction mapped to a
-        // soft-deleted envelope reads as unmapped so it resurfaces for review
-        // instead of silently vanishing (same stance as zero-based Gap 13).
-        `SELECT m.user_id, m.transaction_id, m.envelope_id, m.source
-         FROM envelope_transaction_mappings m
-         JOIN envelope_buckets b ON b.id = m.envelope_id AND b.deleted_at IS NULL
-         WHERE m.user_id IN (${ph})`,
-      )
-      .bind(...userIds)
-      .all<{ user_id: string; transaction_id: string; envelope_id: string; source: EnvelopeMappingSource }>(),
-  ]);
+  // Fetch the month's transactions FIRST (sequenced, not Promise.all'd with
+  // the mapping read below): envelope_transaction_mappings has no date column,
+  // so a mapping read unbounded by the month reads the users' ENTIRE lifetime
+  // mapping history on every dashboard/roster view even though only ids
+  // present in this month's transactions are ever consumed below. Trade: this
+  // loses the read/read overlap the old Promise.all got for free, in exchange
+  // for a bounded mapping read — mirrors the chunk pattern in
+  // lib/budget-methods/mapping.ts:151-169 (resolveTransactionMappings).
+  const { results: txnResults } = await ledgerForUser(userIds[0]!, env)
+    .prepare(
+      `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date,
+              category_id, excluded_from_rate
+       FROM transactions
+       WHERE user_id IN (${ph}) AND date >= ?
+       ORDER BY date DESC`,
+    )
+    .bind(...userIds, monthStart)
+    .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string; category_id: string | null; excluded_from_rate: number }>();
+  const txns = txnResults ?? [];
 
   const mappingByUserTxn = new Map<string, { envelopeId: string; source: EnvelopeMappingSource }>();
-  for (const m of mappings.results ?? []) {
-    mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { envelopeId: m.envelope_id, source: m.source });
+  if (txns.length > 0) {
+    const txnIds = txns.map((t) => t.id);
+    // D1 binds ≤100 params — chunk with headroom for the leading user_id list.
+    const idChunk = Math.max(1, MAPPING_ID_CHUNK - userIds.length);
+    for (let i = 0; i < txnIds.length; i += idChunk) {
+      const idsSlice = txnIds.slice(i, i + idChunk);
+      const idPh = idsSlice.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          // JOIN against ACTIVE envelopes only — a transaction mapped to a
+          // soft-deleted envelope reads as unmapped so it resurfaces for review
+          // instead of silently vanishing (same stance as zero-based Gap 13).
+          `SELECT m.user_id, m.transaction_id, m.envelope_id, m.source
+           FROM envelope_transaction_mappings m
+           JOIN envelope_buckets b ON b.id = m.envelope_id AND b.deleted_at IS NULL
+           WHERE m.user_id IN (${ph}) AND m.transaction_id IN (${idPh})`,
+        )
+        .bind(...userIds, ...idsSlice)
+        .all<{ user_id: string; transaction_id: string; envelope_id: string; source: EnvelopeMappingSource }>();
+      for (const m of results ?? []) {
+        mappingByUserTxn.set(`${m.user_id}:${m.transaction_id}`, { envelopeId: m.envelope_id, source: m.source });
+      }
+    }
   }
 
-  for (const t of txns.results ?? []) {
+  for (const t of txns) {
     const entry = out.get(t.user_id);
     if (!entry) continue;
     const mapping = mappingByUserTxn.get(`${t.user_id}:${t.id}`);
@@ -845,9 +926,15 @@ const OVER_BUDGET_TOLERANCE = 1.05;
  * The coach roster/detail view of one envelope user's current month — the
  * SAME derivation as GET /api/envelope/summary (ledger snapshot governs
  * funded; balances derived live from mapped spend, never persisted) so the
- * coach can't see a different number than the client's dashboard. Triggers
- * the lazy roll like any envelope-balance read; no AI mapping pass (coach
- * reads are passive).
+ * coach can't see a different number than the client's dashboard. No AI
+ * mapping pass (coach reads are passive).
+ *
+ * READ-ONLY (2026-07-10 perf fix): uses `projectEnvelopeMonth`, NOT
+ * `ensureEnvelopeMonth` — a coach's GET must never write `envelope_ledger`
+ * rows (that write belongs to the client-facing lazy roll only). The
+ * projection computes the exact would-be-rolled values via the same carry
+ * math, so the coach and the client always see identical numbers; the only
+ * difference is this path never persists them.
  *
  * Household-aware (Gap 2): `userId` is the budget OWNER; envelopes + the ledger
  * roll are theirs, but SPEND sums the whole household (both spouses' own-account
@@ -861,7 +948,7 @@ export async function buildEnvelopeMonthOverview(
 ): Promise<EnvelopeMonthOverview> {
   const scope = await getHouseholdReadScope(userId, env);
   const envelopes = await dbListEnvelopes(env.DB_CORE, userId);
-  const { rows: ledgerRows } = await ensureEnvelopeMonth(env.DB_CORE, env, userId, monthStart);
+  const { rows: ledgerRows } = await projectEnvelopeMonth(env.DB_CORE, env, userId, monthStart, envelopes);
   const spend = mergeEnvelopeSpend([
     ...(await computeEnvelopeSpendForUsers(scope.userIds, env, monthStart)).values(),
   ]);
@@ -891,4 +978,286 @@ export async function buildEnvelopeMonthOverview(
     envelopesOverBudget: rows.filter((r) => r.spentCents > r.availableCents * OVER_BUDGET_TOLERANCE).length,
     unmappedCount:       spend.unmapped.length,
   };
+}
+
+// ── Batched coach-roster overview (many clients per call, 2026-07-10) ──────
+
+function chunkIds<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Batched multi-user form of `netSpendByMonthEnvelope` — same carry-chain
+ * semantics (explicit mapping wins; refunds net; OWNER-scoped exactly like
+ * the single-user function — a mapping stamped under a household partner is
+ * not found here, mirroring `ensureEnvelopeMonth`'s existing scope, which has
+ * never been household-expanded), but resolves net spend for MANY owners'
+ * anchor walk-backs in one pass instead of one D1 round-trip pair per owner.
+ * Used only by `buildEnvelopeMonthOverviewsForClients`.
+ *
+ * Mirrors the Fix-1 month-bounded mapping pattern: fetch the window's
+ * transactions FIRST (one bounded IN-query), then bound the mapping read to
+ * just those transaction ids — a per-owner unbounded mapping fetch (× however
+ * many owners are walking back an anchor in the same roster read) would be
+ * the same lifetime-history problem Fix 1 solved for the dashboard spend
+ * reads, just multiplied by owner count.
+ */
+async function netSpendByMonthEnvelopeForUsers(
+  env: CompoundEnv,
+  ownerIds: string[],
+  windowStart: string,
+  windowEnd: string,
+): Promise<Map<string, Map<string, number>>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const uid of ownerIds) out.set(uid, new Map());
+  if (ownerIds.length === 0) return out;
+
+  const ph = ownerIds.map(() => "?").join(",");
+  const { results: txnResults } = await ledgerForUser(ownerIds[0]!, env)
+    .prepare(
+      `SELECT id, user_id, amount_cents, date FROM transactions
+       WHERE user_id IN (${ph}) AND date >= ? AND date < ?`,
+    )
+    .bind(...ownerIds, windowStart, windowEnd)
+    .all<{ id: string; user_id: string; amount_cents: number; date: string }>();
+  const txns = txnResults ?? [];
+  if (txns.length === 0) return out;
+
+  const txnById = new Map(txns.map((t) => [t.id, t]));
+  const txnIds = txns.map((t) => t.id);
+  const idChunk = Math.max(1, MAPPING_ID_CHUNK - ownerIds.length);
+  for (let i = 0; i < txnIds.length; i += idChunk) {
+    const idsSlice = txnIds.slice(i, i + idChunk);
+    const idPh = idsSlice.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT user_id, transaction_id, envelope_id FROM envelope_transaction_mappings
+         WHERE user_id IN (${ph}) AND transaction_id IN (${idPh})`,
+      )
+      .bind(...ownerIds, ...idsSlice)
+      .all<{ user_id: string; transaction_id: string; envelope_id: string }>();
+    for (const m of results ?? []) {
+      const t = txnById.get(m.transaction_id);
+      // Only count a mapping stamped under the SAME user_id as the
+      // transaction it references — mirrors the single-user function's bare
+      // `WHERE user_id = ?` on both the mapping and the ledger sides; this
+      // batched form just widens each side's equality to an IN-list.
+      if (!t || t.user_id !== m.user_id) continue;
+      const perOwner = out.get(m.user_id)!;
+      const key = `${t.date.slice(0, 7)}-01:${m.envelope_id}`;
+      perOwner.set(key, (perOwner.get(key) ?? 0) + t.amount_cents);
+    }
+  }
+  return out;
+}
+
+function emptyEnvelopeOverview(): EnvelopeMonthOverview {
+  return {
+    envelopes: [], fundedTotalCents: 0, carryInTotalCents: 0,
+    spentThisMonthCents: 0, remainingTotalCents: 0, envelopesOverBudget: 0, unmappedCount: 0,
+  };
+}
+
+/**
+ * Batched coach-roster form of `buildEnvelopeMonthOverview` — computes the
+ * month overview for a CHUNK of envelope clients via IN-queries instead of
+ * one `buildEnvelopeMonthOverview()` call per client (each of which issues
+ * ~7-9 sequential D1 round trips: household scope, envelope list, the lazy
+ * roll's own envelope-list + ledger + anchor + net-spend reads, and the
+ * per-client spend aggregation). A 100-client all-envelope roster made of
+ * per-client calls can approach the ~1,000-subrequest/invocation ceiling;
+ * this batches every step across the whole chunk instead.
+ *
+ * READ-ONLY like `buildEnvelopeMonthOverview` (never writes
+ * `envelope_ledger` — see `projectEnvelopeMonth`), and shares the exact same
+ * carry math (`chainCarries`) so a coach viewing many clients at once sees
+ * identical numbers to viewing them one at a time.
+ *
+ * `householdOf` is the caller's ALREADY-RESOLVED household expansion (built
+ * via `getHouseholdMembersForUsers`, the same helper the zero-based/50-30-20/
+ * PYF batched sections in lib/budget-methods/coach-summary.ts already use) —
+ * avoids one `getHouseholdReadScope` call per owner for the same membership
+ * data. The bucket→goal/debt auto-apply and the carry chain itself stay
+ * owner-scoped (unaffected by household expansion, matching Gap 2's stated
+ * v1 limitation); only the SPEND figures are household-summed.
+ */
+export async function buildEnvelopeMonthOverviewsForClients(
+  env: CompoundEnv,
+  ownerIds: string[],
+  monthStart: string,
+  householdOf: (ownerId: string) => string[],
+): Promise<Map<string, EnvelopeMonthOverview>> {
+  const out = new Map<string, EnvelopeMonthOverview>();
+  if (ownerIds.length === 0) return out;
+
+  const db = env.DB_CORE;
+  const ph = ownerIds.map(() => "?").join(",");
+
+  // 1) Active envelopes for every owner, one IN-query.
+  const { results: envRows } = await db
+    .prepare(
+      `SELECT id, user_id, name, color, monthly_funding_cents, sort_order
+       FROM envelope_buckets WHERE user_id IN (${ph}) AND deleted_at IS NULL
+       ORDER BY user_id, name COLLATE NOCASE ASC`,
+    )
+    .bind(...ownerIds)
+    .all<{ id: string; user_id: string; name: string; color: string | null; monthly_funding_cents: number; sort_order: number }>();
+  const envelopesByOwner = new Map<string, EnvelopeBucketRow[]>();
+  for (const uid of ownerIds) envelopesByOwner.set(uid, []);
+  for (const r of envRows ?? []) {
+    const list = envelopesByOwner.get(r.user_id) ?? [];
+    list.push({ id: r.id, name: r.name, color: r.color, monthlyFundingCents: r.monthly_funding_cents, sortOrder: r.sort_order });
+    envelopesByOwner.set(r.user_id, list);
+  }
+  const activeOwnerIds = ownerIds.filter((uid) => (envelopesByOwner.get(uid) ?? []).length > 0);
+  if (activeOwnerIds.length === 0) {
+    for (const uid of ownerIds) out.set(uid, emptyEnvelopeOverview());
+    return out;
+  }
+
+  // 2) This month's already-materialized ledger rows, one IN-query.
+  const activePh = activeOwnerIds.map(() => "?").join(",");
+  const { results: monthRows } = await db
+    .prepare(
+      `SELECT user_id, envelope_id, month, funded_cents, carry_in_cents
+       FROM envelope_ledger WHERE user_id IN (${activePh}) AND month = ?`,
+    )
+    .bind(...activeOwnerIds, monthStart)
+    .all<{ user_id: string; envelope_id: string; month: string; funded_cents: number; carry_in_cents: number }>();
+  const existingByOwner = new Map<string, EnvelopeLedgerRow[]>();
+  for (const uid of activeOwnerIds) existingByOwner.set(uid, []);
+  for (const r of monthRows ?? []) {
+    const list = existingByOwner.get(r.user_id) ?? [];
+    list.push({ envelopeId: r.envelope_id, month: r.month, fundedCents: r.funded_cents, carryInCents: r.carry_in_cents });
+    existingByOwner.set(r.user_id, list);
+  }
+
+  // 3) Owners whose current month isn't fully materialized yet need the
+  //    walk-back projection — same ROLL_WALKBACK_MONTHS bound for every
+  //    owner since monthStart is shared across the whole roster read.
+  let floor = monthStart;
+  for (let i = 0; i < ROLL_WALKBACK_MONTHS; i++) floor = previousMonthStart(floor);
+
+  const missingOwnerIds = activeOwnerIds.filter((uid) => {
+    const envelopes = envelopesByOwner.get(uid) ?? [];
+    const have = new Set((existingByOwner.get(uid) ?? []).map((r) => r.envelopeId));
+    return envelopes.some((e) => !have.has(e.id));
+  });
+
+  const projectedByOwner = new Map<string, EnvelopeLedgerRow[]>();
+  if (missingOwnerIds.length > 0) {
+    // Per-owner anchor month: the most recent materialized month before
+    // monthStart, within the walk-back bound. GROUP BY batches every owner's
+    // MAX(month) in one query (monthStart/floor are shared across the chunk).
+    const missPh = missingOwnerIds.map(() => "?").join(",");
+    const { results: anchorRows } = await db
+      .prepare(
+        `SELECT user_id, MAX(month) AS m FROM envelope_ledger
+         WHERE user_id IN (${missPh}) AND month < ? AND month >= ?
+         GROUP BY user_id`,
+      )
+      .bind(...missingOwnerIds, monthStart, floor)
+      .all<{ user_id: string; m: string | null }>();
+    const anchorMonthByOwner = new Map<string, string | null>();
+    for (const uid of missingOwnerIds) anchorMonthByOwner.set(uid, null);
+    for (const r of anchorRows ?? []) anchorMonthByOwner.set(r.user_id, r.m);
+
+    const ownersWithAnchor = missingOwnerIds.filter((uid) => anchorMonthByOwner.get(uid) !== null);
+    const anchorLedgerByOwner = new Map<string, EnvelopeLedgerRow[]>();
+    let netByOwnerMonthEnvelope = new Map<string, Map<string, number>>();
+    if (ownersWithAnchor.length > 0) {
+      // Chunk defensively — worst case every owner has a DISTINCT anchor
+      // month, so one batch's binds = ownersInBatch + monthsInBatch ≤ 2×
+      // ANCHOR_CHUNK; 40 keeps that ≤80.
+      const ANCHOR_CHUNK = 40;
+      for (const ownersChunk of chunkIds(ownersWithAnchor, ANCHOR_CHUNK)) {
+        const monthsInChunk = [...new Set(ownersChunk.map((uid) => anchorMonthByOwner.get(uid)!))];
+        const awPh = ownersChunk.map(() => "?").join(",");
+        const amPh = monthsInChunk.map(() => "?").join(",");
+        const { results: anchorLedgerRows } = await db
+          .prepare(
+            `SELECT user_id, envelope_id, month, funded_cents, carry_in_cents
+             FROM envelope_ledger WHERE user_id IN (${awPh}) AND month IN (${amPh})`,
+          )
+          .bind(...ownersChunk, ...monthsInChunk)
+          .all<{ user_id: string; envelope_id: string; month: string; funded_cents: number; carry_in_cents: number }>();
+        for (const r of anchorLedgerRows ?? []) {
+          // Keep only the row matching THIS owner's own anchor month — the
+          // IN-list can also return a different owner's row from a month
+          // that happens to coincide with another owner's anchor.
+          if (r.month !== anchorMonthByOwner.get(r.user_id)) continue;
+          const list = anchorLedgerByOwner.get(r.user_id) ?? [];
+          list.push({ envelopeId: r.envelope_id, month: r.month, fundedCents: r.funded_cents, carryInCents: r.carry_in_cents });
+          anchorLedgerByOwner.set(r.user_id, list);
+        }
+      }
+
+      // Net spend per (owner, month, envelope) across [floor, monthStart) —
+      // a superset of each owner's real [anchorMonth, monthStart) window;
+      // chainCarries only reads the months it actually walks for that owner,
+      // so the extra months fetched here are harmless.
+      netByOwnerMonthEnvelope = await netSpendByMonthEnvelopeForUsers(env, ownersWithAnchor, floor, monthStart);
+    }
+
+    for (const uid of missingOwnerIds) {
+      const envelopes = envelopesByOwner.get(uid) ?? [];
+      const have = new Set((existingByOwner.get(uid) ?? []).map((r) => r.envelopeId));
+      const missing = envelopes.filter((e) => !have.has(e.id));
+      const generated = chainCarries({
+        envelopes: missing.map((e) => ({ id: e.id, monthlyFundingCents: e.monthlyFundingCents })),
+        anchorMonth: anchorMonthByOwner.get(uid) ?? null,
+        anchorRows: anchorLedgerByOwner.get(uid) ?? [],
+        netByMonthEnvelope: netByOwnerMonthEnvelope.get(uid) ?? new Map(),
+        targetMonth: monthStart,
+      });
+      projectedByOwner.set(uid, generated);
+    }
+  }
+
+  // 4) Household-scoped spend for every owner, chunked (mirrors coach-
+  //    summary's computeSpendChunked helper; envelope's own transaction
+  //    query carries no exclusion-clause bind cost — see
+  //    computeEnvelopeSpendForUsers — so this chunk can be generous).
+  const allExpanded = [...new Set(activeOwnerIds.flatMap(householdOf))];
+  const spendByMember = new Map<string, EnvelopeMonthSpend>();
+  for (const c of chunkIds(allExpanded, 80)) {
+    for (const [k, v] of await computeEnvelopeSpendForUsers(c, env, monthStart)) spendByMember.set(k, v);
+  }
+
+  for (const uid of ownerIds) {
+    const envelopes = envelopesByOwner.get(uid) ?? [];
+    if (envelopes.length === 0) { out.set(uid, emptyEnvelopeOverview()); continue; }
+    const ledgerRows = [...(existingByOwner.get(uid) ?? []), ...(projectedByOwner.get(uid) ?? [])];
+    const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
+    const spend = mergeEnvelopeSpend(
+      householdOf(uid).map((m) => spendByMember.get(m)).filter((s): s is EnvelopeMonthSpend => !!s),
+    );
+    const rows: EnvelopeMonthOverviewRow[] = envelopes.map((e) => {
+      const ledger = carryByEnvelope.get(e.id);
+      const funded  = ledger?.fundedCents ?? e.monthlyFundingCents;
+      const carryIn = ledger?.carryInCents ?? 0;
+      const spent   = spend.spentByEnvelope.get(e.id) ?? 0;
+      return {
+        id:             e.id,
+        name:           e.name,
+        fundedCents:    funded,
+        carryInCents:   carryIn,
+        availableCents: funded + carryIn,
+        spentCents:     spent,
+        remainingCents: funded + carryIn - spent,
+      };
+    });
+    out.set(uid, {
+      envelopes:           rows,
+      fundedTotalCents:    rows.reduce((s, r) => s + r.fundedCents, 0),
+      carryInTotalCents:   rows.reduce((s, r) => s + r.carryInCents, 0),
+      spentThisMonthCents: rows.reduce((s, r) => s + r.spentCents, 0),
+      remainingTotalCents: rows.reduce((s, r) => s + r.remainingCents, 0),
+      envelopesOverBudget: rows.filter((r) => r.spentCents > r.availableCents * OVER_BUDGET_TOLERANCE).length,
+      unmappedCount:       spend.unmapped.length,
+    });
+  }
+  return out;
 }

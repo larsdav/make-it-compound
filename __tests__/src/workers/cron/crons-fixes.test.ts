@@ -202,4 +202,105 @@ describe("detectOrphanedPlaidItems — entitlement filter", () => {
     expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
     expect(alerts).toHaveLength(0);
   });
+
+  // Perf audit 2026-07-10 (cost-alerts.ts fix #4): the candidate SELECT
+  // gained a LIMIT (no silent caps — warn when it's possibly truncating),
+  // and the entitlement re-check loop moved from fully sequential to
+  // chunked Promise.all so a large backlog doesn't serialize hundreds of
+  // isEntitledToApp round trips.
+  it("caps the candidate scan at 300 and warns when exactly 300 rows come back", async () => {
+    const env = createMockEnv();
+    const rows = Array.from({ length: 300 }, (_, i) => ({
+      plaid_item_id: `item-${i}`,
+      user_id: `user-${i}`,
+      subscription_status: "cancelled",
+      trial_ends_at: null,
+      current_period_ends_at: null,
+      entitlement_lost_at: "2026-06-01T00:00:00Z",
+    }));
+    env.DB_CORE._stmt.all.mockResolvedValue({ results: rows, meta: {}, success: true });
+    // Everyone entitled — this test is about the scan cap/warning, not filing.
+    mockIsEntitledToApp.mockResolvedValue(true);
+
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const alerts: any[] = [];
+      await detectOrphanedPlaidItems(env as any, alerts);
+
+      const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls[0]?.[0] as string;
+      expect(sql).toMatch(/LIMIT \?/);
+      // Bound scan limit (ORPHAN_CANDIDATES_LIMIT in cost-alerts.ts, not exported).
+      expect(env.DB_CORE._stmt.bind).toHaveBeenCalledWith(300);
+      expect(mockIsEntitledToApp).toHaveBeenCalledTimes(300);
+
+      const warned = warnSpy.mock.calls.some(
+        (c) => typeof c[0] === "string" && c[0].includes("orphan_candidates_truncated"),
+      );
+      expect(warned).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not warn when the candidate count is under the scan limit", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      results: [
+        {
+          plaid_item_id: "item-0", user_id: "user-0", subscription_status: "cancelled",
+          trial_ends_at: null, current_period_ends_at: null, entitlement_lost_at: null,
+        },
+      ],
+      meta: {}, success: true,
+    });
+    mockIsEntitledToApp.mockResolvedValue(true);
+
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await detectOrphanedPlaidItems(env as any, []);
+      const warned = warnSpy.mock.calls.some(
+        (c) => typeof c[0] === "string" && c[0].includes("orphan_candidates_truncated"),
+      );
+      expect(warned).toBe(false);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("chunks the entitlement re-check (10 at a time) without dropping or misfiling candidates across chunk boundaries", async () => {
+    const env = createMockEnv();
+    // 25 candidates span 3 chunks (10 + 10 + 5). Mark every 3rd entitled so
+    // orphans land on both chunk-interior and chunk-boundary positions.
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      plaid_item_id: `item-${i}`,
+      user_id: `user-${i}`,
+      subscription_status: "cancelled",
+      trial_ends_at: null,
+      current_period_ends_at: null,
+      entitlement_lost_at: "2026-06-01T00:00:00Z",
+    }));
+    env.DB_CORE._stmt.all.mockResolvedValue({ results: rows, meta: {}, success: true });
+    env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    const entitledUserIds = new Set(rows.filter((_, i) => i % 3 === 0).map((r) => r.user_id)); // 9 entitled
+    mockIsEntitledToApp.mockImplementation((_env: unknown, userId: string) =>
+      Promise.resolve(entitledUserIds.has(userId)),
+    );
+
+    const alerts: any[] = [];
+    await detectOrphanedPlaidItems(env as any, alerts);
+
+    expect(mockIsEntitledToApp).toHaveBeenCalledTimes(25);
+    const expectedOrphans = rows.length - entitledUserIds.size; // 16
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].observed).toBe(expectedOrphans);
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalledTimes(expectedOrphans);
+    // Spot-check a non-entitled candidate at the START of chunk 2 (index 10;
+    // index 9, the last of chunk 1, is entitled since 9 % 3 === 0) was still
+    // correctly filed as an orphan — proving the chunk boundary doesn't drop
+    // or misalign candidates.
+    const filedBoundaryOrphan = env.DB_CORE._stmt.bind.mock.calls.some((c: any[]) =>
+      c.includes("item-10"),
+    );
+    expect(filedBoundaryOrphan).toBe(true);
+  });
 });

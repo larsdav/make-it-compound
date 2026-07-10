@@ -13,18 +13,26 @@
  * can't read inline. Call-count is the lever we control and a good enough
  * proxy — the ceiling is set in calls/day and tuned via the env var below.
  *
- * Storage: a single KV counter per UTC day (`ai:calls:<YYYY-MM-DD>`), 25h
- * TTL so it rolls at UTC midnight with a 1h overlap against clock skew.
- * The read-modify-write is non-atomic; concurrent bumps in the same window
- * may undercount slightly but never overcount — acceptable for a soft cap.
+ * Storage (2026-07-10 — moved off KV): the GLOBAL counter
+ * (`ai:calls:<YYYY-MM-DD>`) lives in the D1 `ops_counters` table
+ * (lib/ops-counters.ts, DB_CORE) behind a single-statement atomic UPSERT.
+ * KV's get-then-put was non-atomic and caps sustained writes at ~1/sec/key,
+ * so concurrent bumps from every AI surface (21+ call sites sharing this ONE
+ * global key, incl. the inline Plaid-sync categorization loop firing from
+ * queue-consumer concurrency) silently undercounted — quietly weakening the
+ * very breaker the counter feeds. The PER-USER counter
+ * (`ai:user:<userId>:<YYYY-MM-DD>`) stays on KV: cardinality is per-user, so
+ * it never contends the way one shared global key does.
  *
- * FAIL-OPEN: if KV is unavailable (local dev, binding race) the guard lets
- * the call through. A cost guard must never take the product down; the
- * worst case without KV is no cap, which is the pre-existing behaviour.
+ * FAIL-OPEN: if the backing store is unavailable (D1 for the global counter,
+ * KV for the per-user one — local dev, binding race) the guard lets the call
+ * through. A cost guard must never take the product down; the worst case
+ * without the store is no cap, which is the pre-existing behaviour.
  */
 
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
+import { bumpOpsCounter, readOpsCounter } from "@/lib/ops-counters";
 
 const log = logger.child({ module: "ai.budget" });
 
@@ -80,15 +88,22 @@ function kvFromEnv(env: unknown): KvLike | undefined {
   return kv && typeof kv.get === "function" ? kv : undefined;
 }
 
+/** Minimal D1 surface for the GLOBAL counter — accepts the real DB_CORE
+ *  binding or a structurally-compatible test double. */
+function dbFromEnv(env: unknown): D1Database | undefined {
+  const db = (env as { DB_CORE?: D1Database } | null | undefined)?.DB_CORE;
+  return db && typeof db.prepare === "function" ? db : undefined;
+}
+
 /**
  * Returns true when the daily AI-call ceiling has already been reached.
- * Fails open (returns false) when KV is unavailable.
+ * Fails open (returns false) when DB_CORE is unavailable.
  */
 export async function aiBudgetExhausted(env: unknown): Promise<boolean> {
-  const kv = kvFromEnv(env);
-  if (!kv) return false; // fail-open
+  const db = dbFromEnv(env);
+  if (!db) return false; // fail-open
   try {
-    const current = parseInt((await kv.get(counterKey())) ?? "0", 10) || 0;
+    const current = await readOpsCounter(db, counterKey());
     const cap = resolveCap();
     const exhausted = current >= cap;
     log.info("ai_budget_check", { current, cap, exhausted });
@@ -101,16 +116,16 @@ export async function aiBudgetExhausted(env: unknown): Promise<boolean> {
 
 /**
  * Increment the day's AI-call counter. Call AFTER a real model call fires.
- * Best-effort — a failed bump never throws into the caller.
+ * Best-effort — a failed bump never throws into the caller. A single atomic
+ * `INSERT ... ON CONFLICT DO UPDATE` (bumpOpsCounter) — no get-then-put, so
+ * concurrent callers can no longer race and undercount.
  */
 export async function recordAiCalls(env: unknown, count = 1): Promise<void> {
-  const kv = kvFromEnv(env);
-  if (!kv) return;
+  const db = dbFromEnv(env);
+  if (!db) return;
   try {
-    const key = counterKey();
-    const next = (parseInt((await kv.get(key)) ?? "0", 10) || 0) + count;
-    await kv.put(key, String(next), { expirationTtl: 25 * 60 * 60 });
-    log.info("ai_calls_recorded", { count, dailyTotal: next });
+    await bumpOpsCounter(db, counterKey(), count);
+    log.info("ai_calls_recorded", { count });
   } catch (err) {
     log.warn("budget_record_failed", { err });
   }

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -9,6 +10,7 @@ import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import { Skeleton } from "@/components/ui/skeleton";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.layout" });
@@ -108,9 +110,15 @@ export default async function CoachLayout({ children }: { children: React.ReactN
           {/* Notifications bell — single mount, positioned responsively.
               Mobile: fixed into the existing top bar. Desktop: an in-flow
               sticky utility bar that owns the bell so it never overlaps a
-              page's own top-right header action. Mirrors app/(app)/layout.tsx. */}
+              page's own top-right header action. Mirrors app/(app)/layout.tsx.
+              Suspense-wrapped so the bell's D1 read can't block the shell/
+              route from streaming; fallback is a dimension-matched circle
+              (h-9 w-9 = the rendered button's w-5 icon + p-2 padding) so
+              nothing shifts when the real bell pops in. */}
           <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-stone-50/80 lg:backdrop-blur-sm dark:lg:border-white/5 dark:lg:bg-ink-900/80">
-            <NotificationsBellMount userId={user.id} />
+            <Suspense fallback={<Skeleton rounded="full" className="h-9 w-9" tone="subtle" />}>
+              <NotificationsBellMount userId={user.id} />
+            </Suspense>
           </div>
           <div className="flex-1">{children}</div>
         </main>

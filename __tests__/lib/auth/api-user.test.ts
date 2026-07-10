@@ -9,7 +9,11 @@
  *      cookie: refusing forces the client to refresh cleanly. Falling
  *      through would let an expired mobile session silently ride a stale
  *      browser cookie — the 2026-06-02 401-bug class.
- *   3. No Bearer header → cookie path via supabase.auth.getUser().
+ *   3. No Bearer header → cookie path, LOCAL-VERIFIED first (2026-07-10 —
+ *      reads the sb-*-auth-token cookie and verifies it the same way the
+ *      bearer path does), falling back to supabase.auth.getUser() only when
+ *      local verification can't produce a user (missing/malformed cookie,
+ *      unverifiable token).
  *   4. headers() throwing (outside request context) degrades to the cookie
  *      path rather than crashing.
  */
@@ -28,21 +32,37 @@ jest.mock("@/lib/auth/server", () => ({
 
 let headerMap: Map<string, string>;
 let headersThrows = false;
+// Cookie jar for the local-verify fast path — defaults to empty so every
+// pre-existing (non-cookie-fast-path) test falls straight through to the
+// getUser()-based path below, exactly as when `cookies` was unmocked.
+const mockCookiesGetAll = jest.fn<Array<{ name: string; value: string }>, []>();
 jest.mock("next/headers", () => ({
   headers: async () => {
     if (headersThrows) throw new Error("headers called outside request scope");
     return { get: (k: string) => headerMap.get(k.toLowerCase()) ?? null };
   },
+  cookies: async () => ({ getAll: () => mockCookiesGetAll() }),
 }));
 
 import { getApiUser } from "@/lib/auth/api-user";
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
+/** Builds a `{name, value}` cookie pair matching the sb-*-auth-token shape
+ *  readAccessTokenFromCookieList reassembles (plain JSON, URI-encoded —
+ *  the non-"base64-" branch). */
+function authTokenCookie(accessToken: string) {
+  return {
+    name:  "sb-test-project-auth-token",
+    value: encodeURIComponent(JSON.stringify({ access_token: accessToken })),
+  };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   headerMap = new Map();
   headersThrows = false;
+  mockCookiesGetAll.mockReturnValue([]);
   mockGetUser.mockResolvedValue({ data: { user: null } });
   mockVerifyAccessTokenString.mockResolvedValue(null);
 });
@@ -112,5 +132,84 @@ describe("cookie path", () => {
     headersThrows = true;
     mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID, email: "c@test.com" } } });
     expect(await getApiUser()).toEqual({ id: USER_ID, email: "c@test.com" });
+  });
+});
+
+describe("cookie fast path (local JWT verification, 2026-07-10)", () => {
+  it("verifies a valid auth-token cookie locally — no getUser() round trip", async () => {
+    mockCookiesGetAll.mockReturnValue([authTokenCookie("good.cookie.jwt")]);
+    mockVerifyAccessTokenString.mockResolvedValue({
+      id: USER_ID, email: "fast@test.com", aal: "aal2", sid: "s1", amr: [],
+    });
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "fast@test.com" });
+    expect(mockVerifyAccessTokenString).toHaveBeenCalledWith("good.cookie.jwt");
+    // The whole point: local verification means no Supabase network round-trip.
+    expect(mockGetUser).not.toHaveBeenCalled();
+  });
+
+  it("falls back to getUser() when the cookie fails local verification (expired/bad signature)", async () => {
+    mockCookiesGetAll.mockReturnValue([authTokenCookie("expired.cookie.jwt")]);
+    mockVerifyAccessTokenString.mockResolvedValue(null); // local verify misses
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID, email: "web@test.com" } } });
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "web@test.com" });
+    expect(mockVerifyAccessTokenString).toHaveBeenCalledWith("expired.cookie.jwt");
+    expect(mockGetUser).toHaveBeenCalled();
+  });
+
+  it("falls back to getUser() when no auth-token cookie is present (never calls verifyAccessTokenString)", async () => {
+    mockCookiesGetAll.mockReturnValue([]);
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID, email: "web@test.com" } } });
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "web@test.com" });
+    expect(mockVerifyAccessTokenString).not.toHaveBeenCalled();
+    expect(mockGetUser).toHaveBeenCalled();
+  });
+
+  it("falls back to getUser() when the cookie value is malformed JSON", async () => {
+    mockCookiesGetAll.mockReturnValue([{ name: "sb-test-project-auth-token", value: "%not-json%" }]);
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID, email: "web@test.com" } } });
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "web@test.com" });
+    expect(mockVerifyAccessTokenString).not.toHaveBeenCalled();
+  });
+
+  it("reassembles a chunked auth-token cookie (.0/.1 suffix) before verifying", async () => {
+    const full = encodeURIComponent(JSON.stringify({ access_token: "chunked.jwt.token" }));
+    mockCookiesGetAll.mockReturnValue([
+      { name: "sb-test-project-auth-token.1", value: full.slice(Math.ceil(full.length / 2)) },
+      { name: "sb-test-project-auth-token.0", value: full.slice(0, Math.ceil(full.length / 2)) },
+    ]);
+    mockVerifyAccessTokenString.mockResolvedValue({ id: USER_ID, email: "chunked@test.com", aal: "aal1", sid: null, amr: [] });
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "chunked@test.com" });
+    expect(mockVerifyAccessTokenString).toHaveBeenCalledWith("chunked.jwt.token");
+    expect(mockGetUser).not.toHaveBeenCalled();
+  });
+
+  it("bearer header still wins over a present, valid auth-token cookie", async () => {
+    headerMap.set("authorization", "Bearer bearer.wins.token");
+    mockCookiesGetAll.mockReturnValue([authTokenCookie("cookie.loses.token")]);
+    mockVerifyAccessTokenString.mockImplementation(async (token: string) =>
+      token === "bearer.wins.token"
+        ? { id: USER_ID, email: "bearer@test.com", aal: "aal2", sid: "s1", amr: [] }
+        : { id: "someone-else", email: "cookie@test.com", aal: "aal2", sid: "s2", amr: [] },
+    );
+
+    const user = await getApiUser();
+
+    expect(user).toEqual({ id: USER_ID, email: "bearer@test.com" });
+    expect(mockGetUser).not.toHaveBeenCalled();
   });
 });

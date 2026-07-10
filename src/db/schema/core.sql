@@ -313,6 +313,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsored_seats_client_active
 CREATE INDEX IF NOT EXISTS idx_sponsored_seats_coach_active
   ON sponsored_seats(coach_id)
   WHERE status = 'active';
+-- "Latest row for this client" reads (middleware.ts, lib/billing/entitlement.ts)
+-- see every status, not just active — the two partial indexes above can't
+-- serve them (migration 0130).
+CREATE INDEX IF NOT EXISTS idx_sponsored_seats_client_history
+  ON sponsored_seats(client_user_id, started_at DESC);
 
 -- ── coach_connections ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_connections (
@@ -354,6 +359,8 @@ CREATE TABLE IF NOT EXISTS coach_access_log (
 );
 CREATE INDEX IF NOT EXISTS idx_coach_access_coach    ON coach_access_log(coach_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_coach_access_customer ON coach_access_log(customer_id, created_at DESC);
+-- Nightly archival sweep filters + sorts on created_at alone (migration 0130).
+CREATE INDEX IF NOT EXISTS idx_coach_access_log_created ON coach_access_log(created_at);
 
 -- ── accounts ────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS accounts (
@@ -644,6 +651,13 @@ CREATE INDEX IF NOT EXISTS idx_txn_links_scope_lookup
 CREATE INDEX IF NOT EXISTS idx_txn_links_entity
   ON transaction_links (COALESCE(household_id, user_id), entity_id)
   WHERE entity_id IS NOT NULL AND active = 1;
+-- Solo-branch lookup (migration 0130): loadLinksForScope's no-household query
+-- is `WHERE active = 1 AND user_id = ?`, which the COALESCE expression
+-- indexes above can't serve (and the query can't be rewritten to COALESCE —
+-- departed members keep stale household_id values; see lib/transaction-links.ts).
+CREATE INDEX IF NOT EXISTS idx_txn_links_user_active
+  ON transaction_links(user_id)
+  WHERE active = 1;
 
 -- ── transaction_splits ──────────────────────────────────────────────────────
 -- Note: transaction_id references transactions in compound-ledger (cross-DB).
@@ -680,6 +694,9 @@ CREATE TABLE IF NOT EXISTS plaid_items (
 );
 CREATE INDEX IF NOT EXISTS idx_plaid_items_user_status ON plaid_items(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_plaid_items_needs_reauth ON plaid_items(user_id)
+  WHERE status = 'needs_reauth';
+-- Dormant-connection sweep sorts by how overdue the reauth is (migration 0130).
+CREATE INDEX IF NOT EXISTS idx_plaid_items_needs_reauth_at ON plaid_items(requires_reauth_at)
   WHERE status = 'needs_reauth';
 
 -- ── plaid_orphaned_items ────────────────────────────────────────────────────
@@ -1593,6 +1610,10 @@ CREATE INDEX IF NOT EXISTS idx_coach_invoices_client
 CREATE UNIQUE INDEX IF NOT EXISTS idx_coach_invoices_payment_ref
   ON coach_invoices(billing_payment_ref)
   WHERE billing_payment_ref IS NOT NULL;
+-- Recurring-invoice generator joins/groups on service_id (migration 0130).
+CREATE INDEX IF NOT EXISTS idx_coach_invoices_service
+  ON coach_invoices(service_id, issued_at)
+  WHERE service_id IS NOT NULL;
 
 -- ── signup_attribution (migration 0117) ─────────────────────────────────────
 -- First-touch marketing attribution, one row per user.
@@ -1721,3 +1742,20 @@ CREATE TABLE IF NOT EXISTS user_achievements (
 );
 CREATE INDEX IF NOT EXISTS idx_user_achievements_user
   ON user_achievements(user_id, earned_at DESC);
+
+-- ── ops_counters (migration 0134) ────────────────────────────────────────────
+-- D1-backed atomic operational counters (lib/ops-counters.ts) for GLOBAL
+-- tripwire/breaker keys that many invocations bump concurrently — the daily
+-- AI-call budget (`ai:calls:<date>`, lib/ai/budget.ts) and the Cloudflare
+-- email health counters (`email_cf_sent:<month>` / `email_cf_failed:<day>`,
+-- queue-consumer). Replaced the racy KV get-then-put counters (KV has no
+-- atomic increment; ~1 write/sec/key) — a single-statement UPSERT here is
+-- atomic under D1's single-writer semantics, like email_send_counters.
+-- Rows are date-keyed; the daily LOG_RETENTION sweep prunes at 60 days.
+CREATE TABLE IF NOT EXISTS ops_counters (
+  counter_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ops_counters_updated ON ops_counters(updated_at);

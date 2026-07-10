@@ -192,3 +192,99 @@ describe("checkAuditChainIntegrity — full-window coverage", () => {
     expect(sentSubjects).toEqual([]);
   });
 });
+
+/**
+ * KV-persisted cursor (2026-07-10 perf audit) — the regression this closes:
+ * before this fix, EVERY run restarted the scan at cursor="" (the oldest
+ * row), so once the hot window exceeded MAX_ROWS the run always
+ * re-verified the SAME oldest slice and the newest audit rows were NEVER
+ * chain-checked, no matter how many days passed. The cursor now persists
+ * across runs (resume where the previous run stopped; wrap to "" once a lap
+ * reaches the end of the window), so multiple truncated runs eventually
+ * cover the ENTIRE window instead of stalling on the same slice forever.
+ */
+describe("checkAuditChainIntegrity — cross-run cursor persistence", () => {
+  let sentSubjects: string[];
+
+  beforeEach(() => {
+    sentSubjects = [];
+    global.fetch = jest.fn(async (_url: unknown, init: unknown) => {
+      const body = JSON.parse((init as { body: string }).body);
+      sentSubjects.push(body.subject as string);
+      return { ok: true, status: 200, text: async () => "" } as unknown as Response;
+    }) as unknown as typeof fetch;
+  });
+
+  it("persists the resume cursor in KV after a truncated run", async () => {
+    const { env, kv } = makeEnv(buildChain(12));
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 });
+
+    const stored = kv.store.get("audit:integrity_cursor");
+    expect(stored).toBeDefined();
+    // Cursor is "<createdAt> <id>" of the last (5th) row verified this run —
+    // NOT the start-of-window sentinel.
+    expect(stored).toContain("row-004");
+    expect(stored).not.toBe(" ");
+  });
+
+  it("a SECOND run against the SAME KV resumes from where the first stopped, covering rows the first run never touched", async () => {
+    const { env, kv } = makeEnv(buildChain(12));
+
+    // Run 1: verifies rows 0-4 (the oldest 5), truncated.
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 });
+    expect(readMetrics(kv).scanned).toBe(5);
+
+    // Run 2, same env/kv: must NOT re-verify rows 0-4 — it should resume at
+    // row 5 and cover the NEXT slice (rows 5-9), still truncated (rows
+    // 10-11 remain beyond this run's ceiling).
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 });
+    const run2 = readMetrics(kv);
+    expect(run2.scanned).toBe(5);
+    expect(run2.windowComplete).toBe(false);
+    expect(run2.ok).toBe(true); // rows 5-9 are untampered
+
+    // Run 3: covers the remaining 2 rows (10-11) and completes the lap —
+    // cursor wraps back to the start.
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 });
+    const run3 = readMetrics(kv);
+    expect(run3.scanned).toBe(2);
+    expect(run3.windowComplete).toBe(true);
+
+    // The lap is complete — the NEXT run starts over from the beginning of
+    // the window again (cursor wrapped to "").
+    const cursorAfterLap = kv.store.get("audit:integrity_cursor");
+    expect(cursorAfterLap).toBe(" ");
+  });
+
+  it("a run that completes the whole window in one pass wraps the cursor to the start (even on a fresh KV)", async () => {
+    const { env, kv } = makeEnv(buildChain(12));
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 100 }); // covers all 12 in one run
+
+    expect(kv.store.get("audit:integrity_cursor")).toBe(" ");
+  });
+
+  it("detects a tamper on a row only reachable after resuming from a persisted cursor", async () => {
+    const rows = buildChain(12);
+    // Tamper row 7 — inside the SECOND run's slice (rows 5-9), unreachable
+    // by a single maxRows=5 run starting fresh each time (the pre-fix bug).
+    rows[7] = { ...rows[7]!, action: "auth.logout" };
+    const { env, kv } = makeEnv(rows);
+
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 }); // rows 0-4, clean
+    expect(readMetrics(kv).ok).toBe(true);
+    expect(sentSubjects.some((s) => s.includes("INCOMPLETE"))).toBe(true);
+
+    sentSubjects = [];
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 }); // rows 5-9, tampered
+    const run2 = readMetrics(kv);
+    expect(run2.ok).toBe(false);
+    expect(sentSubjects.some((s) => s.includes("integrity check FAILED"))).toBe(true);
+  });
+
+  it("the coverage alert's copy no longer claims the unverified rows are 'oldest' (truthful after a resume)", async () => {
+    const { env } = makeEnv(buildChain(12));
+    await checkAuditChainIntegrity(env, { pageSize: 5, maxRows: 5 });
+    expect(sentSubjects[0]).toContain("INCOMPLETE");
+    expect(sentSubjects[0]).not.toMatch(/oldest \d+ rows/i);
+  });
+});

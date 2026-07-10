@@ -39,7 +39,7 @@ import { headers } from "next/headers";
 import { getApiUser, getApiCallerSid } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
-import { getSubscription } from "@/lib/subscription";
+import { getSubscription, setCachedGateRows } from "@/lib/subscription";
 import { resolvePlanTier } from "@/lib/billing/tier";
 import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
@@ -216,33 +216,57 @@ export async function GET() {
   // this a covered member (who now has no own subscriptions row, since the
   // card-free local trial was removed 2026-06-24) would wrongly fail the gate
   // and see the start-trial paywall. Mirrors the web middleware's gate input.
-  // Only for non-owner members (owner_id != self); one indexed read, members only.
-  let householdOwnerSub: { status: CoachSubLite["status"]; trial_ends_at: string | null } | null = null;
+  // Only for non-owner members (owner_id != self); one indexed read, members
+  // only.
+  //
+  // Run alongside the sponsorship coach-name lookup below — both are
+  // independent of one another and need only what's already known at this
+  // point (profile.household_id / seatRow), so neither should block on the
+  // other. The sponsorship lookup used to be deferred all the way to
+  // response construction (after the resolvePlanTier + activityStamp awaits
+  // further down); starting it here instead shaves that latency off a
+  // sponsored client's boot.
+  const [ownerRow, sponsorshipDetail] = await Promise.all([
+    profile?.household_id
+      ? env.DB_CORE
+          .prepare(
+            "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial, s.plan_tier AS owner_tier " +
+            "FROM households h LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+            "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+          )
+          .bind(profile.household_id, user.id)
+          .first<{ owner_status: CoachSubLite["status"] | null; owner_trial: string | null; owner_tier: "base" | "plus" | null }>()
+          .catch(() => null)
+      : Promise.resolve(null),
+    seatRow
+      ? (async () => {
+          const { getSponsorshipForClient } = await import("@/lib/coach/sponsorship");
+          return getSponsorshipForClient(user.id).catch(() => null);
+        })()
+      : Promise.resolve(null),
+  ]);
+
+  let householdOwnerSub: { status: CoachSubLite["status"]; trial_ends_at: string | null; plan_tier?: "base" | "plus" } | null = null;
   let isHouseholdMember = false;
-  if (profile?.household_id) {
-    const ownerRow = await env.DB_CORE
-      .prepare(
-        "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial " +
-        "FROM households h LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
-        "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
-      )
-      .bind(profile.household_id, user.id)
-      .first<{ owner_status: CoachSubLite["status"] | null; owner_trial: string | null }>()
-      .catch(() => null);
-    if (ownerRow) {
-      isHouseholdMember = true;
-      householdOwnerSub = ownerRow.owner_status
-        ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial }
-        : null;
-    }
+  if (ownerRow) {
+    isHouseholdMember = true;
+    // Member inherits the owner's tier (Plus flows to the partner) — also
+    // feeds resolvePlanTier's prefetched-row fast path below, and the gate
+    // cache warm, both of which need plan_tier alongside status.
+    householdOwnerSub = ownerRow.owner_status
+      ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial, plan_tier: ownerRow.owner_tier ?? "base" }
+      : null;
   }
+
+  const sponsorCovered    = seatRow ? sponsorshipCovers(seatRow) : false;
+  const isSponsoredClient = !!seatRow;
 
   const subGate = gateForApp(subForGate, {
     coachSubscription: coachSub,
     householdOwnerSubscription: householdOwnerSub,
     isHouseholdMember,
-    sponsorCovered:    seatRow ? sponsorshipCovers(seatRow) : false,
-    isSponsoredClient: !!seatRow,
+    sponsorCovered,
+    isSponsoredClient,
   });
 
   // Founder-admin bypass — mirrors middleware.ts's isFounderAdmin short-circuit
@@ -255,11 +279,35 @@ export async function GET() {
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
 
+  // Warm the shared 5-min gate KV cache (sub-gate:<userId>) with the same
+  // shape middleware.ts writes on a web cache-miss (setCachedGateRows,
+  // lib/subscription.ts). Mobile-only users never touch the web middleware,
+  // so without this their gate cache would sit permanently cold — every
+  // other /api/* read that consults it (resolvePlanTier's own fast path
+  // below on a future request, the coach directory's entitlement gate, etc.)
+  // would always fall back to D1. Boot already paid for every one of these
+  // reads this request, so writing them is free; fire-and-forget, never
+  // blocks the response.
+  void setCachedGateRows(env.KV_CACHE, user.id, {
+    sub:               subscription,
+    coachSub,
+    householdOwnerSub,
+    isHouseholdMember,
+    sponsorCovered,
+    isSponsoredClient,
+  });
+
   // Resolved feature tier (Plus). Separate from the access gate; handles
   // household-member inheritance (own sub may be null/base while the owner is
-  // Plus). Tries the warm gate cache, falls back to D1 — best-effort, never
-  // blocks the boot snapshot.
-  const planTier = await resolvePlanTier(user.id, env).catch(() => "base" as const);
+  // Plus). Reuses the subscription + householdOwnerSub rows this request
+  // already fetched (skips resolvePlanTier's own KV/D1 reads entirely); the
+  // caller's verified email lets its platform-admin fallback skip its own D1
+  // lookup too. Best-effort — never blocks the boot snapshot.
+  const planTier = await resolvePlanTier(user.id, env, {
+    ownSub:            subscription,
+    householdOwnerSub,
+    callerEmail:       user.email,
+  }).catch(() => "base" as const);
 
   // Ensure the best-effort activity stamp completes within this invocation
   // (it has almost certainly already finished overlapping the fanout above).
@@ -291,14 +339,11 @@ export async function GET() {
       status:      coachSub.status,
       trialEndsAt: coachSub.trial_ends_at,
     } : null,
-    // Coach-sponsored seat coverage (2026-06-12). Optional field — older
-    // app builds ignore it. Coach name resolved lazily only when a row exists.
-    sponsorship: seatRow
-      ? await (async () => {
-          const { getSponsorshipForClient } = await import("@/lib/coach/sponsorship");
-          const s = await getSponsorshipForClient(user.id).catch(() => null);
-          return s ? { status: s.status, coachName: s.coachName, covering: s.covering } : null;
-        })()
+    // Coach-sponsored seat coverage (2026-06-12). Optional field — older app
+    // builds ignore it. Coach name resolved above (in parallel with the
+    // household-owner read) only when a row exists.
+    sponsorship: sponsorshipDetail
+      ? { status: sponsorshipDetail.status, coachName: sponsorshipDetail.coachName, covering: sponsorshipDetail.covering }
       : null,
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,

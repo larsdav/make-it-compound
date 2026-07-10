@@ -24,6 +24,7 @@ import {
   getTransferCategoryIds,
   transferExclusionClause,
   budgetSpendExclusionClause,
+  getCashflowExcludedCategoryIdsForUsers,
 } from "@/lib/categories/system";
 
 beforeEach(() => {
@@ -164,5 +165,72 @@ describe("getTransferCategoryIds", () => {
     dbCore._stmt.all.mockResolvedValueOnce({ results: [], success: true, meta: {} });
     const ids = await getTransferCategoryIds("user-1", env);
     expect(ids).toEqual([]);
+  });
+});
+
+/**
+ * getCashflowExcludedCategoryIdsForUsers (2026-07-10): now backed internally
+ * by a React.cache()-wrapped helper keyed on a SORTED, JOINED STRING of user
+ * ids rather than the array argument itself — an array argument would defeat
+ * React.cache()'s identity-based keying outright, since nearly every call
+ * site builds `userIds` fresh (a roster expansion, a `[userId]` literal, a
+ * client-id list) with a new reference each time. These tests pin that the
+ * exported function's behavior/output is unaffected by that internal
+ * array→string→array round trip — same results, same empty-input
+ * short-circuit, same result regardless of input order.
+ *
+ * NOT tested here: an actual cache HIT reducing D1 calls. Verified directly
+ * (a standalone react `cache()` probe under this repo's Jest config) that
+ * React.cache() does NOT memoize outside a real request/render — it's a
+ * transparent pass-through in Jest/Node, matching this codebase's own
+ * documented understanding ("Outside a request scope … cache() is a
+ * transparent pass-through", lib/household.ts). The already-shipped sibling
+ * getTransferCategoryIds above has no such test for the same reason — the
+ * memoization payoff only materializes under Next.js's real per-request
+ * dispatcher, which Jest doesn't provide.
+ */
+describe("getCashflowExcludedCategoryIdsForUsers", () => {
+  it("returns the union of transfer+reward category ids for the listed users", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "cat-a" }, { id: "cat-b" }],
+      success: true,
+      meta: {},
+    });
+    const ids = await getCashflowExcludedCategoryIdsForUsers(["user-1", "user-2"], env);
+    expect(ids).toEqual(["cat-a", "cat-b"]);
+    expect(dbCore.prepare).toHaveBeenCalledWith(expect.stringContaining("kind IN ('transfer','reward')"));
+  });
+
+  it("returns an empty array and never touches D1 for an empty user list", async () => {
+    const ids = await getCashflowExcludedCategoryIdsForUsers([], env);
+    expect(ids).toEqual([]);
+    expect(dbCore.prepare).not.toHaveBeenCalled();
+  });
+
+  it("returns the same result regardless of input array order", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({ results: [{ id: "cat-a" }], success: true, meta: {} });
+    const forward = await getCashflowExcludedCategoryIdsForUsers(["user-1", "user-2"], env);
+
+    dbCore._stmt.all.mockResolvedValueOnce({ results: [{ id: "cat-a" }], success: true, meta: {} });
+    const reversed = await getCashflowExcludedCategoryIdsForUsers(["user-2", "user-1"], env);
+
+    expect(forward).toEqual(["cat-a"]);
+    expect(reversed).toEqual(["cat-a"]);
+  });
+
+  it("still chunks under D1's bound-parameter limit for a large user list (>90)", async () => {
+    const manyUsers = Array.from({ length: 95 }, (_, i) => `user-${i}`);
+    dbCore._stmt.all
+      .mockResolvedValueOnce({ results: [{ id: "cat-a" }], success: true, meta: {} })
+      .mockResolvedValueOnce({ results: [{ id: "cat-b" }], success: true, meta: {} });
+
+    const ids = await getCashflowExcludedCategoryIdsForUsers(manyUsers, env);
+
+    expect(ids).toEqual(["cat-a", "cat-b"]);
+    // 95 ids at CHUNK=90 → two prepared queries (90 + 5).
+    const selectCalls = dbCore.prepare.mock.calls.filter((c) =>
+      /SELECT id FROM categories WHERE user_id IN/.test(c[0]),
+    );
+    expect(selectCalls.length).toBe(2);
   });
 });

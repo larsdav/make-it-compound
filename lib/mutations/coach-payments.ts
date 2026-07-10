@@ -593,19 +593,36 @@ export async function dbGetClientInvoice(
  * contract (specs/coach-payments.md §Client discoverability + invariant 5).
  * The COACH list (`dbListCoachInvoices`) stays unfiltered — a coach must see
  * their own drafts and voids.
+ *
+ * `statuses` (optional): narrow to a caller-given status set ON TOP of the
+ * draft/void exclusion above — e.g. the dashboard's OutstandingInvoiceBanner
+ * only ever renders sent/overdue invoices, so it can pass ['sent','overdue']
+ * instead of fetching the client's full paid/refunded history on every
+ * dashboard load. Note `'overdue'` is never a STORED status — `toInvoice`
+ * derives it at read time from a `'sent'` row past its `due_at` — so
+ * including it in the list is harmless (it matches no row) while keeping the
+ * caller's intent self-documenting; the real narrowing comes from `'sent'`
+ * being present. Omit (or pass an empty array) for the full history (the
+ * settings screen's ClientInvoicesCard, the REST mirror `GET /api/invoices`).
  */
-export async function dbListClientInvoices(clientUserId: string): Promise<CoachInvoiceResponse[]> {
+export async function dbListClientInvoices(
+  clientUserId: string,
+  statuses?: CoachInvoiceResponse["status"][],
+): Promise<CoachInvoiceResponse[]> {
   const env = await getEnvAsync();
+  const statusFilter = statuses && statuses.length > 0
+    ? ` AND i.status IN (${statuses.map(() => "?").join(",")})`
+    : "";
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT ${INVOICE_COLS.split(", ").map((c) => `i.${c}`).join(", ")},
               cp.display_name AS coach_name
          FROM coach_invoices i
          LEFT JOIN coach_profiles cp ON cp.id = i.coach_id
-        WHERE i.client_user_id = ? AND i.status NOT IN ('draft', 'void')
+        WHERE i.client_user_id = ? AND i.status NOT IN ('draft', 'void')${statusFilter}
         ORDER BY i.created_at DESC`,
     )
-    .bind(clientUserId)
+    .bind(clientUserId, ...(statuses ?? []))
     .all<InvoiceRow>();
   return (results ?? []).map(toInvoice);
 }

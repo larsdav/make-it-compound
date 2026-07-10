@@ -27,8 +27,14 @@ jest.mock("@/lib/auth/server", () => ({
 }));
 
 const subMock = jest.fn();
+// Fire-and-forget gate-cache warm (2026-07-10) — boot writes the same shape
+// middleware.ts warms on a web cache-miss. Not under test here (covered by
+// its own assertions below); just needs to exist so `void setCachedGateRows(...)`
+// doesn't throw "is not a function" against the mocked module.
+const setCachedGateRowsMock = jest.fn();
 jest.mock("@/lib/subscription", () => ({
-  getSubscription: (...args: unknown[]) => subMock(...args),
+  getSubscription:     (...args: unknown[]) => subMock(...args),
+  setCachedGateRows:   (...args: unknown[]) => setCachedGateRowsMock(...args),
 }));
 
 const unreadMock = jest.fn();

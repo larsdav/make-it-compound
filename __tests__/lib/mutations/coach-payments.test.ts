@@ -356,4 +356,39 @@ describe("dbListClientInvoices — client projection", () => {
     const rows = await dbListClientInvoices("u1");
     expect(rows.map((r) => r.status)).toEqual(["overdue", "paid"]);
   });
+
+  it("with no statuses arg: binds only the client id (dashboard/banner full-history callers keep default behavior)", async () => {
+    stmt.all.mockResolvedValueOnce({ results: [], meta: {}, success: true });
+    await dbListClientInvoices("u1");
+    const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls.at(-1)?.[0] as string;
+    expect(sql).not.toMatch(/i\.status IN \(/);
+    expect(stmt.bind).toHaveBeenCalledWith("u1");
+  });
+
+  it("with statuses: adds a status IN (...) filter on top of the draft/void exclusion and binds the values", async () => {
+    stmt.all.mockResolvedValueOnce({ results: [], meta: {}, success: true });
+    await dbListClientInvoices("u1", ["sent", "overdue"]);
+    const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls.at(-1)?.[0] as string;
+    expect(sql).toMatch(/i\.status NOT IN \('draft',\s*'void'\)/);
+    expect(sql).toMatch(/i\.status IN \(\?,\?\)/);
+    expect(stmt.bind).toHaveBeenCalledWith("u1", "sent", "overdue");
+  });
+
+  it("statuses=['sent','overdue'] narrows to stored 'sent' rows only ('overdue' is never stored — derived at read time)", async () => {
+    // A 'sent' row past its due_at (derives to 'overdue' on the way out) plus
+    // a 'paid' row the caller did NOT ask for. The fake DB below honors the
+    // SQL's status filter for real, proving the OutstandingInvoiceBanner's
+    // narrower fetch still surfaces an overdue bill.
+    const rows = [
+      invoiceRow({ id: "i-sent", status: "sent", due_at: "2020-01-01T00:00:00.000Z" }),
+      invoiceRow({ id: "i-paid", status: "paid" }),
+    ];
+    stmt.all.mockImplementationOnce(async () => {
+      const boundStatuses = (stmt.bind as jest.Mock).mock.calls.at(-1)?.slice(1) as string[];
+      return { results: rows.filter((r) => boundStatuses.includes(r.status as string)), meta: {}, success: true };
+    });
+    const out = await dbListClientInvoices("u1", ["sent", "overdue"]);
+    expect(out.map((r) => r.id)).toEqual(["i-sent"]);
+    expect(out[0]?.status).toBe("overdue");
+  });
 });

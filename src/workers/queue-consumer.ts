@@ -28,7 +28,7 @@ import type {
   ExecutionContext,
   DurableObjectNamespace,
 } from "@cloudflare/workers-types";
-import { runDailyCron } from "./cron/daily";
+import { runDailyCron, runDailyArchiveCron } from "./cron/daily";
 import { runMeetingCadenceCron } from "./cron/meeting-cadence";
 import { runStaleItemDetector } from "./cron/stale-items";
 import { runDormantAccountSweep, type DormantAccountsEnv } from "./cron/dormant-accounts";
@@ -63,6 +63,7 @@ import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limit";
 import { sendViaCloudflare, isCfRecipientSuppressed } from "@/lib/email/cloudflare-send";
 import { getEmailSuppression } from "@/lib/email/bounce-suppression";
+import { bumpOpsCounter } from "@/lib/ops-counters";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -401,7 +402,11 @@ const consumerWorker = {
    * Cloudflare passes the cron expression in `controller.cron` so we can
    * dispatch by which trigger fired.
    *
-   *   "0 2 * * *"   → daily 02:00 UTC — D1 size / R2 archive / Vectorize quota
+   *   "0 2 * * *"   → daily 02:00 UTC — D1 size / retention sweeps / cost +
+   *                   integrity checks / Vectorize quota / fan-out (runDailyCron)
+   *   "30 2 * * *"  → daily 02:30 UTC — R2 cold-archive sweep (runDailyArchiveCron),
+   *                   split out of 02:00 so the four archivers get their own
+   *                   subrequest budget (2026-07-10 perf audit)
    *   "0 9 * * *"   → daily 09:00 UTC dispatcher — per-weekday + per-month-day
    *                   jobs (trial emails, winback, stale-Plaid-Item detector, …)
    *
@@ -416,6 +421,13 @@ const consumerWorker = {
     switch (controller.cron) {
       case "0 2 * * *":
         ctx.waitUntil(withSentryFlush(runDailyCron(env)));
+        return;
+      case "30 2 * * *":
+        // R2 cold-archive sweep — split out of runDailyCron 2026-07-10 (perf
+        // audit) so the four archivers get their own subrequest budget
+        // instead of sharing the 02:00 invocation with ~16 unrelated tasks.
+        // See src/workers/cron/daily.ts's file header.
+        ctx.waitUntil(withSentryFlush(runDailyArchiveCron(env)));
         return;
       case "0 9 * * *": {
         // Daily 09:00 UTC dispatcher — fans out to per-weekday + per-
@@ -476,7 +488,7 @@ const consumerWorker = {
           jobs.push(runWeeklyScoreCron(env));
           // Off-screen net-worth ladder crossings (WS-4) — bell + push,
           // once-ever per rung; the dashboard banner stays the on-screen half.
-          jobs.push(runNetWorthMilestonesCron(env as unknown as import("@/lib/db/env").CompoundEnv));
+          jobs.push(runNetWorthMilestonesCron(env as unknown as Parameters<typeof runNetWorthMilestonesCron>[0]));
           // Dormant broken-connection sweep (needs_reauth > 90d on active subs).
           // Detect-only unless PLAID_DORMANT_PRUNE_ENABLED='true'; the revoke
           // stays admin-confirmed via /admin/orphaned-items.
@@ -1300,7 +1312,12 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       });
       await markEmailSent(env, sentMarker);
       writeMetric(env, "email.sent", { label1: msg.type, label2: "cloudflare" });
-      bumpSoftKvCounter(env, `email_cf_sent:${new Date().toISOString().slice(0, 7)}`, 60 * 60 * 24 * 45);
+      // Atomic D1 counter (lib/ops-counters.ts) — the old KV get-then-put raced
+      // under queue-consumer concurrency and silently undercounted. Same key
+      // string the cost-alert cron reads, just no more TTL (the month-scoped
+      // key naturally bounds the table; LOG_RETENTION prunes rows >60d old).
+      void bumpOpsCounter(env.DB_CORE, `email_cf_sent:${new Date().toISOString().slice(0, 7)}`, 1)
+        .catch((err) => log.warn("ops_counter_bump_failed", { err, key: "email_cf_sent" }));
       bumpDailyMarketingCounter(env, recipient);
       return;
     } catch (err) {
@@ -1311,7 +1328,8 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       }
       log.warn("email_cf_send_failed_falling_back", { err, type: msg.type });
       writeMetric(env, "email.cf_send_failed", { label1: msg.type });
-      bumpSoftKvCounter(env, `email_cf_failed:${new Date().toISOString().slice(0, 10)}`, 60 * 60 * 24 * 3);
+      void bumpOpsCounter(env.DB_CORE, `email_cf_failed:${new Date().toISOString().slice(0, 10)}`, 1)
+        .catch((bumpErr) => log.warn("ops_counter_bump_failed", { err: bumpErr, key: "email_cf_failed" }));
       // Falling back onto the Resend plan — re-apply the gate we skipped.
       if (await emailPlanLimitReached(env)) {
         log.warn("email_plan_limit_skip", { type: msg.type });

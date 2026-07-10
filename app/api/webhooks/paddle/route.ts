@@ -650,17 +650,17 @@ async function endCoachClientRelationships(coachId: string): Promise<void> {
     .first<{ display_name: string | null; full_name: string | null }>();
   const coachName = nameRow?.display_name ?? nameRow?.full_name ?? "Your coach";
 
-  for (const c of activeClients) {
-    try {
-      await env.EMAIL_QUEUE.send({
+  await Promise.all(
+    activeClients.map((c) =>
+      env.EMAIL_QUEUE.send({
         type:      "coach_cancelled_client_notice",
         userId:    c.customer_id,
         coachName,
-      });
-    } catch (err) {
-      log.error("client_notice_enqueue_failed", { coachId, clientId: c.customer_id, err });
-    }
-  }
+      }).catch((err) =>
+        log.error("client_notice_enqueue_failed", { coachId, clientId: c.customer_id, err }),
+      ),
+    ),
+  );
 
   void writeAuditLog(null, {
     userId:       coachId,

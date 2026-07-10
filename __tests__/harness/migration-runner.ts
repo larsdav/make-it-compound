@@ -146,9 +146,19 @@ const BASELINE_TABLES: Array<{ table: string; db: KnownDb; schemaFile: string }>
   { table: "debts", db: "compound-core", schemaFile: "core.sql" },
   { table: "savings_goal_contributions", db: "compound-core", schemaFile: "core.sql" },
   { table: "budgets", db: "compound-core", schemaFile: "core.sql" },
+  // coach_access_log/plaid_items are baseline tables (no migration ever
+  // creates them); 0130's CREATE INDEX statements are the first migration
+  // statements to reference them, so they must be seeded here.
+  { table: "coach_access_log", db: "compound-core", schemaFile: "core.sql" },
+  { table: "plaid_items", db: "compound-core", schemaFile: "core.sql" },
   { table: "transactions", db: "compound-ledger", schemaFile: "ledger.sql" },
+  // transactions_fts + email_events are likewise baseline-only: 0133's
+  // trigger rebuild and 0131's index are the first migration statements to
+  // reference them.
+  { table: "transactions_fts", db: "compound-ledger", schemaFile: "ledger.sql" },
   { table: "audit_log", db: "compound-audit", schemaFile: "audit.sql" },
   { table: "webhook_events", db: "compound-audit", schemaFile: "audit.sql" },
+  { table: "email_events", db: "compound-audit", schemaFile: "audit.sql" },
   { table: "client_invitations", db: "compound-sessions", schemaFile: "sessions.sql" },
   { table: "session_notes", db: "compound-sessions", schemaFile: "sessions.sql" },
   { table: "merchant_intelligence", db: "compound-cache", schemaFile: "cache.sql" },
@@ -254,10 +264,23 @@ function splitStatements(sql: string): string[] {
       return idx === -1 ? line : line.slice(0, idx);
     })
     .join("\n");
-  return noComments
-    .split(";")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  // Trigger-aware: `CREATE TRIGGER ... BEGIN stmt; stmt; END` must stay ONE
+  // statement (0133_fts_update_trigger_guard.sql is the first migration to
+  // contain a compound trigger body), so pieces accumulate until the body's
+  // closing END.
+  const out: string[] = [];
+  let buf = "";
+  for (const piece of noComments.split(";")) {
+    buf = buf.length > 0 ? `${buf};${piece}` : piece;
+    const inTriggerBody = /\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b[\s\S]*\bBEGIN\b/i.test(buf);
+    if (inTriggerBody && !/\bEND\s*$/i.test(buf)) continue;
+    const stmt = buf.trim();
+    if (stmt.length > 0) out.push(stmt);
+    buf = "";
+  }
+  const tail = buf.trim();
+  if (tail.length > 0) out.push(tail);
+  return out;
 }
 
 /** Apply every file in src/db/migrations/ (ascending filename order) to a

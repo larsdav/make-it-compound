@@ -15,10 +15,15 @@
  *     → DELETE FROM transactions WHERE id IN (...) AND user_id = ? AND is_manual = 1
  *       Plaid-synced rows are protected via the is_manual = 1 filter.
  *
- * Cap of 500 ids per request — chosen to stay well under D1's 100-bind-
- * parameter limit per statement isn't relevant here since we generate
- * placeholders dynamically, but 500 keeps payload size + audit metadata
- * reasonable.
+ * Cap of 500 ids per request. D1's real per-statement bound-parameter limit
+ * is ~100 — a naive `id IN (...)` built from the full list WOULD throw
+ * above that. The shared helpers in lib/mutations/transactions.ts
+ * (dbBulkCategorize / dbBulkDelete / dbBulkSetExcludedFromRate) chunk the
+ * id list internally at ≤90 ids/statement and run the chunks in a single
+ * batch() call, so a 500-id request is safe. 500 itself is chosen to keep
+ * payload size + audit metadata reasonable, not because the bind limit
+ * doesn't apply — dynamically generated placeholders still count as bound
+ * params.
  */
 
 import { NextResponse, type NextRequest } from "next/server";

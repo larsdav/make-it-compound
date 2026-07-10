@@ -9,8 +9,16 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
-import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
-import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate, dbCreateManualTransaction } from "@/lib/mutations";
+import { resolveManualCategoryId, looksLikeTransfer } from "@/lib/transfers/auto-tag";
+import { ensureSystemCategories } from "@/lib/categories/system";
+import {
+  canLearnRule,
+  dbLearnCategoryRuleAndBackApply,
+  dbBulkCategorize,
+  dbBulkDelete,
+  dbBulkSetExcludedFromRate,
+  dbCreateManualTransaction,
+} from "@/lib/mutations";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
@@ -18,8 +26,15 @@ import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { track } from "@/lib/analytics/track";
-import { getDbs } from "./shared";
+import { getDbs, log } from "./shared";
 import { waitUntil } from "@/lib/cf-context";
+
+/** Bulk-action id-list cap — matches MAX_IDS in the /api/transactions/bulk
+ *  REST mirror. Defense in depth: the UI caps bulk selection at 50 rows and
+ *  the shared lib/mutations helpers chunk internally at ≤90 ids/statement,
+ *  but nothing previously stopped a forged request from sending an
+ *  unbounded array to these Server Actions. */
+const MAX_BULK_IDS = 500;
 
 // ── Transactions ─────────────────────────────────────────────────────────────
 
@@ -411,7 +426,7 @@ export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } 
 }
 
 export async function bulkUpdateTransactionCategory(ids: string[], category_id: string | null) {
-  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  if (!z.array(z.string().uuid()).min(1).max(MAX_BULK_IDS).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
@@ -421,22 +436,21 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   // expanded). The page lets a household member see partner-owned rows
   // in the bulk-select list; without the household scope here those
   // updates would silently no-op.
-  const placeholders = ids.map(() => "?").join(",");
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");
   try {
-    await ledger
-      .prepare(
-        `UPDATE transactions SET category_id = ?,
-           ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
-           category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END
-         WHERE id IN (${placeholders}) AND ${sc.whereClause}`,
-      )
-      .bind(category_id, category_id, category_id, ...ids, ...sc.binds)
-      .run();
+    // Shared helper — same SQL the /api/transactions/bulk `categorize` op
+    // runs; chunks the id list internally so a bulk selection above D1's
+    // ~100-bound-parameter-per-statement cap doesn't throw.
+    await dbBulkCategorize(ledger, user.id, ids, category_id, sc.whereClause, sc.binds);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+
+  // Reused below for the rule-write existence check — kept separate from
+  // dbBulkCategorize's own internal chunking (that helper re-derives its
+  // own placeholders per chunk).
+  const placeholders = ids.map(() => "?").join(",");
 
   // Auto-write entity-keyed rules for distinct merchants in the bulk
   // selection when category_id is non-null. The legacy "bulk spans many
@@ -469,56 +483,88 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
         .bind(...ids, ...sc.binds)
         .all<{ merchant_entity_id: string; counterparty_entity_id: string | null; merchant_label: string | null }>();
 
-      for (const e of distinctEntities ?? []) {
-        // Everything-stores (Amazon/eBay/Etsy/Walmart/Target) never get a
-        // blanket rule (2026-06-18 contract) — one "Amazon → Groceries"
-        // correction would mislabel every future Amazon order. The row updates
-        // above already stuck; we just refuse to GENERALIZE them, mirroring the
-        // single-row learner (lib/mutations/category-rule-learn.ts, which guards
-        // the same isMultiCategoryRetailer set before its entity-keyed write).
-        if (isMultiCategoryRetailer(normalizeMerchant(e.merchant_label))) continue;
+      // Everything-stores (Amazon/eBay/Etsy/Walmart/Target) never get a
+      // blanket rule (2026-06-18 contract) — one "Amazon → Groceries"
+      // correction would mislabel every future Amazon order. The row updates
+      // above already stuck; we just refuse to GENERALIZE them, mirroring the
+      // single-row learner (lib/mutations/category-rule-learn.ts, which guards
+      // the same isMultiCategoryRetailer set before its entity-keyed write).
+      // Filter BEFORE the existence check so we never even look them up.
+      const candidates = (distinctEntities ?? []).filter(
+        (e) => !isMultiCategoryRetailer(normalizeMerchant(e.merchant_label)),
+      );
 
-        const cpForUnique = e.counterparty_entity_id ?? "";
-        const existing = householdId
-          ? await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE household_id = ? AND entity_id = ?
-                          AND COALESCE(counterparty_entity_id, '') = ?
-                        LIMIT 1`)
-              .bind(householdId, e.merchant_entity_id, cpForUnique)
-              .first<{ id: string }>()
-          : await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE user_id = ? AND (household_id IS NULL)
-                          AND entity_id = ?
-                          AND COALESCE(counterparty_entity_id, '') = ?
-                        LIMIT 1`)
-              .bind(user.id, e.merchant_entity_id, cpForUnique)
-              .first<{ id: string }>();
-
-        if (existing) {
-          await core
-            .prepare(`UPDATE category_rules SET category_id = ? WHERE id = ?`)
-            .bind(category_id, existing.id)
-            .run();
-        } else {
-          await core
-            .prepare(
-              `INSERT INTO category_rules
-                 (id, user_id, household_id, pattern, pattern_normalized,
-                  match_type, category_id, entity_id, counterparty_entity_id)
-               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?, ?)`,
-            )
-            .bind(
-              crypto.randomUUID(), user.id, householdId,
-              // Pattern stays present (NOT NULL constraint) but is just a
-              // display placeholder — the entity_id is the lookup key.
-              e.merchant_entity_id, e.merchant_entity_id,
-              category_id, e.merchant_entity_id, e.counterparty_entity_id,
-            )
-            .run();
+      if (candidates.length > 0) {
+        // Existence check batched as one row-value IN query per chunk
+        // instead of one SELECT per candidate (was an N+1 — a bulk action
+        // spanning many distinct merchants meant that many round-trips
+        // here). Row-value IN costs 2 binds/pair; 45 pairs/chunk (90 binds)
+        // + the single household/user scope bind stays comfortably under
+        // D1's ~100 bound-parameter-per-statement cap. The unique partial
+        // index idx_category_rules_scope_entity_unique guarantees at most
+        // one row per (scope, entity_id, counterparty_entity_id) pair, so
+        // there's no ambiguity to resolve across chunks.
+        const pairKey = (entityId: string, cp: string) => `${entityId} ${cp}`;
+        const existingIdByKey = new Map<string, string>();
+        const PAIR_CHUNK = 45;
+        for (let i = 0; i < candidates.length; i += PAIR_CHUNK) {
+          const chunk = candidates.slice(i, i + PAIR_CHUNK);
+          const pairPh = chunk.map(() => "(?,?)").join(",");
+          const pairBinds = chunk.flatMap((e) => [e.merchant_entity_id, e.counterparty_entity_id ?? ""]);
+          const stmt = householdId
+            ? core
+                .prepare(
+                  `SELECT id, entity_id, counterparty_entity_id FROM category_rules
+                   WHERE household_id = ?
+                     AND (entity_id, COALESCE(counterparty_entity_id, '')) IN (${pairPh})`,
+                )
+                .bind(householdId, ...pairBinds)
+            : core
+                .prepare(
+                  `SELECT id, entity_id, counterparty_entity_id FROM category_rules
+                   WHERE user_id = ? AND household_id IS NULL
+                     AND (entity_id, COALESCE(counterparty_entity_id, '')) IN (${pairPh})`,
+                )
+                .bind(user.id, ...pairBinds);
+          const { results: existingRows } = await stmt.all<{
+            id: string; entity_id: string; counterparty_entity_id: string | null;
+          }>();
+          for (const row of existingRows ?? []) {
+            existingIdByKey.set(pairKey(row.entity_id, row.counterparty_entity_id ?? ""), row.id);
+          }
         }
-        rulesWritten++;
+
+        const writes: D1PreparedStatement[] = [];
+        for (const e of candidates) {
+          const cpForUnique = e.counterparty_entity_id ?? "";
+          const existingId = existingIdByKey.get(pairKey(e.merchant_entity_id, cpForUnique));
+          if (existingId) {
+            writes.push(
+              core
+                .prepare(`UPDATE category_rules SET category_id = ? WHERE id = ?`)
+                .bind(category_id, existingId),
+            );
+          } else {
+            writes.push(
+              core
+                .prepare(
+                  `INSERT INTO category_rules
+                     (id, user_id, household_id, pattern, pattern_normalized,
+                      match_type, category_id, entity_id, counterparty_entity_id)
+                   VALUES (?, ?, ?, ?, ?, 'contains', ?, ?, ?)`,
+                )
+                .bind(
+                  crypto.randomUUID(), user.id, householdId,
+                  // Pattern stays present (NOT NULL constraint) but is just a
+                  // display placeholder — the entity_id is the lookup key.
+                  e.merchant_entity_id, e.merchant_entity_id,
+                  category_id, e.merchant_entity_id, e.counterparty_entity_id,
+                ),
+            );
+          }
+          rulesWritten++;
+        }
+        await core.batch(writes);
       }
     } catch {
       // Rule writes are best-effort; the row updates above already landed.
@@ -541,20 +587,16 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
 }
 
 export async function bulkDeleteTransactions(ids: string[]) {
-  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  if (!z.array(z.string().uuid()).min(1).max(MAX_BULK_IDS).safeParse(ids).success) return { error: "Invalid ids" };
   const user = await requireRequestUser();
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
-  const placeholders = ids.map(() => "?").join(",");
   try {
-    await ledger
-      .prepare(
-        `DELETE FROM transactions
-         WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
-      )
-      .bind(...ids, user.id)
-      .run();
+    // Shared helper — same SQL the /api/transactions/bulk `delete` op runs
+    // (owner-scoped, is_manual = 1 guard); chunks the id list internally so
+    // a bulk selection above D1's ~100-bound-parameter cap doesn't throw.
+    await dbBulkDelete(ledger, user.id, ids);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -575,7 +617,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
  * skipped, so the returned `changed` count tells the UI how many applied.
  */
 export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) {
-  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  if (!z.array(z.string().uuid()).min(1).max(MAX_BULK_IDS).safeParse(ids).success) return { error: "Invalid ids" };
   const user = await requireRequestUser();
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
@@ -764,35 +806,45 @@ export async function importTransactions(rows: CsvRow[]) {
   const rules = await loadRulesForScope(env.DB_CORE, user.id, householdId);
 
   // Pre-resolve every row's category (explicit → rule → transfer auto-tag
-  // → null) in parallel so we can pack the batch in a single .batch() call.
-  // resolveManualCategoryId only touches the DB when the row is missing a
-  // category AND looks transfer-shaped, so the average row stays cheap.
-  const resolvedCategories = await Promise.all(
-    (rows as CsvRow[]).map((r) => {
-      const cents = Math.round(parseFloat(r.amount || "0") * 100);
-      // Match against the SIGNED stored amount — exact-amount rules are
-      // learned from transactions.amount_cents (income negative).
-      const hit = r.category_id
-        ? null
-        : matchRule(
-            {
-              rawMerchant:          r.name,
-              amountCents:          r.is_income ? -cents : cents,
-              // Manual imports have no Plaid Enrich data at insert time; the
-              // daily Enrich drain backfills entity ids later.
-              entityId:             null,
-              counterpartyEntityId: null,
-            },
-            rules,
-          );
-      return resolveManualCategoryId(
-        user.id,
-        env,
-        r.category_id || hit?.categoryId || null,
-        r.name,
-        null,
-      );
-    }),
+  // → null). Rule matching is in-memory/synchronous, so this pass is cheap
+  // even for 500 rows. The transfer-category fallback used to go through
+  // resolveManualCategoryId (→ ensureSystemCategories) PER ROW — for an
+  // import full of transfer-shaped rows ("Transfer to savings" etc.) that
+  // was up to 500 redundant 4-category SELECTs, previously run concurrently
+  // via Promise.all, which could also race two rows into each inserting the
+  // same system category. Resolve "Account transfer" at most ONCE, and only
+  // if some row actually needs it.
+  const rowResolutions = (rows as CsvRow[]).map((r) => {
+    if (r.category_id) return { categoryId: r.category_id, needsTransfer: false };
+    const cents = Math.round(parseFloat(r.amount || "0") * 100);
+    // Match against the SIGNED stored amount — exact-amount rules are
+    // learned from transactions.amount_cents (income negative).
+    const hit = matchRule(
+      {
+        rawMerchant:          r.name,
+        amountCents:          r.is_income ? -cents : cents,
+        // Manual imports have no Plaid Enrich data at insert time; the
+        // daily Enrich drain backfills entity ids later.
+        entityId:             null,
+        counterpartyEntityId: null,
+      },
+      rules,
+    );
+    const ruleCategoryId = hit?.categoryId ?? null;
+    if (ruleCategoryId) return { categoryId: ruleCategoryId, needsTransfer: false };
+    return { categoryId: null, needsTransfer: looksLikeTransfer(r.name, null) };
+  });
+  const needsTransferFallback = rowResolutions.some((r) => r.needsTransfer);
+  // Best-effort, same fallback resolveManualCategoryId used per-row — a
+  // lookup failure here must never block the import, it just leaves those
+  // rows uncategorized.
+  const accountTransferId = needsTransferFallback
+    ? await ensureSystemCategories(user.id, env)
+        .then((sys) => sys.accountTransferId)
+        .catch(() => null)
+    : null;
+  const resolvedCategories: Array<string | null> = rowResolutions.map(
+    (r) => r.categoryId ?? (r.needsTransfer ? accountTransferId : null),
   );
 
   try {
@@ -822,16 +874,46 @@ export async function importTransactions(rows: CsvRow[]) {
     return { error: toUserMessage(err) };
   }
 
-  // Queue every distinct merchant for Enrich. Same fire-and-forget
-  // pattern as Plaid sync — CSV-imported merchants get a Plaid Enrich
-  // pass on the next daily drain so they pick up entity_id + logo + PFC.
+  // Queue every distinct merchant for Enrich. Same fire-and-forget pattern
+  // as Plaid sync — CSV-imported merchants get a Plaid Enrich pass on the
+  // next daily drain so they pick up entity_id + logo + PFC. Batched here
+  // (chunked db.batch() of INSERT OR IGNORE, mirroring exactly what
+  // ensurePlaceholder itself writes — lib/merchants/intelligence.ts)
+  // instead of one D1 round-trip per unique merchant, since a 500-row
+  // import can have up to 500 distinct merchants. Chunked per the file's
+  // ≤90-statements/batch convention; a per-chunk catch keeps one bad chunk
+  // from blocking the rest, matching ensurePlaceholder's own best-effort,
+  // never-blocks-the-caller contract.
   const uniqueNames = Array.from(new Set((rows as CsvRow[]).map((r) => r.name)));
   waitUntil(
-    import("@/lib/merchants/intelligence")
-      .then(({ ensurePlaceholder }) =>
-        Promise.all(uniqueNames.map((n) => ensurePlaceholder(n, env))),
-      )
-      .catch(() => undefined),
+    (async () => {
+      const { merchantIdFor } = await import("@/lib/merchants/intelligence");
+      const placeholderRows: Array<{ id: string; rawDescription: string; normalized: string }> = [];
+      for (const name of uniqueNames) {
+        const id = await merchantIdFor(name);
+        if (!id) continue;
+        const normalized = normalizeMerchant(name);
+        if (!normalized) continue;
+        placeholderRows.push({ id, rawDescription: name.slice(0, 500), normalized });
+      }
+      const CHUNK = 90;
+      for (let i = 0; i < placeholderRows.length; i += CHUNK) {
+        const chunk = placeholderRows.slice(i, i + CHUNK);
+        await env.DB_CACHE
+          .batch(
+            chunk.map((p) =>
+              env.DB_CACHE
+                .prepare(
+                  `INSERT OR IGNORE INTO merchant_intelligence
+                     (id, raw_description, normalized_key, enrich_status)
+                   VALUES (?, ?, ?, 'pending')`,
+                )
+                .bind(p.id, p.rawDescription, p.normalized),
+            ),
+          )
+          .catch((err) => log.warn("ensure_placeholder_batch_failed", { err }));
+      }
+    })().catch(() => undefined),
   );
 
   await invalidateRecurringCaches(user.id, env);

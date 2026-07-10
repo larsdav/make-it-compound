@@ -31,6 +31,18 @@ interface Params {
  * marked noindex so we don't surface a dead-end in search.
  */
 
+// Revalidate every 5 minutes. No generateStaticParams here — coach slugs live
+// in D1 (getPublicCoachBySlug → compound-core), which isn't reachable at
+// build time, so this dynamic segment has no known params to prerender with.
+// dynamicParams defaults to true: the first request for any slug renders it
+// on demand (in the Worker, where D1 IS available) and ISR caches that result
+// for the window below. Same pattern (and same 300s window) as the sibling
+// /coaches directory — 300s mirrors the marketingCache s-maxage=300 edge
+// policy this route already carries in next.config.ts, and lets a coach who
+// pauses/resumes accepting clients (or unclaims their slug) drop off within
+// 5 minutes instead of being frozen at whatever the first render saw.
+export const revalidate = 300;
+
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
   const coach = await getPublicCoachBySlug(slug);

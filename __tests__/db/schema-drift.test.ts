@@ -70,7 +70,11 @@ const SCHEMA_FILE: Record<KnownDb, string> = {
 const ALREADY_APPLIED_RE = /duplicate column name|table .* already exists|index .* already exists/i;
 
 /** Strip `--` line comments then split on `;` — identical to the migration
- *  runner's splitStatements (verified: no migration `;` sits inside a string). */
+ *  runner's splitStatements (verified: no migration `;` sits inside a string).
+ *  Trigger-aware: `CREATE TRIGGER ... BEGIN stmt; stmt; END` must stay ONE
+ *  statement (0133_fts_update_trigger_guard.sql is the first migration to
+ *  contain a compound trigger body), so pieces accumulate until the body's
+ *  closing END. */
 function splitStatements(sql: string): string[] {
   const noComments = sql
     .split("\n")
@@ -79,7 +83,19 @@ function splitStatements(sql: string): string[] {
       return idx === -1 ? line : line.slice(0, idx);
     })
     .join("\n");
-  return noComments.split(";").map((s) => s.trim()).filter((s) => s.length > 0);
+  const out: string[] = [];
+  let buf = "";
+  for (const piece of noComments.split(";")) {
+    buf = buf.length > 0 ? `${buf};${piece}` : piece;
+    const inTriggerBody = /\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b[\s\S]*\bBEGIN\b/i.test(buf);
+    if (inTriggerBody && !/\bEND\s*$/i.test(buf)) continue;
+    const stmt = buf.trim();
+    if (stmt.length > 0) out.push(stmt);
+    buf = "";
+  }
+  const tail = buf.trim();
+  if (tail.length > 0) out.push(tail);
+  return out;
 }
 
 function execSchemaFile(db: DatabaseSync, dbName: KnownDb): void {

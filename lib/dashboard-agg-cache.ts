@@ -162,15 +162,22 @@ export async function getDashboardPrevAgg(
  * Covers the current month's keys only — older months age out at the TTL, and
  * a closed month can only change via a backdated edit (which mutates the
  * current-month key's scope and is busted here on the same write).
+ *
+ * Accepts an optional pre-resolved `scope` so a caller that already resolved
+ * one (invalidateRecurringCaches resolves it once and fans it out to this,
+ * invalidateWealthBuildingCaches, and its own scopeKey() calls) skips a
+ * redundant getHouseholdReadScope round trip. Omitted → resolves its own,
+ * exactly as before — every other caller is unaffected.
  */
 export async function invalidateDashboardAggCaches(
   userId: string,
   env:    CompoundEnv,
+  scope?: HouseholdReadScope,
 ): Promise<void> {
-  const scope = await getHouseholdReadScope(userId, env);
+  const useScope = scope ?? (await getHouseholdReadScope(userId, env));
   await Promise.all([
-    env.KV_CACHE.delete(cashflowKey(scope)).catch(() => undefined),
-    env.KV_CACHE.delete(prevAggKey(scope)).catch(() => undefined),
+    env.KV_CACHE.delete(cashflowKey(useScope)).catch(() => undefined),
+    env.KV_CACHE.delete(prevAggKey(useScope)).catch(() => undefined),
   ]);
   log.info("dash_agg_cache_invalidated", { userId });
 }

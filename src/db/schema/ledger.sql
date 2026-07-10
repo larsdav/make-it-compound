@@ -88,7 +88,13 @@ CREATE TRIGGER IF NOT EXISTS transactions_fts_ad AFTER DELETE ON transactions
 BEGIN
   DELETE FROM transactions_fts WHERE transaction_id = old.id;
 END;
+-- Guarded to re-index only when a tokenized column (name/merchant_name)
+-- actually changed (migration 0133) — most transactions UPDATEs (Plaid
+-- pending→posted promotion, Enrich merchant backfill, category/notes edits)
+-- touch neither, so the unconditional DELETE+INSERT was pure waste on every
+-- write. `IS NOT` (not `!=`) so a NULL <-> non-NULL transition still fires.
 CREATE TRIGGER IF NOT EXISTS transactions_fts_au AFTER UPDATE ON transactions
+WHEN old.name IS NOT new.name OR old.merchant_name IS NOT new.merchant_name
 BEGIN
   DELETE FROM transactions_fts WHERE transaction_id = old.id;
   INSERT INTO transactions_fts (name, merchant_name, user_id, transaction_id)

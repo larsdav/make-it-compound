@@ -30,13 +30,13 @@ import {
 } from "@/lib/budget-methods/setup";
 import { computeZeroBasedSpendForUsers, mergeZeroBasedSpend } from "@/lib/budget-methods/zero-based/setup";
 import { computeFiftyThirtyTwentySpendForUsers, mergeFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
-import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import { buildCustomMonthSummariesForClients } from "@/lib/budget-methods/custom/summary";
 import {
   computePayYourselfFirstActivityForUsers,
   mergePayYourselfFirstActivity,
   detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
-import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
+import { buildEnvelopeMonthOverviewsForClients } from "@/lib/budget-methods/envelope/setup";
 import { applyProfileTakeHome, resolveProfileTakeHomeForUsers } from "@/lib/budget-methods/income";
 import { getHouseholdMembersForUsers } from "@/lib/household";
 import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
@@ -82,7 +82,12 @@ export async function buildClientBudgetSummaries(
   const now = new Date();
   const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-  for (const ids of chunk(clientIds, CHUNK)) {
+  // Chunks are independent (disjoint client ids, each writes only its own
+  // keys into `out`) — fan them out instead of paying one round of D1
+  // latency per 10 clients serially. A 300-client roster is 30 chunks; the
+  // old sequential `for` awaited each chunk's whole multi-method build
+  // before starting the next one.
+  await Promise.all(chunk(clientIds, CHUNK).map(async (ids) => {
     const ph = ids.map(() => "?").join(",");
 
     // Household expansion (Gap 2): each client's spend spans their household, so
@@ -274,16 +279,19 @@ export async function buildClientBudgetSummaries(
     }
 
     // Custom enrichment for the chunk's custom-method clients only. Reuses
-    // the same shared month-summary the client dashboard renders from.
+    // the same shared month-summary the client dashboard renders from,
+    // batched across the whole sub-chunk via IN-queries (custom/summary.ts's
+    // buildCustomMonthSummariesForClients) instead of one
+    // buildCustomMonthSummary call per client (each ~5-7 D1 ops) — the
+    // 2026-07-10 perf fix. setupByUser/householdOf are already resolved
+    // above, so the batched builder reuses them instead of re-fetching.
     const customUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "custom");
     const customByUser = new Map<string, ClientCustomSummaryResponse>();
     const customOverByUser = new Map<string, number>();
-    // Fetch each client's month summary in parallel, then process in memory —
-    // was one awaited multi-query build per client, serialized.
-    const customSummaries = await Promise.all(
-      customUserIds.map(async (uid) => ({ uid, s: await buildCustomMonthSummary(env, uid, monthStart) })),
+    const customSummaries = await buildCustomMonthSummariesForClients(
+      env, customUserIds, monthStart, setupByUser, householdOf,
     );
-    for (const { uid, s } of customSummaries) {
+    for (const [uid, s] of customSummaries) {
       if (!s) continue;
       customOverByUser.set(uid, s.bucketsOverTarget);
       const active = s.buckets.filter((b) => !b.bucket.archived);
@@ -368,18 +376,18 @@ export async function buildClientBudgetSummaries(
 
     // Envelope enrichment for the chunk's envelope clients only. Balances are
     // DERIVED live via the same builder the contract requires of every
-    // envelope surface (never persisted); the read triggers the lazy month
-    // roll, which persists under the client like any envelope-balance read.
+    // envelope surface (never persisted). READ-ONLY (2026-07-10 perf fix):
+    // the coach roster projects the would-be-rolled values without writing
+    // envelope_ledger (see projectEnvelopeMonth in envelope/setup.ts) — a
+    // coach's GET must not mutate a client's carry ledger. Batched across the
+    // whole sub-chunk via IN-queries (buildEnvelopeMonthOverviewsForClients)
+    // instead of one buildEnvelopeMonthOverview call per client (each
+    // ~7-9 D1 ops).
     const envUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "envelope");
     const envByUser = new Map<string, ClientEnvelopeSummaryResponse>();
     const envOverByUser = new Map<string, number>();
-    // Parallel per-client overview builds, then process in memory — was one
-    // awaited multi-query build per client, serialized.
-    const envOverviews = await Promise.all(
-      envUserIds.map(async (uid) => ({ uid, overview: await buildEnvelopeMonthOverview(env, uid, monthStart).catch(() => null) })),
-    );
-    for (const { uid, overview } of envOverviews) {
-      if (!overview) continue;
+    const envOverviews = await buildEnvelopeMonthOverviewsForClients(env, envUserIds, monthStart, householdOf);
+    for (const [uid, overview] of envOverviews) {
       envOverByUser.set(uid, overview.envelopesOverBudget);
       envByUser.set(uid, {
         envelopeCount:       overview.envelopes.length,
@@ -469,6 +477,6 @@ export async function buildClientBudgetSummaries(
       }
       out.set(uid, { summary, lastTransactionAt: act.lastTransactionAt });
     }
-  }
+  }));
   return out;
 }

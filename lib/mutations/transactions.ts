@@ -80,16 +80,28 @@ export async function dbBulkCategorize(
   // currently guard via zod `.min(1)`, but harden here so the helper is safe
   // to call directly with any list.
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => "?").join(",");
-  await db
-    .prepare(
-      `UPDATE transactions SET category_id = ?,
-         ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
-         category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END
-       WHERE id IN (${placeholders}) AND ${whereClause}`,
-    )
-    .bind(categoryId, categoryId, categoryId, ...ids, ...scopeBinds)
-    .run();
+  // D1's real per-statement bound-parameter cap is ~100 (not SQLite's
+  // generic ~999). Non-id binds here: categoryId is bound three times (the
+  // SET plus two CASE guards) plus the caller's scope binds (household
+  // user_id list) — chunk the id list to leave headroom, then run every
+  // chunk in a single batch() round trip.
+  const chunkSize = 90 - 3 - scopeBinds.length;
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    statements.push(
+      db
+        .prepare(
+          `UPDATE transactions SET category_id = ?,
+             ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
+             category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END
+           WHERE id IN (${placeholders}) AND ${whereClause}`,
+        )
+        .bind(categoryId, categoryId, categoryId, ...chunk, ...scopeBinds),
+    );
+  }
+  await db.batch(statements);
 }
 
 /**
@@ -103,14 +115,24 @@ export async function dbBulkDelete(
 ): Promise<void> {
   // Empty list → `id IN ()` is a SQLite syntax error. Guard for direct callers.
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => "?").join(",");
-  await db
-    .prepare(
-      `DELETE FROM transactions
-       WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
-    )
-    .bind(...ids, userId)
-    .run();
+  // D1's real per-statement bound-parameter cap is ~100. One non-id bind
+  // (userId) — chunk the id list to leave headroom, then run every chunk in
+  // a single batch() round trip.
+  const chunkSize = 90 - 1;
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    statements.push(
+      db
+        .prepare(
+          `DELETE FROM transactions
+           WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
+        )
+        .bind(...chunk, userId),
+    );
+  }
+  await db.batch(statements);
 }
 
 /**
@@ -134,14 +156,26 @@ export async function dbBulkSetExcludedFromRate(
   scopeBinds: unknown[],
 ): Promise<number> {
   if (ids.length === 0) return 0;
-  const placeholders = ids.map(() => "?").join(",");
-  const res = await db
-    .prepare(
-      `UPDATE transactions SET excluded_from_rate = ?,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id IN (${placeholders}) AND ${whereClause} AND amount_cents > 0`,
-    )
-    .bind(excluded ? 1 : 0, ...ids, ...scopeBinds)
-    .run();
-  return res.meta?.changes ?? 0;
+  // D1's real per-statement bound-parameter cap is ~100. One non-id bind
+  // (the excluded flag) plus the caller's scope binds — chunk the id list,
+  // run every chunk in a single batch() round trip, and sum meta.changes
+  // across the results so the returned count still reflects every row
+  // touched (not just the last chunk's).
+  const chunkSize = 90 - 1 - scopeBinds.length;
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    statements.push(
+      db
+        .prepare(
+          `UPDATE transactions SET excluded_from_rate = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id IN (${placeholders}) AND ${whereClause} AND amount_cents > 0`,
+        )
+        .bind(excluded ? 1 : 0, ...chunk, ...scopeBinds),
+    );
+  }
+  const results = await db.batch(statements);
+  return results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
 }

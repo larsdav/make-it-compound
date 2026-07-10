@@ -109,13 +109,16 @@ function fakeEnv(state: State): CompoundEnv {
 
     // ── ledger transactions ─────────────────────────────────────────────────
     if (sql.includes("date >=")) {
-      // Back-apply's current-month posted-outflow filter. Txns with no date
-      // count as in-month.
-      const [, monthStart, ...ids] = args as [string, string, ...string[]];
+      // backApplyBucketLinkOnCreate's current-month posted-outflow filter.
+      // args = [ownerId, monthStart] (2026-07-10: month-bounded-first reshape
+      // fetches EVERY in-month posted outflow, no id filter — reversed from
+      // the prior "fetch the bucket's lifetime mappings, then id-filter this
+      // chunk" shape, which bound a trailing id chunk here). Txns with no
+      // date count as in-month.
+      const [, monthStart] = args as [string, string];
       const rows: Array<{ id: string; plaid_transaction_id: string | null; amount_cents: number; pending: number }> = [];
-      for (const id of ids) {
-        const t = state.txns.get(id);
-        if (!t || t.pending !== 0 || t.amount_cents <= 0) continue;
+      for (const [id, t] of state.txns) {
+        if (t.pending !== 0 || t.amount_cents <= 0) continue;
         if ((t.date ?? "2999-01-01") < monthStart) continue;
         rows.push({ id, plaid_transaction_id: t.plaid_transaction_id, amount_cents: t.amount_cents, pending: t.pending });
       }
@@ -128,6 +131,16 @@ function fakeEnv(state: State): CompoundEnv {
         if (t.pending === 0 && t.plaid_transaction_id && plaidIds.includes(t.plaid_transaction_id)) {
           rows.push({ id });
         }
+      }
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM transactions") && sql.includes("id IN")) {
+      // applyBucketLinksBatch's batched ledger pre-fetch — args = [ownerId, ...ids].
+      const [, ...ids] = args as [string, ...string[]];
+      const rows: Array<{ id: string; plaid_transaction_id: string | null; amount_cents: number; pending: number }> = [];
+      for (const id of ids) {
+        const t = state.txns.get(id);
+        if (t) rows.push({ id, plaid_transaction_id: t.plaid_transaction_id, amount_cents: t.amount_cents, pending: t.pending });
       }
       return { first: rows[0] ?? null, all: rows, changes: 0 };
     }
@@ -161,6 +174,18 @@ function fakeEnv(state: State): CompoundEnv {
     }
 
     // ── debts ────────────────────────────────────────────────────────────────
+    if (sql.includes("FROM debts WHERE id IN")) {
+      // applyBucketLinksBatch's batched starting-balance pre-fetch —
+      // args = [...debtIds, ownerId].
+      const debtIds = args.slice(0, -1) as string[];
+      const rows = debtIds
+        .map((id) => {
+          const d = state.debts.get(id);
+          return d ? { id, ...d } : null;
+        })
+        .filter((d): d is { id: string; balance_cents: number; apr_basis_points: number; account_id: string | null } => !!d);
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("FROM debts WHERE")) {
       const [debtId] = args as [string];
       const d = state.debts.get(debtId);
@@ -178,8 +203,29 @@ function fakeEnv(state: State): CompoundEnv {
       if (d) d.balance_cents += cents;
       return { first: null, all: [], changes: d ? 1 : 0 };
     }
+    if (sql.includes("UPDATE debts SET balance_cents = ?")) {
+      // applyBucketLinksBatch's DIRECT-SET final-balance write (it has
+      // already computed the exact end value via the in-memory simulation,
+      // so unlike the sequential paths above this isn't a decrement formula).
+      const [finalBalance, debtId] = args as [number, string];
+      const d = state.debts.get(debtId);
+      if (d) d.balance_cents = finalBalance;
+      return { first: null, all: [], changes: d ? 1 : 0 };
+    }
 
     // ── goals ────────────────────────────────────────────────────────────────
+    if (sql.includes("FROM goals WHERE id IN")) {
+      // applyBucketLinksBatch's batched starting-amount pre-fetch —
+      // args = [...goalIds, ownerId].
+      const goalIds = args.slice(0, -1) as string[];
+      const rows = goalIds
+        .map((id) => {
+          const g = state.goals.get(id);
+          return g ? { id, account_id: g.account_id, current_amount_cents: g.current_amount_cents } : null;
+        })
+        .filter((g): g is { id: string; account_id: string | null; current_amount_cents: number } => !!g);
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("FROM goals WHERE")) {
       const [goalId] = args as [string];
       const g = state.goals.get(goalId);
@@ -189,6 +235,13 @@ function fakeEnv(state: State): CompoundEnv {
       const [cents, goalId] = args as [number, string];
       const g = state.goals.get(goalId);
       if (g) g.current_amount_cents = Math.max(0, g.current_amount_cents - cents);
+      return { first: null, all: [], changes: g ? 1 : 0 };
+    }
+    if (sql.includes("UPDATE goals SET current_amount_cents = ?")) {
+      // applyBucketLinksBatch's DIRECT-SET final-total write.
+      const [finalTotal, goalId] = args as [number, string];
+      const g = state.goals.get(goalId);
+      if (g) g.current_amount_cents = finalTotal;
       return { first: null, all: [], changes: g ? 1 : 0 };
     }
     if (sql.includes("UPDATE goals SET current_amount_cents = current_amount_cents + ")) {
@@ -222,6 +275,26 @@ function fakeEnv(state: State): CompoundEnv {
       state.debtPayments = state.debtPayments.filter((p) => p.id !== id);
       return { first: null, all: [], changes: before - state.debtPayments.length };
     }
+    if (sql.includes("SELECT source_transaction_id FROM debt_payments")) {
+      // applyBucketLinksBatch's idempotency pre-check (no applied_via filter —
+      // ANY existing row, merchant-link or bucket-link, blocks a new insert,
+      // mirroring the shared source_transaction_id UNIQUE index) —
+      // args = [...sourceKeys].
+      const sourceKeys = args as string[];
+      const rows = state.debtPayments
+        .filter((p) => sourceKeys.includes(p.source_transaction_id))
+        .map((p) => ({ source_transaction_id: p.source_transaction_id }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM debt_payments") && sql.includes("source_transaction_id IN")) {
+      // applyBucketLinksBatch's batched reversal lookup — args = [...sourceKeys, appliedVia].
+      const [appliedVia] = args.slice(-1) as [string];
+      const sourceKeys = args.slice(0, -1) as string[];
+      const rows = state.debtPayments
+        .filter((p) => sourceKeys.includes(p.source_transaction_id) && p.applied_via === appliedVia)
+        .map((p) => ({ id: p.id, debt_id: p.target_id, amount_cents: p.amount_cents }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("FROM debt_payments")) {
       const [sourceKey, , appliedVia] = args as [string, string, string];
       const row = state.debtPayments.find(
@@ -252,6 +325,23 @@ function fakeEnv(state: State): CompoundEnv {
       state.goalContribs = state.goalContribs.filter((p) => p.id !== id);
       return { first: null, all: [], changes: before - state.goalContribs.length };
     }
+    if (sql.includes("SELECT source_transaction_id FROM savings_goal_contributions")) {
+      // applyBucketLinksBatch's idempotency pre-check — args = [...sourceKeys].
+      const sourceKeys = args as string[];
+      const rows = state.goalContribs
+        .filter((p) => sourceKeys.includes(p.source_transaction_id))
+        .map((p) => ({ source_transaction_id: p.source_transaction_id }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM savings_goal_contributions") && sql.includes("source_transaction_id IN")) {
+      // applyBucketLinksBatch's batched reversal lookup — args = [...sourceKeys, appliedVia].
+      const [appliedVia] = args.slice(-1) as [string];
+      const sourceKeys = args.slice(0, -1) as string[];
+      const rows = state.goalContribs
+        .filter((p) => sourceKeys.includes(p.source_transaction_id) && p.applied_via === appliedVia)
+        .map((p) => ({ id: p.id, goal_id: p.target_id, amount_cents: p.amount_cents }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("FROM savings_goal_contributions")) {
       const [sourceKey, , appliedVia] = args as [string, string, string];
       const row = state.goalContribs.find(
@@ -276,6 +366,17 @@ function fakeEnv(state: State): CompoundEnv {
           };
         },
       };
+    },
+    // Real D1's batch() takes already-bound prepared statements (the return
+    // value of prepare().bind()) and runs them atomically. Each statement
+    // here already closes over its own (sql, args) via the run() above, so
+    // replaying the batch is just calling each one's run() in order against
+    // the SAME `state` — exercises applyBucketLinksBatch's writes exactly
+    // like real D1 would, without a second SQL-parsing implementation.
+    async batch(statements: Array<{ run(): Promise<{ meta: { changes: number } }> }>) {
+      const results: Array<{ meta: { changes: number } }> = [];
+      for (const stmt of statements) results.push(await stmt.run());
+      return results;
     },
   };
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
@@ -729,6 +830,121 @@ describe("applyBucketLinksForNewMappings", () => {
     const env = fakeEnv(state);
     await applyBucketLinksForNewMappings(env, core(env), USER, "envelope", []);
     expect(state.debtPayments).toHaveLength(0);
+  });
+
+  // ── Batched write-ordering correctness (2026-07-10 perf fix) ──────────────
+  // 'principal' apply mode splits interest/principal off the debt's CURRENT
+  // balance. Two mappings landing on the SAME debt in ONE batched call must
+  // see each other's effect in the SAME order the old sequential
+  // applyBucketLink loop would have — the whole reason applyBucketLinksBatch
+  // threads a running balance through its in-memory simulation instead of
+  // reading a single starting snapshot for the whole batch.
+  it("threads the running balance through 'principal' mode across MULTIPLE mappings on the SAME debt, in call order", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 100_000, apr_basis_points: 1_200, account_id: null }); // 12% APR
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 5_000, pending: 0 });
+    state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 5_000, pending: 0 });
+    state.links.push({
+      id: "l1", user_id: USER, method: "zero_based", bucket_id: "cat-1",
+      target_kind: "debt", target_id: "d1", apply_mode: "principal", fixed_amount_cents: null, active: 1,
+    });
+    const env = fakeEnv(state);
+
+    await applyBucketLinksForNewMappings(env, core(env), USER, "zero_based", [
+      { transactionId: "t1", bucketId: "cat-1" },
+      { transactionId: "t2", bucketId: "cat-1" },
+    ]);
+
+    // t1: interest = round(100_000 × 0.12 / 12) = 1_000; principal = 5_000 − 1_000 = 4_000.
+    //     balance after t1 = 100_000 − 4_000 = 96_000.
+    // t2: interest = round(96_000 × 0.12 / 12) = 960 (uses the POST-t1 balance,
+    //     not the batch's starting 100_000 — a stale/independent computation
+    //     would wrongly reuse 1_000 here); principal = 5_000 − 960 = 4_040.
+    //     balance after t2 = 96_000 − 4_040 = 91_960.
+    expect(state.debts.get("d1")!.balance_cents).toBe(91_960);
+    expect(state.debtPayments).toHaveLength(2);
+    const byTxn = new Map(state.debtPayments.map((p) => [p.source_transaction_id, p]));
+    expect(byTxn.get("p1")!.amount_cents).toBe(4_000);
+    expect(byTxn.get("p2")!.amount_cents).toBe(4_040);
+  });
+
+  it("matches sequential single-transaction applies for the SAME 'principal'-mode debt (batched vs. looped end state)", async () => {
+    function seeded(): State {
+      const state = emptyState();
+      state.debts.set("d1", { balance_cents: 100_000, apr_basis_points: 1_200, account_id: null });
+      state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 5_000, pending: 0 });
+      state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 5_000, pending: 0 });
+      state.links.push({
+        id: "l1", user_id: USER, method: "zero_based", bucket_id: "cat-1",
+        target_kind: "debt", target_id: "d1", apply_mode: "principal", fixed_amount_cents: null, active: 1,
+      });
+      return state;
+    }
+
+    const batchState = seeded();
+    const batchEnv = fakeEnv(batchState);
+    await applyBucketLinksForNewMappings(batchEnv, core(batchEnv), USER, "zero_based", [
+      { transactionId: "t1", bucketId: "cat-1" },
+      { transactionId: "t2", bucketId: "cat-1" },
+    ]);
+
+    const loopState = seeded();
+    const loopEnv = fakeEnv(loopState);
+    await applyBucketLink(loopEnv, core(loopEnv), USER, null, link({ applyMode: "principal", targetId: "d1" }), "t1");
+    await applyBucketLink(loopEnv, core(loopEnv), USER, null, link({ applyMode: "principal", targetId: "d1" }), "t2");
+
+    expect(batchState.debts.get("d1")!.balance_cents).toBe(loopState.debts.get("d1")!.balance_cents);
+    expect(batchState.debtPayments.map((p) => p.amount_cents).sort()).toEqual(loopState.debtPayments.map((p) => p.amount_cents).sort());
+  });
+
+  it("idempotency within one batch: a mapping whose source is ALREADY applied is skipped and does not double-decrement the debt", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 1_000, pending: 0 }); // already applied
+    state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 2_000, pending: 0 }); // new
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 1_000, source_transaction_id: "p1", applied_via: "bucket_link",
+    });
+    state.links.push({
+      id: "l1", user_id: USER, method: "zero_based", bucket_id: "cat-1",
+      target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    const env = fakeEnv(state);
+
+    await applyBucketLinksForNewMappings(env, core(env), USER, "zero_based", [
+      { transactionId: "t1", bucketId: "cat-1" }, // no-op — already applied
+      { transactionId: "t2", bucketId: "cat-1" }, // applies fresh
+    ]);
+
+    expect(state.debtPayments).toHaveLength(2); // the prior row + the one new row
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000 - 2_000); // ONLY t2's amount decremented
+  });
+
+  it("issues a small, FIXED number of D1 round trips regardless of mapping count (the point of batching)", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 1_000_000, apr_basis_points: 0, account_id: null });
+    state.links.push({
+      id: "l1", user_id: USER, method: "zero_based", bucket_id: "cat-1",
+      target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    const mappings: Array<{ transactionId: string; bucketId: string }> = [];
+    for (let i = 0; i < 40; i++) {
+      const id = `t${i}`;
+      state.txns.set(id, { plaid_transaction_id: `p${i}`, amount_cents: 100, pending: 0 });
+      mappings.push({ transactionId: id, bucketId: "cat-1" });
+    }
+    const env = fakeEnv(state);
+
+    await applyBucketLinksForNewMappings(env, core(env), USER, "zero_based", mappings);
+
+    expect(state.debtPayments).toHaveLength(40);
+    expect(state.debts.get("d1")!.balance_cents).toBe(1_000_000 - 40 * 100);
+    // Fixed-shape query count (link lookup, householdKey, ledger pre-fetch,
+    // idempotency check ×2 tables, debt pre-fetch, then ONE db.batch() call
+    // whose statements are each individually counted by exec()) — the point
+    // is this does NOT scale linearly with mapping count the way ~4
+    // round-trips × 40 mappings (160) would have before this fix.
+    expect(state.queries.length).toBeLessThan(40 * 2);
   });
 });
 

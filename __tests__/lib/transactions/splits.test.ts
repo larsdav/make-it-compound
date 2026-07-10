@@ -104,4 +104,42 @@ describe("loadSplitsInRange", () => {
     const corePrepareCalls = (env.DB_CORE.prepare as jest.Mock).mock.calls.map(([sql]: [string]) => sql);
     expect(corePrepareCalls.some((s) => s.includes("transaction_splits"))).toBe(true);
   });
+
+  // D1's real per-statement bound-parameter cap is ~100 (not SQLite's
+  // generic ~999). A household with >~98 split-parent transactions in the
+  // queried window used to throw a single unchunked IN-list on the step-2
+  // query — this is the regression guard for the chunking fix.
+  it("chunks a >90 parent-id list across multiple statements and returns every split (not just one chunk's)", async () => {
+    const parents = Array.from({ length: 150 }, (_, i) => ({ id: `tx-${i}`, date: "2026-05-01" }));
+    env.DB_LEDGER._stmt.all.mockResolvedValue({ success: true, meta: {}, results: parents });
+
+    // One split per parent, keyed off whichever chunk of ids was just
+    // bound — robust to the exact internal chunk size, just proves every
+    // parent's split comes back across however many round trips it takes.
+    const cs = env.DB_CORE._stmt;
+    cs.all.mockImplementation(async () => {
+      const lastBind = (cs.bind as jest.Mock).mock.calls.at(-1) as unknown[];
+      const chunkIds = lastBind.slice(1) as string[]; // [0] is the single userId bind
+      return {
+        success: true, meta: {},
+        results: chunkIds.map((id) => ({ transaction_id: id, category_id: "cat-x", amount_cents: 100 })),
+      };
+    });
+
+    const result = await loadSplitsInRange(env as never, [USER_A], "2026-05-01", "2026-05-31");
+
+    // Every parent's split made it back — proves chunk results are
+    // collected across the whole loop, not just one chunk.
+    expect(result).toHaveLength(150);
+
+    // More than one round trip actually happened (chunking, not a single
+    // 150-id IN-list in one statement).
+    expect((env.DB_CORE.prepare as jest.Mock).mock.calls.length).toBeGreaterThan(1);
+
+    // No single statement bound more than D1's real ~100-param cap worth
+    // of ids (the 1 userId bind + a chunk of parent ids).
+    for (const args of (cs.bind as jest.Mock).mock.calls) {
+      expect((args as unknown[]).length).toBeLessThanOrEqual(90);
+    }
+  });
 });

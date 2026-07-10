@@ -26,6 +26,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdScoreHistory, type HouseholdScoreRow } from "@/lib/health-score-read";
 import { scanAndEnqueue, sendWindowDelaySeconds, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
@@ -120,17 +121,14 @@ export async function digestOneUser(
     topCatName = cat?.name ?? null;
   }
 
-  // Latest two health scores → delta (Monday's cron writes them).
-  const scores = await env.DB_CORE
-    .prepare(
-      `SELECT score FROM budget_health_scores
-       WHERE user_id = ? ORDER BY score_date DESC LIMIT 2`,
-    )
-    .bind(userId)
-    .all<{ score: number }>()
-    .catch(() => ({ results: [] as { score: number }[] }));
-  const latestScore = scores.results?.[0]?.score ?? null;
-  const priorScore  = scores.results?.[1]?.score ?? null;
+  // Latest two health scores → delta (Monday's cron writes them). Resolved
+  // via the shared household-deduped reader (lib/health-score-read) — a raw
+  // budget_health_scores query here showed household partners two different
+  // numbers (the 2026-07-10 dashboard-47-vs-Progress-79 incident class).
+  const scoreRows = await getHouseholdScoreHistory(userId, cfEnv, 2)
+    .catch(() => [] as HouseholdScoreRow[]);
+  const latestScore = scoreRows[0]?.score ?? null;
+  const priorScore  = scoreRows[1]?.score ?? null;
 
   // The week's win (Friday's cron).
   const win = await env.DB_CORE

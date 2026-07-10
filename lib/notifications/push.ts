@@ -153,8 +153,9 @@ export async function dispatchPushIfTokens(
 
   let accessToken: string;
   let projectId:   string;
+  let credentials: ServiceAccount;
   try {
-    const credentials = parseServiceAccount(serviceAccountRaw);
+    credentials = parseServiceAccount(serviceAccountRaw);
     projectId   = credentials.project_id;
     accessToken = await mintAccessToken(credentials);
   } catch (err) {
@@ -172,19 +173,39 @@ export async function dispatchPushIfTokens(
   let pruned = 0;
   const deadIds: string[] = [];
 
+  // The cached token can go stale between mint and send (SA key rotated or
+  // revoked out from under us). Re-mint ONCE, shared across every device in
+  // this fan-out — the first row to hit a 401/UNAUTHENTICATED re-mints; any
+  // other rows racing the same failure await that same in-flight re-mint
+  // instead of each minting their own.
+  let remintPromise: Promise<string> | null = null;
+  const remintTokenOnce = (): Promise<string> => {
+    if (!remintPromise) remintPromise = mintAccessToken(credentials, { forceRefresh: true });
+    return remintPromise;
+  };
+  const postToFcm = (token: string, message: unknown) =>
+    fetch(endpoint, {
+      method:  "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type":  "application/json",
+      },
+      body: JSON.stringify({ message }),
+    });
+
   await Promise.all(
     rows.map(async (row) => {
       const message = buildFcmMessage(row, payload);
       try {
-        const res  = await fetch(endpoint, {
-          method:  "POST",
-          headers: {
-            "Authorization": `Bearer ${accessToken}`,
-            "Content-Type":  "application/json",
-          },
-          body: JSON.stringify({ message }),
-        });
-        const json = (await res.json().catch(() => ({}))) as FcmResponse;
+        let res  = await postToFcm(accessToken, message);
+        let json = (await res.json().catch(() => ({}))) as FcmResponse;
+        if (isAuthError(res.status, json)) {
+          // Stale/revoked cached token (rotation edge) — re-mint once and
+          // retry this send before treating it as a real rejection.
+          const fresh = await remintTokenOnce();
+          res  = await postToFcm(fresh, message);
+          json = (await res.json().catch(() => ({}))) as FcmResponse;
+        }
         if (res.ok && json.name) {
           sent += 1;
           return;
@@ -255,6 +276,13 @@ function isDeadTokenError(json: FcmResponse): boolean {
   return detail === "UNREGISTERED" || detail === "INVALID_ARGUMENT";
 }
 
+/** True when an FCM send was rejected because the Bearer token itself is bad
+ *  (expired/revoked/wrong-project) — distinct from a dead device token. */
+function isAuthError(status: number, json: FcmResponse): boolean {
+  if (status === 401) return true;
+  return json.error?.status === "UNAUTHENTICATED";
+}
+
 interface ServiceAccount {
   client_email: string;
   private_key:  string;
@@ -321,13 +349,25 @@ function parseServiceAccount(raw: string): ServiceAccount {
 }
 
 /**
- * Mints a short-lived OAuth2 access token for the FCM service account.
- * Equivalent to what google-auth-library does, but with no Node deps —
- * `jose` already ships in this codebase.
+ * Cached OAuth2 access token for the FCM service account — module-level,
+ * single-slot (mirrors lib/push/web-push.ts's `signKeyCache` memoization
+ * style). Minting a token means an RS256 JWT sign + a network POST to
+ * Google's OAuth endpoint; tokens are valid for 1h, so without this cache a
+ * digest fan-out of thousands of users meant thousands of avoidable round
+ * trips (one per `dispatchPushIfTokens` call). Keyed by the service
+ * account's `client_email` so a rotated SA can never reuse a token minted
+ * for the old one.
  */
-async function mintAccessToken(sa: ServiceAccount): Promise<string> {
+let accessTokenCache: { token: string; expEpochSeconds: number; saKey: string } | null = null;
+
+/** Safety margin (seconds) subtracted from the token's real expiry so an
+ *  in-flight send never races a token that expires mid-request. */
+const ACCESS_TOKEN_REFRESH_SKEW_SECONDS = 300;
+
+async function fetchAccessToken(sa: ServiceAccount): Promise<{ token: string; expEpochSeconds: number }> {
   const { SignJWT, importPKCS8 } = await import("jose");
   const now = Math.floor(Date.now() / 1000);
+  const expEpochSeconds = now + 3600;
   const jwt = await new SignJWT({
     scope: "https://www.googleapis.com/auth/firebase.messaging",
   })
@@ -336,7 +376,7 @@ async function mintAccessToken(sa: ServiceAccount): Promise<string> {
     .setSubject(sa.client_email)
     .setAudience(sa.token_uri)
     .setIssuedAt(now)
-    .setExpirationTime(now + 3600)
+    .setExpirationTime(expEpochSeconds)
     .sign(await importPKCS8(sa.private_key, "RS256"));
 
   const res = await fetch(sa.token_uri, {
@@ -350,5 +390,34 @@ async function mintAccessToken(sa: ServiceAccount): Promise<string> {
   if (!res.ok) throw new Error(`FCM token exchange failed: ${res.status}`);
   const json = (await res.json()) as { access_token?: string };
   if (!json.access_token) throw new Error("FCM token exchange: no access_token");
-  return json.access_token;
+  return { token: json.access_token, expEpochSeconds };
+}
+
+/**
+ * Mints (or reuses a cached) short-lived OAuth2 access token for the FCM
+ * service account. Equivalent to what google-auth-library does, but with no
+ * Node deps — `jose` already ships in this codebase.
+ *
+ * `forceRefresh` bypasses the cache — used by the caller's one-shot retry
+ * when FCM rejects a cached token as unauthenticated (a rotated/revoked SA).
+ */
+async function mintAccessToken(sa: ServiceAccount, opts: { forceRefresh?: boolean } = {}): Promise<string> {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (
+    !opts.forceRefresh &&
+    accessTokenCache &&
+    accessTokenCache.saKey === sa.client_email &&
+    accessTokenCache.expEpochSeconds - ACCESS_TOKEN_REFRESH_SKEW_SECONDS > nowSeconds
+  ) {
+    return accessTokenCache.token;
+  }
+  const { token, expEpochSeconds } = await fetchAccessToken(sa);
+  accessTokenCache = { token, expEpochSeconds, saKey: sa.client_email };
+  return token;
+}
+
+/** Test-only: clear the module-level access-token cache so jest test files
+ *  that reuse the same service account across cases don't leak state. */
+export function __resetFcmAccessTokenCacheForTests(): void {
+  accessTokenCache = null;
 }

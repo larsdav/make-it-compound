@@ -168,15 +168,19 @@ export default async function TransactionsPage({
         .all<{ id: string; full_name: string | null; avatar_r2_key: string | null }>()
     : Promise.resolve({ results: [] as { id: string; full_name: string | null; avatar_r2_key: string | null }[] });
 
+  // `user_id` is selected (not just the txn ids) so the result also answers
+  // "does the CALLER specifically have any pending suggestions" below —
+  // reusing this one query lets the SuggestedTransfersCard attention item
+  // become `known` up front instead of guessing/measuring (see attentionItems).
   const transferPairsPromise = scope.userIds.length > 0
     ? ledgerForUser(userId, env)
         .prepare(
-          `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
+          `SELECT user_id, outflow_txn_id, inflow_txn_id FROM transfer_pairs
            WHERE user_id IN (${scope.userIds.map(() => "?").join(",")}) AND status = 'suggested'`,
         )
         .bind(...scope.userIds)
-        .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>()
-    : Promise.resolve({ results: [] as { outflow_txn_id: string | null; inflow_txn_id: string | null }[] });
+        .all<{ user_id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }>()
+    : Promise.resolve({ results: [] as { user_id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }[] });
 
   const monthsPromise = ledgerForUser(userId, env)
     .prepare(
@@ -280,6 +284,14 @@ export default async function TransactionsPage({
     if (p.outflow_txn_id) suggestedTransferIds.add(p.outflow_txn_id);
     if (p.inflow_txn_id)  suggestedTransferIds.add(p.inflow_txn_id);
   }
+
+  // How many of those suggested pairs belong to the CALLER (not just any
+  // household member) — same status='suggested' filter SuggestedTransfersCard's
+  // own listSuggestedPairs(userId, …) uses, so "> 0 here" exactly predicts
+  // "renders non-null there" without re-querying. Powers the `known` flag on
+  // the suggested-transfers attention item below.
+  const ownSuggestedTransferCount = (transferPairsRes.results ?? [])
+    .filter((p) => p.user_id === userId).length;
 
   // Hydrate join shapes the rendering code expects.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
@@ -480,14 +492,17 @@ export default async function TransactionsPage({
   // render/visibility logic is unchanged; only where/how they're displayed
   // changes.
   //
-  // Four of these five are only ever pushed once the server already knows
-  // they're non-empty (the `if` guard above each push IS the emptiness
-  // check) — so they carry `known: true` and AttentionStack trusts that
-  // outright instead of measuring the DOM, killing the stacked hydration
-  // flash for the common case. SuggestedTransfersCard is the one exception:
-  // it fetches its own data client-side, so its emptiness genuinely isn't
-  // known here — it's left `known` unset and AttentionStack falls back to
-  // measuring it (pre-paint) like before.
+  // Every one of these is only ever pushed once the server already knows
+  // it's non-empty (the `if` guard above each push IS the emptiness check)
+  // — so they all carry `known: true` and AttentionStack trusts that outright
+  // instead of measuring the DOM, killing the stacked hydration flash
+  // entirely on a typical (non-search) page load. SuggestedTransfersCard used
+  // to be the one exception — it's a plain async Server Component (never
+  // client-side, despite what an older version of this comment said), but it
+  // was rendered unconditionally with no cheap way to know ahead of time
+  // whether it'd render anything. `ownSuggestedTransferCount` (derived above
+  // from the transferPairsPromise query this page already issues) closes that
+  // gap for free — no extra D1 round trip — so it's `known` too now.
   const attentionItems: AttentionItem[] = [];
   if (q) {
     // SmartSearchResults streams its results in client-side after mount —
@@ -521,7 +536,18 @@ export default async function TransactionsPage({
       ),
     });
   }
-  attentionItems.push({ key: "suggested-transfers", node: <SuggestedTransfersCard userId={userId} /> });
+  if (ownSuggestedTransferCount > 0) {
+    attentionItems.push({
+      key: "suggested-transfers",
+      known: true,
+      // Still async (its own render does the full pair + txn-detail lookup
+      // via listSuggestedPairs) — but now only invoked when we already know
+      // from the query above that it has something to show, so the common
+      // "no pending suggestions" case skips this component (and its 2
+      // queries) entirely instead of rendering it just to get back null.
+      node: <SuggestedTransfersCard userId={userId} />,
+    });
+  }
   if (topSuggestion) {
     attentionItems.push({
       key: "suggestion-banner",

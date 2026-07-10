@@ -20,11 +20,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   env.KV_CACHE.put.mockResolvedValue(undefined);
   env.AI.run.mockResolvedValue({ response: "  We worked on the emergency fund plan.  " });
-  // Budget not exhausted by default.
-  env.KV_CACHE.get.mockImplementation(async (key: string) => {
-    if (key.startsWith("ai:calls:")) return "0";
-    return null;
-  });
+  // Budget not exhausted by default. The GLOBAL AI-call breaker's counter
+  // moved off KV onto the D1 ops_counters table (perf audit 2026-07-10,
+  // lib/ops-counters.ts) — DB_CORE._stmt.first backs readOpsCounter's
+  // `SELECT count FROM ops_counters WHERE counter_key = ?`.
+  env.DB_CORE._stmt.first.mockResolvedValue({ count: 0 });
 });
 
 describe("generateNoteSummary", () => {
@@ -57,10 +57,7 @@ describe("generateNoteSummary", () => {
   });
 
   it("returns null without an AI call when the daily budget is exhausted", async () => {
-    env.KV_CACHE.get.mockImplementation(async (key: string) => {
-      if (key.startsWith("ai:calls:")) return "999999999";
-      return null;
-    });
+    env.DB_CORE._stmt.first.mockResolvedValue({ count: 999999999 });
     expect(await generateNoteSummary(NOTE, env as never)).toBeNull();
     expect(env.AI.run).not.toHaveBeenCalled();
   });

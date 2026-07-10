@@ -13,7 +13,9 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { isEntitledToApp } from "@/lib/billing/entitlement";
+import { getCachedGateRows, setCachedGateRows, gateForApp, type GateCacheShape } from "@/lib/subscription";
+import { sponsorshipCovers } from "@/schemas/domain/subscription";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { unauthorized, badRequest, forbidden } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { coachDirectoryCacheKey } from "@/lib/coach/directory-cache";
@@ -45,6 +47,104 @@ function splitName(displayName: string): { firstName: string; lastInitial: strin
   };
 }
 
+/**
+ * The /app/*-equivalent gate decision (own sub OR coach bundle OR household
+ * coverage OR sponsored seat), via the SAME 5-min KV gate cache
+ * (sub-gate:<userId>) middleware.ts reads/warms — instead of the
+ * deliberately-uncached `isEntitledToApp` (lib/billing/entitlement.ts), which
+ * re-reads ground truth from D1 on every call by design (background jobs
+ * like the entitlement reaper must see PAST a stale cache — see that file's
+ * header comment). This route doesn't need ground truth, just the same
+ * answer /app/* would give, so the cache — falling back to D1 + backfilling
+ * it on a miss, mirroring middleware's own cache-miss shape — is the correct
+ * (and far cheaper) source.
+ *
+ * NOTE (intentional semantic shift from the old isEntitledToApp call): this
+ * aligns directory access with /app/* access exactly — a sponsored user in
+ * their 14-day grace window, or the founder admin, now passes here the same
+ * way they pass /app/*, rather than isEntitledToApp's stricter, no-grace
+ * churn-teardown check.
+ */
+async function resolveDirectoryGateAllowed(
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+  user: { id: string; email: string },
+): Promise<boolean> {
+  let cached = await getCachedGateRows(env.KV_CACHE, user.id);
+  if (!cached) {
+    const [sub, coachSub, prof, seat] = await Promise.all([
+      env.DB_CORE
+        .prepare("SELECT status, trial_ends_at, current_period_ends_at, plan_tier FROM subscriptions WHERE user_id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at: string | null; plan_tier: "base" | "plus" }>()
+        .catch(() => null),
+      env.DB_CORE
+        .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>()
+        .catch(() => null),
+      env.DB_CORE
+        .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ household_id: string | null }>()
+        .catch(() => null),
+      env.DB_CORE
+        .prepare("SELECT status, ended_at FROM sponsored_seats WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1")
+        .bind(user.id)
+        .first<{ status: string; ended_at: string | null }>()
+        .catch(() => null),
+    ]);
+
+    let householdOwnerSub: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; plan_tier?: "base" | "plus" } | null = null;
+    let isHouseholdMember = false;
+    if (prof?.household_id) {
+      const ownerRow = await env.DB_CORE
+        .prepare(
+          "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial, s.plan_tier AS owner_tier " +
+          "FROM households h LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+          "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+        )
+        .bind(prof.household_id, user.id)
+        .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null; owner_tier: "base" | "plus" | null }>()
+        .catch(() => null);
+      if (ownerRow) {
+        isHouseholdMember = true;
+        householdOwnerSub = ownerRow.owner_status
+          ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial, plan_tier: ownerRow.owner_tier ?? "base" }
+          : null;
+      }
+    }
+
+    cached = {
+      sub,
+      coachSub,
+      householdOwnerSub,
+      isHouseholdMember,
+      sponsorCovered:    seat ? sponsorshipCovers(seat) : false,
+      isSponsoredClient: !!seat,
+    } satisfies GateCacheShape;
+    // Backfill so the next call (this user, any /api/* route consulting the
+    // same cache) hits KV instead of D1 for the rest of the 5-min TTL.
+    // Fire-and-forget — never block the response on the cache write.
+    void setCachedGateRows(env.KV_CACHE, user.id, cached);
+  }
+
+  const allowed = gateForApp(cached.sub, {
+    coachSubscription:          cached.coachSub,
+    householdOwnerSubscription: cached.householdOwnerSub ?? null,
+    isHouseholdMember:          cached.isHouseholdMember ?? false,
+    sponsorCovered:             cached.sponsorCovered ?? false,
+    isSponsoredClient:          cached.isSponsoredClient ?? false,
+  }).allow;
+  if (allowed) return true;
+
+  // Founder-admin bypass — mirrors middleware.ts's /app/* gate and
+  // isEntitledToApp's equivalent override. Only paid when the gate would
+  // otherwise deny (isPlatformAdmin is already cheap for a non-admin email —
+  // it short-circuits before any D1 read — but there's no reason to pay even
+  // that for the common allowed case).
+  return isPlatformAdmin(user, env).catch(() => false);
+}
+
 export async function GET(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
@@ -62,7 +162,10 @@ export async function GET(req: NextRequest) {
   // superseded by the coach plan), household partners, and sponsored clients
   // — while the web page (server component behind middleware) let them
   // through. Mobile hits this route directly, so it must mirror the gate.
-  const entitled = await isEntitledToApp(env, user.id);
+  // Routed through the shared gate KV cache (resolveDirectoryGateAllowed)
+  // rather than the deliberately-uncached isEntitledToApp — see that
+  // function's doc comment.
+  const entitled = await resolveDirectoryGateAllowed(env, user);
   if (!entitled) {
     return forbidden("Active subscription required");
   }

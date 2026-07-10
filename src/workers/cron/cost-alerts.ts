@@ -53,6 +53,7 @@ import { resendPlanLimit } from "@/lib/email/plan-limit";
 import { decryptAccountMask } from "@/lib/encryption";
 import { isEntitledToApp, type OwnSubRow } from "@/lib/billing/entitlement";
 import { allLedgerShards } from "@/lib/db/ledger";
+import { readOpsCounter } from "@/lib/ops-counters";
 import {
   type PlaidCostEnvVars,
   type PlaidCostRates,
@@ -160,6 +161,25 @@ const AI_USAGE_THRESHOLD = 0.80;
 const AI_DAILY_CALL_CAP_DEFAULT = 10_000;
 /** Bound on distinct users scanned per table by detectPlaidProductRatchet. */
 const RATCHET_SCAN_LIMIT = 500;
+/** Bound on households scanned per run by checkHouseholdMargin — ordered by
+ *  aggregate account count DESC (highest-cost households first) before this
+ *  LIMIT, so truncation past this many households drops the cheapest ones,
+ *  never an arbitrary DB-order slice. A log.warn fires at exactly this many
+ *  rows (possible truncation — no silent caps, per repo rule). */
+const HOUSEHOLD_MARGIN_SCAN_LIMIT = 500;
+/** Bound on orphan candidates fetched per run by detectOrphanedPlaidItems.
+ *  No ORDER BY is needed (every candidate gets re-checked regardless of
+ *  rank), but the fetch is still capped so a large backlog can't make the
+ *  per-candidate isEntitledToApp fan-out unbounded. A log.warn fires at
+ *  exactly this many rows (possible truncation — no silent caps). */
+const ORPHAN_CANDIDATES_LIMIT = 300;
+/** Concurrency for the per-candidate isEntitledToApp re-check in
+ *  detectOrphanedPlaidItems. isEntitledToApp is 3-4 sequential D1 queries
+ *  per candidate, so a plain sequential loop over ORPHAN_CANDIDATES_LIMIT
+ *  candidates serializes hundreds of round trips; chunked Promise.all bounds
+ *  concurrent fan-out to DB_CORE instead of either fully sequential (slow)
+ *  or fully parallel (a query storm). */
+const ORPHAN_ENTITLEMENT_CHUNK_SIZE = 10;
 
 function currentPeriodMonth(): string {
   return new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -213,16 +233,35 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
 
 /**
  * Cloudflare Email Sending health + usage (provider split 2026-07-07).
- * Reads the soft KV counters bumped by the consumer's sendQueuedEmail:
+ * Reads the counters bumped by the consumer's sendQueuedEmail:
  * `email_cf_sent:<YYYY-MM>` (digest sends that went out via Cloudflare) and
  * `email_cf_failed:<YYYY-MM-DD>` (Cloudflare failures that fell back to
  * Resend). Two tripwires: 80% of the included 3k/mo quota (informational —
  * overage is only $0.35/1k), and a failure count that means the Cloudflare
  * path is broken and everything is silently riding the Resend fallback.
+ *
+ * TRANSITION (through 2026-08): the write path for both counters moved from
+ * a racy KV get-then-put to the atomic `ops_counters` D1 UPSERT (same key
+ * strings — see lib/ops-counters.ts). The KV value FREEZES at the deploy
+ * that flips the writer; D1 accumulates everything from that point on. These
+ * are accumulating period counters (monthly / daily), so the correct read
+ * during the transition is d1 + legacyKv — SUM, not max — otherwise whatever
+ * volume landed in KV before the cutover silently drops off the count. Drop
+ * the `+ legacyKv` term after 2026-08 once every relevant KV key (45d/3d TTL
+ * — see queue-consumer.ts) has rolled off.
  */
-async function checkCloudflareEmail(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+// Exported for direct unit testing (same rationale as checkHouseholdMargin above) —
+// the D1/legacy-KV transition read (fix #3, perf audit 2026-07-10) is easiest
+// to verify against a mocked CostAlertEnv rather than only through the full
+// checkCostThresholds orchestration.
+export async function checkCloudflareEmail(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   const month = currentPeriodMonth();
-  const sent = Number((await env.KV_CACHE.get(`email_cf_sent:${month}`)) ?? "0");
+  const sentKey = `email_cf_sent:${month}`;
+  const [d1Sent, legacyKvSent] = await Promise.all([
+    readOpsCounter(env.DB_CORE, sentKey),
+    env.KV_CACHE.get(sentKey),
+  ]);
+  const sent = d1Sent + (Number(legacyKvSent ?? "0") || 0);
   const pct = sent / CF_EMAIL_INCLUDED_QUOTA;
   writeMetric(env, "cost.cf_email_sends", { value: sent, value2: Math.round(pct * 100) });
   if (pct >= CF_EMAIL_USAGE_THRESHOLD) {
@@ -235,13 +274,19 @@ async function checkCloudflareEmail(env: CostAlertEnv, alerts: Alert[]): Promise
     });
   }
 
-  const today     = new Date();
-  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
-  const [fToday, fYesterday] = await Promise.all([
-    env.KV_CACHE.get(`email_cf_failed:${today.toISOString().slice(0, 10)}`),
-    env.KV_CACHE.get(`email_cf_failed:${yesterday.toISOString().slice(0, 10)}`),
+  const today        = new Date();
+  const yesterday     = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+  const todayKey      = `email_cf_failed:${today.toISOString().slice(0, 10)}`;
+  const yesterdayKey  = `email_cf_failed:${yesterday.toISOString().slice(0, 10)}`;
+  const [d1Today, d1Yesterday, legacyKvToday, legacyKvYesterday] = await Promise.all([
+    readOpsCounter(env.DB_CORE, todayKey),
+    readOpsCounter(env.DB_CORE, yesterdayKey),
+    env.KV_CACHE.get(todayKey),
+    env.KV_CACHE.get(yesterdayKey),
   ]);
-  const failures = Number(fToday ?? "0") + Number(fYesterday ?? "0");
+  const failures =
+    d1Today     + (Number(legacyKvToday     ?? "0") || 0) +
+    d1Yesterday + (Number(legacyKvYesterday ?? "0") || 0);
   writeMetric(env, "cost.cf_email_failures", { value: failures });
   if (failures >= CF_EMAIL_FAILURES_THRESHOLD) {
     alerts.push({
@@ -362,14 +407,20 @@ export async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): 
        WHERE pi.status = 'active'
          AND p.household_id IS NOT NULL
        GROUP BY p.household_id
-       LIMIT 500`,
+       ORDER BY COUNT(*) DESC
+       LIMIT ?`,
     )
+    .bind(HOUSEHOLD_MARGIN_SCAN_LIMIT)
     .all<{
       household_id: string; owner_status: string | null; owner_plan_tier: string | null;
       invest_accounts: number; other_accounts: number;
     }>();
+  const householdRows = res.results ?? [];
+  if (householdRows.length === HOUSEHOLD_MARGIN_SCAN_LIMIT) {
+    log.warn("household_margin_candidates_truncated", { limit: HOUSEHOLD_MARGIN_SCAN_LIMIT });
+  }
 
-  const negative = (res.results ?? [])
+  const negative = householdRows
     .map((r) => {
       // No resolvable owner sub → conservatively treat as Base (lower net
       // revenue trips the alarm earlier, never later — see docstring above).
@@ -436,14 +487,19 @@ export async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[
          AND NOT EXISTS (
            SELECT 1 FROM plaid_orphaned_items poi
            WHERE poi.plaid_item_id = pi.item_id AND poi.resolved_at IS NULL
-         )`,
+         )
+       LIMIT ?`,
     )
+    .bind(ORPHAN_CANDIDATES_LIMIT)
     .all<{
       plaid_item_id: string; user_id: string; subscription_status: string;
       trial_ends_at: string | null; current_period_ends_at: string | null;
       entitlement_lost_at: string | null;
     }>();
   const candidates = res.results ?? [];
+  if (candidates.length === ORPHAN_CANDIDATES_LIMIT) {
+    log.warn("orphan_candidates_truncated", { limit: ORPHAN_CANDIDATES_LIMIT });
+  }
   if (candidates.length === 0) return;
 
   // A cancelled/paused OWN subscription does NOT make the Item an orphan: the
@@ -455,16 +511,31 @@ export async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[
   // with the reaper's centralized isEntitledToApp — the SAME gate logic — rather
   // than re-deriving entitlement in SQL here, which is exactly the drift
   // checkReaperHealth's note warns against.
+  //
+  // isEntitledToApp is 3-4 sequential D1 queries per candidate, so a plain
+  // sequential loop over up to ORPHAN_CANDIDATES_LIMIT candidates would
+  // serialize hundreds of round trips. Chunk into small concurrent batches
+  // instead — bounded fan-out to DB_CORE rather than fully sequential (slow)
+  // or fully parallel (a query storm). Chunks run in order and each chunk's
+  // Promise.all preserves per-item order, so `orphans` ends up in the same
+  // order as `candidates`.
   const orphans: typeof candidates = [];
-  for (const c of candidates) {
-    const ownSub: OwnSubRow = {
-      status:                 c.subscription_status as OwnSubRow["status"],
-      trial_ends_at:          c.trial_ends_at,
-      current_period_ends_at: c.current_period_ends_at,
-      entitlement_lost_at:    c.entitlement_lost_at,
-    };
-    const entitled = await isEntitledToApp(env, c.user_id, ownSub).catch(() => false);
-    if (!entitled) orphans.push(c);
+  for (let i = 0; i < candidates.length; i += ORPHAN_ENTITLEMENT_CHUNK_SIZE) {
+    const chunk = candidates.slice(i, i + ORPHAN_ENTITLEMENT_CHUNK_SIZE);
+    const entitled = await Promise.all(
+      chunk.map((c) => {
+        const ownSub: OwnSubRow = {
+          status:                 c.subscription_status as OwnSubRow["status"],
+          trial_ends_at:          c.trial_ends_at,
+          current_period_ends_at: c.current_period_ends_at,
+          entitlement_lost_at:    c.entitlement_lost_at,
+        };
+        return isEntitledToApp(env, c.user_id, ownSub).catch(() => false);
+      }),
+    );
+    for (let j = 0; j < chunk.length; j++) {
+      if (!entitled[j]) orphans.push(chunk[j]!);
+    }
   }
 
   writeMetric(env, "cost.plaid_orphans", { value: orphans.length });
@@ -867,25 +938,39 @@ function resolveAiDailyCallCap(env: CostAlertEnv): number {
 /**
  * Workers AI daily-call-cap tripwire. lib/ai/budget.ts is the runtime circuit
  * breaker every AI feature routes through (withAiBudget/withUserBudget) — it
- * tracks a UTC-day KV counter `ai:calls:<YYYY-MM-DD>` against AI_DAILY_CALL_CAP
+ * tracks a UTC-day counter `ai:calls:<YYYY-MM-DD>` against AI_DAILY_CALL_CAP
  * (default 10,000) and silently serves each feature's deterministic fallback
  * once the cap is hit, so nothing breaks at 100%. This check reads that SAME
  * counter/cap (kept in sync by hand — see AI_DAILY_CALL_CAP_DEFAULT's comment)
  * purely to ALERT the admin at 80% utilization on today's OR yesterday's
  * count, so a runaway loop / retry storm / prompt-injection-amplified fan-out
  * is caught before every AI surface degrades for the rest of the day.
+ *
+ * TRANSITION (through 2026-08): the counter's write path moved from a racy
+ * KV get-then-put to the atomic `ops_counters` D1 UPSERT (lib/ai/budget.ts /
+ * lib/ops-counters.ts) — same key strings. The deploy that flips the writer
+ * lands mid-day, so for a day straddling that boundary some calls landed in
+ * the legacy KV key and the rest in D1. Read both per day and take the max —
+ * a conservative "at least this many" floor for what's otherwise a peak-style
+ * gauge (this check already takes max(today, yesterday), not a sum, to catch
+ * a spike). Remove the `, legacyKv` term after 2026-08 once the KV keys (25h
+ * TTL) have fully rolled off.
  */
 // Exported for direct unit testing (same rationale as checkHouseholdMargin above).
 export async function checkAiUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   const cap = resolveAiDailyCallCap(env);
   const today     = new Date();
   const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
-  const [todayRaw, yesterdayRaw] = await Promise.all([
-    env.KV_CACHE.get(aiCallsCounterKey(today)),
-    env.KV_CACHE.get(aiCallsCounterKey(yesterday)),
+  const todayKey     = aiCallsCounterKey(today);
+  const yesterdayKey = aiCallsCounterKey(yesterday);
+  const [d1Today, d1Yesterday, legacyKvToday, legacyKvYesterday] = await Promise.all([
+    readOpsCounter(env.DB_CORE, todayKey),
+    readOpsCounter(env.DB_CORE, yesterdayKey),
+    env.KV_CACHE.get(todayKey),
+    env.KV_CACHE.get(yesterdayKey),
   ]);
-  const todayCount     = parseInt(todayRaw     ?? "0", 10) || 0;
-  const yesterdayCount = parseInt(yesterdayRaw ?? "0", 10) || 0;
+  const todayCount     = Math.max(d1Today,     parseInt(legacyKvToday     ?? "0", 10) || 0);
+  const yesterdayCount = Math.max(d1Yesterday, parseInt(legacyKvYesterday ?? "0", 10) || 0);
   const peak = Math.max(todayCount, yesterdayCount);
   const pct  = cap > 0 ? peak / cap : 0;
   writeMetric(env, "cost.ai_calls", { value: peak, value2: Math.round(pct * 100) });

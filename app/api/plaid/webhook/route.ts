@@ -22,9 +22,14 @@ import { createPlaidClient, callPlaid } from "@/lib/plaid";
 import { detectPlaidWebhookTamper } from "@/lib/anomaly";
 import { writeAuditLog } from "@/lib/audit";
 import { validateResponse } from "@/lib/validate";
-import { plaidVerificationKeySchema } from "@/schemas/plaid";
+import { plaidVerificationKeySchema, type PlaidVerificationKey } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 import { recordWebhookEvent } from "@/lib/queue/webhook-events";
+import {
+  getCachedWebhookVerificationKey,
+  setCachedWebhookVerificationKey,
+  invalidateCachedWebhookVerificationKey,
+} from "@/lib/plaid/webhook-jwk-cache";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { getClientIp } from "@/lib/request";
@@ -74,19 +79,47 @@ async function verifyPlaidSignature(
     const { kid } = JSON.parse(headerJson) as { kid?: string };
     if (!kid) return { valid: false, reason: "missing_kid_in_jwt" };
 
-    const { data: keyData } = await callPlaid(() =>
-      plaid.webhookVerificationKeyGet({ key_id: kid })
-    );
-    const validated = validateResponse(keyData, plaidVerificationKeySchema, { throwOnFail: false });
-    const publicKey = await importJWK(
-      validated.key as Parameters<typeof importJWK>[0],
-      validated.key.alg as string,
-    );
-
-    const { payload } = await jwtVerify(token, publicKey, { maxTokenAge: "5 minutes" });
-    const claimedHash = (payload as Record<string, unknown>).request_body_sha256 as string | undefined;
     const bodyHash = await sha256Hex(rawBody);
 
+    // Plaid recommends caching the verification key by kid — keys rotate
+    // rarely, so fetching on every single webhook delivery is wasted work
+    // (see lib/plaid/webhook-jwk-cache.ts).
+    const fetchKey = async (): Promise<PlaidVerificationKey> => {
+      const { data: keyData } = await callPlaid(() =>
+        plaid.webhookVerificationKeyGet({ key_id: kid })
+      );
+      return validateResponse(keyData, plaidVerificationKeySchema, { throwOnFail: false });
+    };
+    const verifySignature = async (validated: PlaidVerificationKey): Promise<Record<string, unknown>> => {
+      const publicKey = await importJWK(
+        validated.key as Parameters<typeof importJWK>[0],
+        validated.key.alg as string,
+      );
+      const { payload } = await jwtVerify(token, publicKey, { maxTokenAge: "5 minutes" });
+      return payload as Record<string, unknown>;
+    };
+
+    let payload: Record<string, unknown>;
+    const cached = getCachedWebhookVerificationKey(kid);
+    if (cached) {
+      try {
+        payload = await verifySignature(cached);
+      } catch {
+        // Cached key failed signature verification — the rotation edge.
+        // Drop it and refetch once before giving up; a second failure
+        // propagates to the outer catch below.
+        invalidateCachedWebhookVerificationKey(kid);
+        const fresh = await fetchKey();
+        setCachedWebhookVerificationKey(kid, fresh);
+        payload = await verifySignature(fresh);
+      }
+    } else {
+      const fresh = await fetchKey();
+      setCachedWebhookVerificationKey(kid, fresh);
+      payload = await verifySignature(fresh);
+    }
+
+    const claimedHash = payload.request_body_sha256 as string | undefined;
     if (claimedHash !== bodyHash) return { valid: false, reason: "body_hash_mismatch" };
     return { valid: true, bodyHash, token };
   } catch (err) {

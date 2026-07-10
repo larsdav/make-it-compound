@@ -29,7 +29,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Resend } from "resend";
-import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { markEmailSuppressed } from "@/lib/email/bounce-suppression";
 import { removeMarketingContact } from "@/lib/marketing/audience";
@@ -47,16 +46,22 @@ const log = logger.child({ module: "api.webhooks.resend" });
  * skipped, and any failure just leaves the local toggle until the next change.
  */
 /**
- * Resolve an app user id from an email. Primary path is an INDEXED D1 lookup:
+ * Resolve an app user id from an email via an INDEXED D1 lookup:
  * `WHERE LOWER(email) = ?` is satisfied by the EXPRESSION index
  * idx_profiles_email_lower ON profiles(LOWER(email)) (migration 0123), so it
  * seeks rather than scans and has no row ceiling. (A plain index on the raw
  * column — idx_profiles_email, migration 0073 — cannot serve a LOWER(email)
  * predicate; before 0123 this query fell back to a full table scan of
- * profiles.) Falls back to the Supabase admin listUsers scan only on a miss
- * (covers the brief lag between a Supabase email change and the user's next
- * login). The bare scan that this replaces loaded up to 1000 users into memory
- * on EVERY webhook event and silently broke past 1000 users.
+ * profiles.)
+ *
+ * No Supabase admin `listUsers()` fallback (removed 2026-07-10): that scan is
+ * capped at `perPage:1000` — Supabase's own page ceiling — and reading page 1
+ * only silently reintroduced the exact >1000-user cap this indexed lookup was
+ * built to fix (the bug the D1 index itself replaced, now hiding one call
+ * deeper). A miss or lookup error here returns null; the only caller
+ * (`reconcileMarketingPrefs`) already treats null as "newsletter-only
+ * subscriber — no local prefs to sync" and returns early, so this degrades
+ * gracefully instead of silently mis-scanning past the 1000th user.
  */
 async function resolveUserIdByEmail(
   db: import("@cloudflare/workers-types").D1Database,
@@ -68,15 +73,9 @@ async function resolveUserIdByEmail(
       .prepare("SELECT id FROM profiles WHERE LOWER(email) = ? LIMIT 1")
       .bind(lower)
       .first<{ id: string }>();
-    if (row?.id) return row.id;
-  } catch {
-    // fall through to the admin scan
-  }
-  try {
-    const admin = createAdminClient();
-    const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
-    return users.find((u) => u.email?.toLowerCase() === lower)?.id ?? null;
-  } catch {
+    return row?.id ?? null;
+  } catch (err) {
+    log.warn("resolve_user_id_by_email_failed", { err });
     return null;
   }
 }

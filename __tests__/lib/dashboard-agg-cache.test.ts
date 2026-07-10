@@ -112,4 +112,23 @@ describe("invalidateDashboardAggCaches", () => {
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-cf:${USER_A}:${month}`);
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-prevagg:${USER_A}:${month}`);
   });
+
+  // 2026-07-10 perf fix: invalidateRecurringCaches (lib/recurring.ts) resolves
+  // the household scope ONCE and threads it into this function via a new
+  // optional third parameter, instead of every downstream invalidator
+  // re-resolving getHouseholdReadScope for the identical answer. Backward
+  // compatible — the test above (no scope passed) still resolves its own.
+  it("uses a pre-resolved scope directly and skips getHouseholdReadScope entirely when one is passed", async () => {
+    await invalidateDashboardAggCaches(USER_A, env as never, hhScope);
+    expect(mockGetScope).not.toHaveBeenCalled();
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-cf:hh:${HID}:${month}`);
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-prevagg:hh:${HID}:${month}`);
+  });
+
+  it("falls back to resolving its own scope when the third argument is omitted", async () => {
+    mockGetScope.mockResolvedValue(hhScope);
+    await invalidateDashboardAggCaches(USER_A, env as never);
+    expect(mockGetScope).toHaveBeenCalledTimes(1);
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-cf:hh:${HID}:${month}`);
+  });
 });

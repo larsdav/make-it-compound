@@ -30,6 +30,7 @@ jest.mock("@/lib/analytics/metric", () => ({
 import {
   checkHouseholdMargin,
   checkAiUsage,
+  checkCloudflareEmail,
   detectPlaidProductRatchet,
 } from "@/src/workers/cron/cost-alerts";
 import {
@@ -126,6 +127,72 @@ describe("checkHouseholdMargin — tier-aware margin check", () => {
   });
 });
 
+// checkHouseholdMargin's candidate query lost its unordered LIMIT 500 (perf
+// audit 2026-07-10, cost-alerts.ts fix #5): truncation past that many
+// households now drops the CHEAPEST ones (ORDER BY account count DESC),
+// never an arbitrary DB-order slice, and logs a warning at exactly the limit
+// so a truncation is never silent.
+describe("checkHouseholdMargin — scan-limit ordering + truncation warning", () => {
+  it("orders the candidate query by account count DESC before the LIMIT", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      results: [
+        { household_id: "h1", owner_status: "active", owner_plan_tier: "base", invest_accounts: 0, other_accounts: 1 },
+      ],
+      meta: {}, success: true,
+    });
+
+    await checkHouseholdMargin(env as any, []);
+
+    const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls[0]?.[0] as string;
+    expect(sql).toMatch(/ORDER BY COUNT\(\*\) DESC/);
+    expect(sql).toMatch(/LIMIT \?/);
+    // Bound scan limit (HOUSEHOLD_MARGIN_SCAN_LIMIT in cost-alerts.ts, not exported).
+    expect(env.DB_CORE._stmt.bind).toHaveBeenCalledWith(500);
+  });
+
+  it("warns when exactly the scan limit (500) rows come back — possible truncation", async () => {
+    const env = createMockEnv();
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      household_id: `h-${i}`, owner_status: "active", owner_plan_tier: "base",
+      invest_accounts: 0, other_accounts: 1, // cheap — won't itself trip the margin alert
+    }));
+    env.DB_CORE._stmt.all.mockResolvedValue({ results: rows, meta: {}, success: true });
+
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await checkHouseholdMargin(env as any, []);
+      const warned = warnSpy.mock.calls.some(
+        (c) => typeof c[0] === "string" && c[0].includes("household_margin_candidates_truncated"),
+      );
+      expect(warned).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not warn when rows come back under the scan limit", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      results: [
+        { household_id: "h1", owner_status: "active", owner_plan_tier: "base", invest_accounts: 0, other_accounts: 1 },
+      ],
+      meta: {}, success: true,
+    });
+
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await checkHouseholdMargin(env as any, []);
+      const warned = warnSpy.mock.calls.some(
+        (c) => typeof c[0] === "string" && c[0].includes("household_margin_candidates_truncated"),
+      );
+      expect(warned).toBe(false);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
 // ── checkAiUsage ──────────────────────────────────────────────────────────────
 
 describe("checkAiUsage — Workers AI daily-call-cap tripwire", () => {
@@ -190,6 +257,144 @@ describe("checkAiUsage — Workers AI daily-call-cap tripwire", () => {
     await checkAiUsage(env as any, alerts);
 
     expect(alerts).toHaveLength(0);
+  });
+
+  // TRANSITION coverage (cost-alerts.ts fix #2, perf audit 2026-07-10): the
+  // GLOBAL ai:calls:<date> counter's write path moved from KV to the atomic
+  // ops_counters D1 table (lib/ai/budget.ts). checkAiUsage now reads BOTH
+  // stores per day and takes the max, so the alert can't go quiet mid-deploy.
+  it("uses the D1 (ops_counters) count when it exceeds the legacy KV count", async () => {
+    const env = createMockEnv();
+    // Promise.all evaluates array elements left-to-right, so each entry's
+    // synchronous prelude (readOpsCounter's `.prepare().bind()`) runs in
+    // declared order before any awaits resolve — D1-today is called before
+    // D1-yesterday, so mockResolvedValueOnce order matches call order (same
+    // pattern the detectPlaidProductRatchet tests above rely on).
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce({ count: 9000 }) // D1 today
+      .mockResolvedValueOnce({ count: 0 });   // D1 yesterday
+    mockAiCounters(env, "100", "0"); // legacy KV today/yesterday — much lower
+
+    const alerts: any[] = [];
+    await checkAiUsage(env as any, alerts);
+
+    // D1's 9000 wins over KV's 100 for today → 90% of the 10k default cap.
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].observed).toBeCloseTo(0.9);
+  });
+
+  it("falls back to the legacy KV count when D1 has no row yet (mid-transition)", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.first.mockResolvedValue(null); // no ops_counters rows yet
+    mockAiCounters(env, "8500", "0");
+
+    const alerts: any[] = [];
+    await checkAiUsage(env as any, alerts);
+
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].observed).toBeCloseTo(0.85);
+  });
+
+  it("reads the D1 counter keyed on the same date strings as the KV keys", async () => {
+    const env = createMockEnv();
+    mockAiCounters(env, "0", "0");
+
+    await checkAiUsage(env as any, []);
+
+    const today     = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const boundKeys = (env.DB_CORE._stmt.bind as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(boundKeys).toEqual(expect.arrayContaining([`ai:calls:${today}`, `ai:calls:${yesterday}`]));
+  });
+});
+
+// ── checkCloudflareEmail ──────────────────────────────────────────────────────
+//
+// The email_cf_sent / email_cf_failed counters' WRITE path is moving from KV
+// to the atomic ops_counters D1 table in a concurrent change (queue-consumer.ts,
+// same key strings). These tests exercise the READ side (cost-alerts.ts fix
+// #3): unlike checkAiUsage's peak-style max(), these are ACCUMULATING period
+// counters (monthly / daily), so the correct transition read is
+// d1Value + legacyKvValue — a SUM, not a max — since the KV value freezes
+// (doesn't reset to 0) at the deploy that flips the writer.
+
+describe("checkCloudflareEmail — D1 + legacy-KV transition read (SUM)", () => {
+  const month        = new Date().toISOString().slice(0, 7);
+  const todayStr      = new Date().toISOString().slice(0, 10);
+  const yesterdayStr  = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  /** KV_CACHE.get receives the key directly, so a simple by-key stub is
+   *  enough (unlike the D1 side, which needs mockResolvedValueOnce chaining
+   *  keyed on call order — see the checkAiUsage tests above). */
+  function mockKvByKey(env: ReturnType<typeof createMockEnv>, values: Record<string, string | null>) {
+    (env.KV_CACHE.get as jest.Mock).mockImplementation((key: string) =>
+      Promise.resolve(key in values ? values[key] : null),
+    );
+  }
+
+  it("sums D1 + legacy KV for the monthly sent quota", async () => {
+    const env = createMockEnv();
+    // Call order inside checkCloudflareEmail: D1-sent is the only D1 read in
+    // the first (sent-quota) Promise.all block.
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({ count: 500 }); // D1 sent
+    mockKvByKey(env, { [`email_cf_sent:${month}`]: "2600" });      // frozen at cutover
+
+    const alerts: any[] = [];
+    await checkCloudflareEmail(env as any, alerts);
+
+    const usageAlert = alerts.find((a) => a.metric === "cf_email_usage_pct");
+    expect(usageAlert).toBeDefined();
+    // 500 (D1) + 2,600 (KV) = 3,100 sent vs the 3,000 included quota ≈ 103.3%.
+    expect(usageAlert!.observed).toBeCloseTo(3100 / 3000, 3);
+  });
+
+  it("does not fire the usage tripwire on D1-only volume just under the 80% threshold (steady state, KV empty)", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({ count: 2399 }); // just under 80% of 3,000
+    mockKvByKey(env, {}); // no legacy KV value at all
+
+    const alerts: any[] = [];
+    await checkCloudflareEmail(env as any, alerts);
+
+    expect(alerts.some((a) => a.metric === "cf_email_usage_pct")).toBe(false);
+  });
+
+  it("sums D1 + legacy KV across both days for the failure tripwire", async () => {
+    const env = createMockEnv();
+    // Call order: D1-sent, D1-failed-today, D1-failed-yesterday.
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce({ count: 0 }) // D1 sent (irrelevant here)
+      .mockResolvedValueOnce({ count: 4 }) // D1 failed today
+      .mockResolvedValueOnce({ count: 3 }); // D1 failed yesterday
+    mockKvByKey(env, {
+      [`email_cf_failed:${todayStr}`]:     "2", // frozen at cutover
+      [`email_cf_failed:${yesterdayStr}`]: "1",
+    });
+
+    const alerts: any[] = [];
+    await checkCloudflareEmail(env as any, alerts);
+
+    // (4 D1 + 2 KV) today + (3 D1 + 1 KV) yesterday = 10 — at the threshold.
+    const failureAlert = alerts.find((a) => a.metric === "cf_email_failures");
+    expect(failureAlert).toBeDefined();
+    expect(failureAlert!.observed).toBe(10);
+  });
+
+  it("does not fire the failure tripwire when the summed count is under threshold", async () => {
+    const env = createMockEnv();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 2 })
+      .mockResolvedValueOnce({ count: 1 });
+    mockKvByKey(env, {
+      [`email_cf_failed:${todayStr}`]:     "1",
+      [`email_cf_failed:${yesterdayStr}`]: "0",
+    });
+
+    const alerts: any[] = [];
+    await checkCloudflareEmail(env as any, alerts);
+
+    expect(alerts.some((a) => a.metric === "cf_email_failures")).toBe(false);
   });
 });
 

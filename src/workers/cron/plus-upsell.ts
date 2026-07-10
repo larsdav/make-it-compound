@@ -27,9 +27,9 @@
  * founder anyway). Deletion-scheduled and product_updates-unsubscribed users
  * are excluded with the standard gates.
  *
- * Ledger probe cost: one indexed point query per base-tier candidate per run
- * (idx_account_holdings_account has a user_id prefix), via ledgerForUser —
- * never env.DB_LEDGER directly (sharding seam rule, lib/db/ledger.ts).
+ * Ledger probe cost: one indexed point query per base-tier candidate, via
+ * ledgerForUser — never env.DB_LEDGER directly (sharding seam rule,
+ * lib/db/ledger.ts).
  *
  * Delivery: `type:"plus_upsell"` through the standard sendQueuedEmail
  * pipeline (USER_DRIP_TYPES — marketing safeguards + the profiles
@@ -37,6 +37,16 @@
  * `email_sent:plus_upsell:<email>:`). Body in
  * lib/email/templates/plus-upsell.ts (pricing from pricing-constants, never
  * hard-coded).
+ *
+ * Producer/consumer split (2026-07-10 perf audit): this used to keyset-
+ * paginate `pickCandidates` INLINE — the `for (;;)` scan loop pulled
+ * successive 200-row pages and ran the per-candidate dedup/angle/send/insert
+ * work for EVERY row of EVERY page within the SAME cron invocation, so a
+ * base-tier cohort of a few hundred users could exceed the consumer worker's
+ * ~1,000-subrequest-per-invocation ceiling. The producer (`runPlusUpsellCron`)
+ * now only scans ids + enqueues; `plusUpsellOneUser` runs the exact
+ * per-candidate body (dedup check, angle selection, send, dedup insert) in
+ * the fanout consumer, one user at a time.
  */
 
 import type { D1Database, Queue } from "@cloudflare/workers-types";
@@ -45,6 +55,7 @@ import {
   PLUS_UPSELL_SUBJECTS,
   type PlusUpsellAngle,
 } from "@/lib/email/templates/plus-upsell";
+import { scanAndEnqueue } from "./fanout-producer";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.plus-upsell" });
@@ -55,16 +66,13 @@ export interface PlusUpsellEnv {
    *  the ledgerForUser seam for the manual-holdings signal. */
   DB_LEDGER:   D1Database;
   EMAIL_QUEUE: Queue<unknown>;
+  FANOUT_QUEUE?: Queue<unknown>;
 }
 
-const PAGE = 200;
-
-interface Candidate {
-  user_id:   string;
-  full_name: string | null;
-  /** 1 when the user has a property account that is NOT auto-synced (AVM). */
-  has_manual_property: number;
-}
+/** Producer page size — ids per keyset-pagination scan. The expensive
+ *  per-user work (angle detection + send) runs later in the fanout
+ *  consumer, so this just bounds the producer's own result-set size. */
+const SCAN_PAGE = 1_000;
 
 async function alreadySent(db: D1Database, userId: string): Promise<boolean> {
   // Once EVER per user across BOTH angles — the LIKE matches any
@@ -95,19 +103,31 @@ async function hasManualHoldings(env: PlusUpsellEnv, userId: string): Promise<bo
   return !!row;
 }
 
-async function pickCandidates(env: PlusUpsellEnv, cursor: string): Promise<Candidate[]> {
-  // Base tier in scan form (mirrors lib/billing/tier.ts): granting own sub +
-  // plan_tier='base', minus household members inheriting the owner's Plus.
-  // The owner-Plus exclusion is a NOT EXISTS (never a LEFT-JOIN NOT(...) —
-  // NULL-propagation would silently drop every non-household user).
+/** Manual-property probe (compound-core): a property account the user
+ *  values by hand (AVM auto-sync off). Only checked when the investments
+ *  signal is absent — mirrors the original angle-preference short-circuit. */
+async function hasManualProperty(env: PlusUpsellEnv, userId: string): Promise<boolean> {
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT 1 AS hit FROM accounts a
+       WHERE a.user_id = ? AND a.subtype = 'property' AND a.home_value_auto_sync = 0
+       LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ hit: number }>();
+  return !!row;
+}
+
+/**
+ * Base tier in scan form (mirrors lib/billing/tier.ts): granting own sub +
+ * plan_tier='base', minus household members inheriting the owner's Plus.
+ * The owner-Plus exclusion is a NOT EXISTS (never a LEFT-JOIN NOT(...) —
+ * NULL-propagation would silently drop every non-household user).
+ */
+async function pickCandidateIds(env: PlusUpsellEnv, cursor: string, limit: number): Promise<string[]> {
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT p.id AS user_id, p.full_name,
-              EXISTS (
-                SELECT 1 FROM accounts a
-                WHERE a.user_id = p.id AND a.subtype = 'property'
-                  AND a.home_value_auto_sync = 0
-              ) AS has_manual_property
+      `SELECT p.id AS user_id
        FROM profiles p
        JOIN subscriptions s ON s.user_id = p.id
        LEFT JOIN notification_preferences np ON np.user_id = p.id
@@ -126,67 +146,77 @@ async function pickCandidates(env: PlusUpsellEnv, cursor: string): Promise<Candi
        ORDER BY p.id
        LIMIT ?`,
     )
-    .bind(cursor, PAGE)
-    .all<Candidate>();
-  return results ?? [];
+    .bind(cursor, limit)
+    .all<{ user_id: string }>();
+  return (results ?? []).map((r) => r.user_id);
 }
 
+/**
+ * Detect the strongest Plus-demand angle + send the once-ever upsell for one
+ * user. Runs in the fanout consumer. The dedup INSERT is written AFTER a
+ * successful enqueue, so a thrown error (queue down, D1 blip) leaves no
+ * dedup row and the message retries via the fanout queue.
+ */
+export async function plusUpsellOneUser(userId: string, env: PlusUpsellEnv): Promise<void> {
+  if (await alreadySent(env.DB_CORE, userId)) return;
+
+  // Strongest angle present: manual holdings (recurring manual-entry pain)
+  // beats a manually-valued property. Neither → no demand signal → not a
+  // candidate this run (stateless, re-evaluated next Tuesday via the
+  // producer's unchanged eligibility scan).
+  const angle: PlusUpsellAngle | null = (await hasManualHoldings(env, userId))
+    ? "investments"
+    : (await hasManualProperty(env, userId))
+      ? "property"
+      : null;
+  if (!angle) return;
+
+  const profile = await env.DB_CORE
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ full_name: string | null }>();
+  const firstName = (profile?.full_name?.split(" ")[0] ?? "there").trim() || "there";
+
+  await env.EMAIL_QUEUE.send({
+    type:      "plus_upsell",
+    userId,
+    firstName,
+    angle,
+  });
+
+  // Producer-side once-ever dedup marker, written after the enqueue. The
+  // angle is recorded in the subject for support/analytics, but alreadySent's
+  // LIKE ignores it — one email ever, not one per angle.
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO notification_log
+         (id, user_id, notification_type, sent_at, email_subject)
+       VALUES (?, ?, 'reengagement', ?, ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      userId,
+      new Date().toISOString(),
+      `plus_upsell:${angle}:${PLUS_UPSELL_SUBJECTS[angle]}`,
+    )
+    .run();
+}
+
+/**
+ * Producer: keyset-scan every base-tier candidate and enqueue one
+ * `plus_upsell` fanout message each. Angle detection + send + dedup all run
+ * in the consumer via plusUpsellOneUser.
+ */
 export async function runPlusUpsellCron(env: PlusUpsellEnv): Promise<void> {
-  // Keyset-paginate by user id until a short page (winback pattern).
-  let cursor = "";
-  let sent = 0;
-  for (;;) {
-    const candidates = await pickCandidates(env, cursor);
-    if (candidates.length === 0) break;
-    for (const c of candidates) {
-      try {
-        if (await alreadySent(env.DB_CORE, c.user_id)) continue;
-
-        // Strongest angle present: manual holdings (recurring manual-entry
-        // pain) beats a manually-valued property. Neither → no demand
-        // signal → not a candidate this run (stateless, re-evaluated weekly).
-        const angle: PlusUpsellAngle | null = (await hasManualHoldings(env, c.user_id))
-          ? "investments"
-          : c.has_manual_property === 1
-            ? "property"
-            : null;
-        if (!angle) continue;
-
-        const firstName = (c.full_name?.split(" ")[0] ?? "there").trim() || "there";
-
-        await env.EMAIL_QUEUE.send({
-          type:      "plus_upsell",
-          userId:    c.user_id,
-          firstName,
-          angle,
-        });
-
-        // Producer-side once-ever dedup marker, written after the enqueue.
-        // The angle is recorded in the subject for support/analytics, but the
-        // alreadySent LIKE ignores it — one email ever, not one per angle.
-        await env.DB_CORE
-          .prepare(
-            `INSERT INTO notification_log
-               (id, user_id, notification_type, sent_at, email_subject)
-             VALUES (?, ?, 'reengagement', ?, ?)`,
-          )
-          .bind(
-            crypto.randomUUID(),
-            c.user_id,
-            new Date().toISOString(),
-            `plus_upsell:${angle}:${PLUS_UPSELL_SUBJECTS[angle]}`,
-          )
-          .run();
-
-        sent++;
-      } catch (err) {
-        // Per-user isolation — one failure never aborts the run; the dedup
-        // row was not written, so next week's run retries.
-        log.error("plus_upsell_failed", { userId: c.user_id, err });
-      }
-    }
-    if (candidates.length < PAGE) break;
-    cursor = candidates[candidates.length - 1]!.user_id;
+  if (!env.FANOUT_QUEUE) {
+    log.error("no_fanout_queue", {});
+    return;
   }
-  log.info("plus_upsell_complete", { sent });
+  const enqueued = await scanAndEnqueue(
+    env.FANOUT_QUEUE,
+    (cursor, limit) => pickCandidateIds(env, cursor, limit),
+    (userId) => ({ kind: "plus_upsell", userId }),
+    SCAN_PAGE,
+  );
+  log.info("plus_upsell_enqueued", { count: enqueued });
 }

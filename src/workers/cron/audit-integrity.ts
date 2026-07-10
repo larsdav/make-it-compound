@@ -13,13 +13,22 @@
  * re-alerts once per day (KV-deduped on the date) until the chain is clean
  * again, so an investigator keeps getting nagged until it's resolved.
  *
- * The verification is read-only. It walks the ENTIRE 90-day D1 hot window each
- * run — keyset-paginated by (created_at, id) — so a targeted edit/deletion of a
- * RECENT row is caught next-day, not weeks later when it finally ages into an
- * oldest-N slice. A per-run row ceiling (MAX_ROWS) bounds CPU/memory; if the hot
- * window ever exceeds it, the run verifies the oldest MAX_ROWS and fires a
- * distinct COVERAGE alert so the gap is loud, never silent. The result is also
- * stashed in KV for the /admin dashboard.
+ * The verification is read-only. Each run walks a SLICE of the 90-day D1 hot
+ * window — keyset-paginated by (created_at, id) — bounded by two per-run
+ * caps (PAGE_SIZE per D1 query, MAX_ROWS total). A per-run row ceiling alone
+ * used to mean the scan restarted from cursor="" (oldest row) EVERY run: once
+ * the hot window grew past MAX_ROWS (roughly ~555 audit rows/day), the run
+ * always re-verified the same oldest slice and the newest days were NEVER
+ * chain-checked. The scan cursor is now persisted in KV across runs
+ * (2026-07-10 perf audit) — a run resumes exactly where the previous one
+ * stopped, and once a full lap reaches the end of the window the cursor
+ * wraps back to the start, so coverage cycles through the ENTIRE window over
+ * multiple days instead of stalling on the oldest slice forever. When the
+ * ceiling truncates a run before it reaches the end of the window, the
+ * `audit_chain_scan_truncated` alert now reads as a per-cycle-lag signal
+ * (today's slice didn't finish the lap, not "the newest rows are
+ * permanently unverified") rather than a coverage dead end. The result is
+ * also stashed in KV for the /admin dashboard.
  */
 
 import type { D1Database, KVNamespace, R2Bucket } from "@cloudflare/workers-types";
@@ -56,18 +65,48 @@ export interface AuditIntegrityEnv {
   EMAIL_SEND?:        CloudflareEmailSender;
 }
 
-// Full-window scan. audit_log is archived at 90 days (AUDIT_RETENTION_DAYS), so
-// the D1 hot window is the last ~90 days; we walk ALL of it in (created_at, id)
-// order, not just the oldest slice. Two safety bounds keep one cron invocation
-// from blowing the worker's CPU/memory budget:
+// audit_log is archived at 90 days (AUDIT_RETENTION_DAYS), so the D1 hot
+// window is the last ~90 days; the KV-persisted cursor (see the file header)
+// walks it in (created_at, id) order across as many runs as it takes to
+// complete a lap. Two safety bounds keep one cron invocation from blowing
+// the worker's CPU/memory budget:
 //   • PAGE_SIZE — rows per D1 query (keeps each result set small).
-//   • MAX_ROWS  — hard ceiling on rows accumulated + hashed per run. Sized to
-//     cover the realistic hot window with headroom; if the window ever exceeds
-//     it the run verifies the oldest MAX_ROWS and fires a COVERAGE alert
-//     (windowComplete:false). Raising the ceiling or moving to a multi-day KV
-//     cursor is the durable follow-up when that alert starts firing.
+//   • MAX_ROWS  — hard ceiling on rows accumulated + hashed per run. When a
+//     run's slice hits this ceiling before reaching the end of the window,
+//     it fires a COVERAGE alert (windowComplete:false) — a per-cycle-lag
+//     signal, not a permanent gap, since the NEXT run resumes from the
+//     persisted cursor instead of restarting at the oldest row. Raising the
+//     ceiling shortens how many days a lap takes for a given hot-window size.
 const PAGE_SIZE = 5_000;
 const MAX_ROWS  = 50_000;
+
+/** KV key for the cross-run keyset cursor (see the file header). Value is
+ *  `"<created_at> <id>"`, or absent/empty for "start of window". */
+const CURSOR_KV_KEY = "audit:integrity_cursor";
+/** Bounds how long an idle cursor lingers in KV. Every clean daily run
+ *  overwrites it well inside this window; this only guards against an
+ *  abandoned cursor surviving indefinitely if the cron is ever retired. */
+const CURSOR_TTL_SECONDS = 60 * 60 * 24 * 120;
+
+interface StoredCursor { createdAt: string; id: string }
+
+async function loadCursor(kv: KVNamespace): Promise<StoredCursor> {
+  try {
+    const raw = await kv.get(CURSOR_KV_KEY);
+    if (!raw) return { createdAt: "", id: "" };
+    const [createdAt = "", id = ""] = raw.split(" ");
+    return { createdAt, id };
+  } catch (err) {
+    log.warn("cursor_read_failed", { err });
+    return { createdAt: "", id: "" };
+  }
+}
+
+async function saveCursor(kv: KVNamespace, cursor: StoredCursor): Promise<void> {
+  await kv
+    .put(CURSOR_KV_KEY, `${cursor.createdAt} ${cursor.id}`, { expirationTtl: CURSOR_TTL_SECONDS })
+    .catch((err) => log.warn("cursor_write_failed", { err }));
+}
 
 export async function checkAuditChainIntegrity(
   env: AuditIntegrityEnv,
@@ -76,14 +115,18 @@ export async function checkAuditChainIntegrity(
   const maxRows  = opts.maxRows  ?? MAX_ROWS;
   const pageSize = opts.pageSize ?? PAGE_SIZE;
   try {
-    // Keyset-paginate the ENTIRE hot window in (created_at, id) order. The id
-    // tiebreak makes the cursor a stable total order even when many rows share
-    // a created_at; verifyAuditChainRows is order-independent (it validates
-    // membership in a branching DAG), so the tiebreak is purely for correct
-    // pagination — it does not affect which rows are flagged.
+    // Keyset-paginate a SLICE of the hot window in (created_at, id) order,
+    // resuming from the cursor persisted by the previous run (empty/missing
+    // = start of window). The id tiebreak makes the cursor a stable total
+    // order even when many rows share a created_at; verifyAuditChainRows is
+    // order-independent (it validates membership in a branching DAG, and
+    // explicitly trusts the FIRST row's prev_hash as a window boundary — the
+    // same mechanism that already tolerates the 90-day archive cutoff), so a
+    // resumed slice verifies exactly as soundly as a from-scratch scan.
     const results: AuditChainRow[] = [];
-    let cursorCreatedAt = "";
-    let cursorId        = "";
+    const startCursor = await loadCursor(env.KV_CACHE);
+    let cursorCreatedAt = startCursor.createdAt;
+    let cursorId        = startCursor.id;
     let truncated       = false;
     for (;;) {
       const remaining = maxRows - results.length;
@@ -121,6 +164,18 @@ export async function checkAuditChainIntegrity(
         break;
       }
     }
+
+    // Persist the cursor for the NEXT run: truncated (hit the ceiling before
+    // reaching the end of the window) → resume exactly where this run
+    // stopped, so the backlog drains forward through the window over
+    // subsequent days instead of re-verifying the same slice every run.
+    // Reached the end of the window (not truncated) → wrap to the start so
+    // the next lap re-covers the whole window again (a completed lap; not
+    // just "caught up once").
+    await saveCursor(
+      env.KV_CACHE,
+      truncated ? { createdAt: cursorCreatedAt, id: cursorId } : { createdAt: "", id: "" },
+    );
 
     const { ok: chainOk, broken } = await verifyAuditChainRows(results);
     const checkedAt = new Date().toISOString();
@@ -279,23 +334,32 @@ async function deliverAlertEmail(
 }
 
 /**
- * Coverage alert — the daily scan could not reach the end of the hot window
- * (hit the per-run MAX_ROWS ceiling), so the most-recent audit rows were left
- * unverified this run. Distinct from a tamper alert: the scanned rows may be
- * intact; this flags a shrinking verification window that must be widened.
+ * Coverage alert — today's scan could not reach the end of the hot window
+ * (hit the per-run MAX_ROWS ceiling). Distinct from a tamper alert: the
+ * scanned rows may be perfectly intact; this flags that the daily lap over
+ * the whole window hasn't finished yet.
+ *
+ * 2026-07-10 perf audit: this used to mean "the newest rows are
+ * PERMANENTLY unverified" (the scan always restarted from the oldest row).
+ * Now the cursor persists across runs (see the file header), so a
+ * truncated run resumes from exactly this point next time — this alert is a
+ * per-cycle-lag signal (the current lap over the window isn't done yet),
+ * not a coverage dead end. It keeps firing (re-alerting once per day) for
+ * as many days as the lap takes; that's expected for a large backlog and
+ * self-resolves once the cursor wraps at the end of a completed lap.
  */
 async function sendScanCoverageAlert(
   env:     AuditIntegrityEnv,
   scanned: number,
   maxRows: number,
 ): Promise<void> {
-  const subject = `[SECURITY] Audit-log integrity scan INCOMPLETE — only oldest ${scanned} rows verified`;
+  const subject = `[SECURITY] Audit-log integrity scan INCOMPLETE — ${scanned} rows verified, lap not finished`;
   const html =
     `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">` +
-    `<h2 style="color:#b45309">Audit-log integrity scan could not cover the full hot window</h2>` +
-    `<p>The daily chain check verified the oldest <strong>${scanned}</strong> rows (its per-run ceiling of <strong>${maxRows}</strong>), but the 90-day hot window holds more — so the most RECENT audit rows were <strong>not</strong> chain-verified this run.</p>` +
-    `<p>This is a coverage gap, not (yet) a tamper signal. Raise the scan ceiling (MAX_ROWS) or move the check to a multi-day cursor so the entire window is verified daily again.</p>` +
-    `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until coverage is restored.</p>` +
+    `<h2 style="color:#b45309">Audit-log integrity scan did not finish a full lap of the hot window</h2>` +
+    `<p>Today's chain check verified <strong>${scanned}</strong> rows (its per-run ceiling of <strong>${maxRows}</strong>) but did not reach the end of the 90-day hot window. The scan resumes from exactly this point on the next run — the backlog drains forward, but coverage lags behind the newest rows until the current lap finishes.</p>` +
+    `<p>This is a coverage gap, not (yet) a tamper signal — the scanned rows may be perfectly intact. If this keeps firing for many consecutive days, audit_log's growth may have outpaced the per-run ceiling (MAX_ROWS) — consider raising it.</p>` +
+    `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until the current lap completes.</p>` +
     `</div>`;
   await deliverAlertEmail(env, subject, html);
 }

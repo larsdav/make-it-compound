@@ -37,6 +37,25 @@ export const PLUS_REQUIRED_CODE = "plus_required";
 /** Minimal shape both the gate-cache rows and the D1 reads satisfy. */
 type TierRow = { status: string | null; plan_tier?: string | null } | null;
 
+export interface ResolvePlanTierOptions {
+  /**
+   * Already-fetched own-subscription row (e.g. mobile boot's gate-critical
+   * fanout already read it this request). Presence — even `null`, meaning
+   * "fetched, no row" — skips BOTH the KV gate-cache read and the cold D1
+   * read for the own sub entirely. Must be provided together with
+   * `householdOwnerSub` when the caller wants to skip household resolution
+   * too; omit both to preserve the original KV-then-D1 behavior untouched.
+   */
+  ownSub?: TierRow;
+  /** Already-fetched household-owner subscription row, when the caller is a
+   *  household member (null/omitted otherwise). Only consulted when `ownSub`
+   *  is also provided. */
+  householdOwnerSub?: TierRow;
+  /** Caller's verified email, when already known — passed through to
+   *  `isPlatformAdminById` for its zero-D1 email fast-path. */
+  callerEmail?: string | null;
+}
+
 /** A sub row confers Plus only when it is BOTH access-granting and Plus tier. */
 function isGrantingPlus(row: TierRow): boolean {
   return (
@@ -61,16 +80,42 @@ interface TierEnv {
  * two-signal gate as that bypass; one extra indexed read, taken ONLY when the
  * billing tier would otherwise be 'base', so paid Plus users never pay for it
  * and non-admins are unaffected. Fails closed (→ 'base') on any error.
+ *
+ * `opts` (2026-07-10) lets a caller that already fetched the relevant rows
+ * this request (mobile boot's gate-critical fanout) skip resolveBillingPlanTier's
+ * own KV/D1 reads entirely, and lets `isPlatformAdminById` skip ITS D1 read via
+ * `callerEmail` — see ResolvePlanTierOptions. Omitting `opts` reproduces the
+ * exact prior behavior for every existing call site.
  */
-export async function resolvePlanTier(userId: string, env: TierEnv): Promise<PlanTier> {
-  const billingTier = await resolveBillingPlanTier(userId, env);
+export async function resolvePlanTier(
+  userId: string,
+  env: TierEnv,
+  opts: ResolvePlanTierOptions = {},
+): Promise<PlanTier> {
+  const billingTier = await resolveBillingPlanTier(userId, env, opts);
   if (billingTier === "plus") return "plus";
-  if (await isPlatformAdminById(userId, env).catch(() => false)) return "plus";
+  if (await isPlatformAdminById(userId, env, opts.callerEmail).catch(() => false)) return "plus";
   return "base";
 }
 
 /** Billing-only tier (own sub → household owner → base), no admin override. */
-async function resolveBillingPlanTier(userId: string, env: TierEnv): Promise<PlanTier> {
+async function resolveBillingPlanTier(
+  userId: string,
+  env: TierEnv,
+  opts: ResolvePlanTierOptions = {},
+): Promise<PlanTier> {
+  // Prefetched-row fast path — the caller already read ground truth (own sub
+  // + household-owner sub) this request, so this is the FASTEST path: zero
+  // I/O, skipping even the KV cache check below. `ownSub` presence (which can
+  // legitimately be `null`, meaning "fetched, no row") is the opt-in signal;
+  // `householdOwnerSub` defaults to null (not a member / owner has no sub)
+  // when the caller didn't supply it.
+  if (opts.ownSub !== undefined) {
+    if (isGrantingPlus(opts.ownSub)) return "plus";
+    if (isGrantingPlus(opts.householdOwnerSub ?? null)) return "plus";
+    return "base";
+  }
+
   // Fast path — the gate cache (warmed by middleware) carries both tiers.
   if (env.KV_CACHE) {
     const cached = await getCachedGateRows(env.KV_CACHE, userId);

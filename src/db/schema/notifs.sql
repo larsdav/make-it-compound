@@ -45,6 +45,12 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_created
   ON notifications(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread
   ON notifications(user_id, created_at DESC) WHERE read_at IS NULL;
+-- Nightly retention cleanup DELETEs sweep ALL users at once, not scoped by
+-- user_id — the two indexes above can't serve them (migration 0132).
+CREATE INDEX IF NOT EXISTS idx_notifications_dismissed
+  ON notifications(dismissed_at) WHERE dismissed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_undismissed_created
+  ON notifications(created_at) WHERE dismissed_at IS NULL;
 
 -- ── push_subscriptions (migration 0058) ─────────────────────────────────────
 -- Web Push (VAPID) browser subscriptions. Keyed on endpoint (UNIQUE) so a

@@ -116,7 +116,37 @@ interface LinkRow {
   fixed_amount_cents:  number | null;
 }
 
-/** Load every active link visible to this user's household scope. */
+/**
+ * Load every active link visible to this user's household scope.
+ *
+ * Perf (2026-07-10): transaction_links' three indexes are all built on the
+ * EXPRESSION `COALESCE(household_id, user_id)` (migration 0057 / schema/core.sql).
+ * SQLite only matches an expression index when the query contains the
+ * literal same expression, so the household branch used to write
+ * `household_id = ? OR (household_id IS NULL AND user_id = ?)` — a shape
+ * SQLite can't map onto the COALESCE index — full-scanning the table on
+ * every Plaid sync. Reshaped to `COALESCE(household_id, user_id) IN (?, ?)`,
+ * which SQLite serves as two index seeks and is PROVEN equivalent to the old
+ * OR-form: COALESCE(...) = householdId matches exactly the household_id = H
+ * rows, and COALESCE(...) = userId matches exactly the household_id IS NULL
+ * AND user_id = userId rows (the caller's own pre-household "legacy" links —
+ * see sharedResourceWhere's docstring in lib/household.ts, the same pattern
+ * this table hand-rolls). Binding order matches that helper: (householdId, userId).
+ *
+ * The solo branch (no household) is deliberately LEFT AS a plain
+ * `user_id = ?` — NOT reshaped to COALESCE(household_id, user_id) = userId.
+ * removeHouseholdMember (lib/household.ts) clears profiles.household_id on
+ * leave/removal but never touches resource tables' household_id column (by
+ * design — every sharedResourceWhere-governed table works this way, so a
+ * departed member keeps seeing their own historical data). A former member's
+ * transaction_links rows can therefore carry a real, non-NULL, now-STALE
+ * household_id. COALESCE always prefers a non-NULL household_id over
+ * user_id, so it can never equal a bare userId when one of those stale rows
+ * exists — a COALESCE rewrite here would silently stop applying that user's
+ * own auto-link rule. The plain `user_id = ?` form is kept as-is and served
+ * by the plain partial index idx_txn_links_user_active (migration 0130),
+ * added precisely because no COALESCE rewrite can be correct here.
+ */
 export async function loadLinksForScope(
   core:        D1Database,
   userId:      string,
@@ -128,7 +158,7 @@ export async function loadLinksForScope(
           `SELECT id, pattern_normalized, entity_id, target_kind, target_id,
                   apply_mode, fixed_amount_cents
            FROM transaction_links
-           WHERE active = 1 AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
+           WHERE active = 1 AND COALESCE(household_id, user_id) IN (?, ?)`,
         )
         .bind(householdId, userId)
         .all<LinkRow>()

@@ -282,9 +282,12 @@ describe("#15 archiveOldAuditLogs handles per-batch errors", () => {
     // Find the function body and check it has a per-iteration try/catch.
     const fnStart = src.indexOf("async function archiveOldAuditLogs");
     expect(fnStart).toBeGreaterThan(0);
-    // Inspect ~3 KB after the function start.
+    // Inspect ~3 KB after the function start. The loop head may carry the
+    // shared iteration-budget guard (2026-07-10 perf audit) between `{` and
+    // `try {` — the invariant under test is only that a per-iteration
+    // try/catch exists near the loop head, so allow a short gap.
     const body = src.slice(fnStart, fnStart + 3000);
-    expect(body).toMatch(/for \(let i = 0; i < 50; i\+\+\)\s*\{\s*try\s*\{/);
+    expect(body).toMatch(/for \(let i = 0; i < 50; i\+\+\)\s*\{[\s\S]{0,220}?try\s*\{/);
     expect(body).toMatch(/archive_audit_batch_failed/);
   });
 });

@@ -38,33 +38,60 @@ export async function isEntitledToApp(
   ownSub?: OwnSubRow | null,
   now: Date = new Date(),
 ): Promise<boolean> {
-  // 1. Own consumer subscription (caller may pass it to avoid a re-read).
-  const sub =
+  // 1-2-3a-4. None of these four reads depends on another's result — the
+  // household-owner bundle (3b, below) is the one exception, since it needs
+  // `prof.household_id` first. Run the independent ones concurrently. Each
+  // read keeps its EXACT original fail-closed semantics: coachSub/prof/seat
+  // resolve to null on error (.catch(() => null), unchanged); the own-sub
+  // read (only issued when the caller didn't already supply ownSub) has no
+  // catch, so a throw still propagates out of isEntitledToApp exactly as the
+  // prior sequential code — callers that pass ownSub explicitly (every
+  // current call site) never touch this read at all.
+  const [sub, coachSub, prof, seat] = await Promise.all([
+    // 1. Own consumer subscription (caller may pass it to avoid a re-read).
     ownSub !== undefined
-      ? ownSub
-      : await env.DB_CORE
+      ? Promise.resolve(ownSub)
+      : env.DB_CORE
           .prepare(
             "SELECT status, trial_ends_at, current_period_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1",
           )
           .bind(userId)
-          .first<OwnSubRow>();
+          .first<OwnSubRow>(),
 
-  // 2. Coach bundle — a coach paying for the practice platform gets the app.
-  const coachSub = await env.DB_CORE
-    .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ status: SubStatus; trial_ends_at: string | null }>()
-    .catch(() => null);
+    // 2. Coach bundle — a coach paying for the practice platform gets the app.
+    env.DB_CORE
+      .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ status: SubStatus; trial_ends_at: string | null }>()
+      .catch(() => null),
 
-  // 3. Household-owner bundle — only when this user is a NON-owner member of a
-  //    household (mirrors middleware.ts: the member rides on the owner's sub).
+    // 3a. Profile — needed to know whether to look up a household-owner bundle.
+    env.DB_CORE
+      .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ household_id: string | null }>()
+      .catch(() => null),
+
+    // 4. Coach-sponsored seat (sponsored_seats, migration 0100). Most-recent
+    //    row for this client, ordered by started_at — the domain-meaningful
+    //    coverage-window start (paired with ended_at), not the generic
+    //    created_at audit column; matches middleware's identical query and
+    //    the sponsored_seats(client_user_id, started_at DESC) index.
+    //    sponsorshipCovers handles active + 14-day grace.
+    env.DB_CORE
+      .prepare(
+        "SELECT status, ended_at FROM sponsored_seats WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
+      )
+      .bind(userId)
+      .first<{ status: string; ended_at: string | null }>()
+      .catch(() => null),
+  ]);
+
+  // 3b. Household-owner bundle — only when this user is a NON-owner member of
+  //    a household (mirrors middleware.ts: the member rides on the owner's
+  //    sub). Depends on `prof`, so it stays sequential after the batch above.
   let householdOwnerSub: { status: SubStatus; trial_ends_at: string | null } | null = null;
   let isHouseholdMember = false;
-  const prof = await env.DB_CORE
-    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ household_id: string | null }>()
-    .catch(() => null);
   if (prof?.household_id) {
     const ownerRow = await env.DB_CORE
       .prepare(
@@ -84,17 +111,7 @@ export async function isEntitledToApp(
     }
   }
 
-  // 4. Coach-sponsored seat (sponsored_seats, migration 0100). Most-recent row
-  //    for this client; sponsorshipCovers handles active + 14-day grace.
-  let sponsorCovered = false;
-  const seat = await env.DB_CORE
-    .prepare(
-      "SELECT status, ended_at FROM sponsored_seats WHERE client_user_id = ? ORDER BY created_at DESC LIMIT 1",
-    )
-    .bind(userId)
-    .first<{ status: string; ended_at: string | null }>()
-    .catch(() => null);
-  if (seat) sponsorCovered = sponsorshipCovers(seat, now);
+  const sponsorCovered = seat ? sponsorshipCovers(seat, now) : false;
 
   const allowed = gateForApp(sub, {
     coachSubscription: coachSub,

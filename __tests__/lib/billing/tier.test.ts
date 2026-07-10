@@ -108,3 +108,47 @@ describe("resolvePlanTier — cold path (D1, cache miss / no KV)", () => {
     expect(await isPlusTier("u1", env)).toBe(false);
   });
 });
+
+describe("resolvePlanTier — prefetched-row fast path (2026-07-10)", () => {
+  it("own active Plus row provided → plus, with ZERO D1/KV reads", async () => {
+    const DB = dbReturning(); // nothing queued — any unexpected read surfaces as null, not a false positive
+    const kv = kvWith(null);
+    const env = { DB_CORE: DB as never, KV_CACHE: kv as never };
+    const result = await resolvePlanTier("u1", env, { ownSub: { status: "active", plan_tier: "plus" } });
+    expect(result).toBe("plus");
+    expect(DB.prepare).not.toHaveBeenCalled();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
+
+  it("own base + prefetched household-owner Plus row → plus", async () => {
+    const DB = dbReturning();
+    const env = { DB_CORE: DB as never };
+    const result = await resolvePlanTier("u1", env, {
+      ownSub:            { status: "active", plan_tier: "base" },
+      householdOwnerSub: { status: "trialing", plan_tier: "plus" },
+    });
+    expect(result).toBe("plus");
+    expect(DB.prepare).not.toHaveBeenCalled();
+  });
+
+  it("ownSub explicitly null (fetched this request, no row) + no household → base, still zero D1", async () => {
+    const DB = dbReturning();
+    const env = { DB_CORE: DB as never };
+    const result = await resolvePlanTier("u1", env, { ownSub: null });
+    expect(result).toBe("base");
+    expect(DB.prepare).not.toHaveBeenCalled();
+  });
+
+  it("own CANCELLED Plus row provided → base (non-granting status doesn't count, matches cold path rule)", async () => {
+    const DB = dbReturning();
+    const env = { DB_CORE: DB as never };
+    const result = await resolvePlanTier("u1", env, { ownSub: { status: "cancelled", plan_tier: "plus" } });
+    expect(result).toBe("base");
+  });
+
+  it("omitting ownSub (opts present with only callerEmail) still falls through to the normal KV/D1 path", async () => {
+    const env = { DB_CORE: dbReturning({ status: "active", plan_tier: "plus" }) as never };
+    const result = await resolvePlanTier("u1", env, { callerEmail: "someone@test.com" });
+    expect(result).toBe("plus"); // resolved via the cold D1 path, not the prefetch
+  });
+});
