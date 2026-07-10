@@ -92,7 +92,8 @@
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://makeitcompound.com/)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0 Safari/537.36\" https://dev.makeitcompound.com/)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0 Safari/537.36\" https://makeitcompound.com/)",
-      "Bash(grep -n \"Gated by \\\\`isEntitledToApp\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/coach-platform.md)"
+      "Bash(grep -n \"Gated by \\\\`isEntitledToApp\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/coach-platform.md)",
+      "Bash(grep -n \"ops_counters\\\\|D1 \\\\`ops_counters\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/ai-features.md)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude"

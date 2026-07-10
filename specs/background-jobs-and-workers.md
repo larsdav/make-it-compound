@@ -245,8 +245,9 @@ runs off the request path so user requests never block.
     capped at CF Queues' 12h max). `runDate`/`weekStart`/dedupe keys freeze at
     producer time, so a delayed message still writes the intended day's row.
     The net-worth-milestones + wrapped fanout producers (above) do NOT apply
-    a send window (low volume — documented gap, not an oversight). The wins consumer also delivers a bell/push leg
-    (`milestones_enabled`-gated) alongside the email — full contract in
+    a send window (low volume — documented gap, not an oversight). The wins
+    consumer also delivers a bell/push leg (`milestones_enabled`-gated)
+    alongside the email — full contract in
     [engagement-and-progress.md](engagement-and-progress.md).
   - **Engagement-producer eligibility (2026-07-09; widened 2026-07-10).** Every
     engagement producer (daily-safe-to-spend, weekly-digest, wins, weekly-score,
