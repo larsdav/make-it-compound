@@ -31,17 +31,24 @@ interface Params {
  * marked noindex so we don't surface a dead-end in search.
  */
 
-// Revalidate every 5 minutes. No generateStaticParams here — coach slugs live
-// in D1 (getPublicCoachBySlug → compound-core), which isn't reachable at
-// build time, so this dynamic segment has no known params to prerender with.
-// dynamicParams defaults to true: the first request for any slug renders it
-// on demand (in the Worker, where D1 IS available) and ISR caches that result
-// for the window below. Same pattern (and same 300s window) as the sibling
-// /coaches directory — 300s mirrors the marketingCache s-maxage=300 edge
-// policy this route already carries in next.config.ts, and lets a coach who
-// pauses/resumes accepting clients (or unclaims their slug) drop off within
-// 5 minutes instead of being frozen at whatever the first render saw.
+// Revalidate every 5 minutes. generateStaticParams returns [] — coach slugs
+// live in D1 (getPublicCoachBySlug → compound-core), which isn't reachable at
+// BUILD time, so nothing is prerendered; but the empty export is what opts a
+// dynamic segment into route-level ISR at all (without it the route stays
+// fully dynamic and `revalidate` never applies — verified in the build's
+// route table: ƒ without it, ● with it). dynamicParams defaults to true: the
+// first request for any slug renders on demand (in the Worker, where D1 IS
+// available — a constant [] means build never touches D1) and ISR caches
+// that result for the window below. Same 300s window as the sibling /coaches
+// directory and this route's marketingCache s-maxage=300 edge policy, so a
+// coach who pauses/resumes accepting clients (or unclaims their slug) drops
+// off within 5 minutes instead of being frozen at whatever the first render
+// saw.
 export const revalidate = 300;
+
+export function generateStaticParams(): Array<{ slug: string }> {
+  return [];
+}
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
