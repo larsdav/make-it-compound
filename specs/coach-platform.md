@@ -548,6 +548,12 @@ above for where those are bypassed too.
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — in-app directory API (avatar fallback).
+  Gated by `isEntitledToApp` (2026-07-10) — the same decider as the `/app/*`
+  middleware gate (own sub OR coach bundle OR household coverage OR sponsored
+  seat, plus the founder-admin override), NOT a bare own-`subscriptions` check:
+  the old inline check 403'd the founder (personal sub superseded by the coach
+  plan), household partners, and sponsored clients on mobile, while the web
+  page (server component behind middleware) let them through.
   Non-personalized payload → results KV-cached shared across users (~10min, keyed
   by specialty/cursor/limit) via `lib/coach/directory-cache.ts`; busted by
   `invalidateCoachDirectoryCache(env)` on application approval +

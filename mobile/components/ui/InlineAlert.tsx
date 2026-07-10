@@ -10,8 +10,10 @@ export interface InlineAlertProps {
   message: string;
   /** Emoji glyph prefixed before the message (e.g. "⚠️"). */
   icon?: string;
-  /** Text-link action rendered on its own row below the message. */
-  action?: { label: string; onPress: () => void };
+  /** Text-link action rendered on its own row below the message. Pass
+   *  `disabled` while the action's mutation is in flight — the link dims and
+   *  stops accepting presses, so a slow round trip can't double-submit. */
+  action?: { label: string; onPress: () => void; disabled?: boolean };
   /** Renders an inline ✕ next to the message (compact/pill usage). */
   onDismiss?: () => void;
   /** Rounded pill shape for a horizontally-scrolling insight chip, instead
@@ -20,11 +22,11 @@ export interface InlineAlertProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// No dedicated success/info surface tokens exist yet (mirrors Badge.tsx,
-// which washes both onto `colors.muted` too).
+// Info has no dedicated surface token yet, so it washes onto `colors.muted`.
 function surfaceFor(variant: InlineAlertVariant) {
   if (variant === "warning") return colors.warningSurface;
   if (variant === "danger") return colors.dangerSurface;
+  if (variant === "success") return colors.successSurface;
   return colors.muted;
 }
 
@@ -68,9 +70,15 @@ export function InlineAlert({
       {action ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ disabled: action.disabled === true }}
+          disabled={action.disabled}
           onPress={action.onPress}
           className="mt-1 self-start active:opacity-70"
-          style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+          style={{
+            minHeight: MIN_TOUCH_TARGET,
+            justifyContent: "center",
+            opacity: action.disabled ? 0.5 : 1,
+          }}
         >
           <Text className="font-sans text-xs font-semibold text-primary">{action.label}</Text>
         </Pressable>

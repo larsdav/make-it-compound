@@ -80,7 +80,10 @@ export default function GoalDetailScreen() {
     mutationFn: (vars: { amount: number; note?: string | null }) =>
       api.goals.contribute(id, vars),
     onSuccess: async () => {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      // Light impact like the edit/delete mutations — the Success notification
+      // haptic is reserved for <Celebration>, so a goal-completing
+      // contribution buzzes once (at the burst), not twice.
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setSheetOpen(false);
       setAmountCents(null);
       setNote("");
