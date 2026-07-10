@@ -12,33 +12,47 @@ are the secondary self-serve path.
   "Make It Compound" (company) and "Compound" (app) coexist — never substitute one
   for the other. Forbidden: "Make It Compound App", "The Compound App",
   "MIC Compound".
-- **Marketing pages render dynamically — never static/ISR (2026-07-02).** The
-  root layout used to read `headers()` (portal theme class), which throws
-  `DynamicServerError` in any static-generation render — removed in the
-  2026-07-08 SEO audit (theme is now stamped by `PortalThemeScript` in the
-  portal layouts only; see the comment in `app/layout.tsx`), so static/ISR is
-  *possible* again, but the rule below still governs which routes may use it.
-  `/blog/[slug]` pins `export const dynamic = "force-dynamic"`; do NOT
-  re-introduce `generateStaticParams`/segment `revalidate` on it (or any route
-  under the root layout). The incident: with `generateStaticParams` returning
-  `[]` (build env without `NEXT_PUBLIC_SANITY_PROJECT_ID`), Next registered the
-  route as ISR-with-blocking-fallback and every runtime request did an
-  on-demand STATIC render → 500 `DYNAMIC_SERVER_USAGE` on every blog post.
-  Caching split: HTML at the CF edge (`s-maxage=300`, next.config.ts), Sanity
-  data via per-fetch `next: { revalidate: 3600 }`.
+- **Marketing pages default to dynamic rendering; specific routes are
+  deliberately carved out to static/ISR (2026-07-02; `/blog/[slug]`
+  restriction lifted 2026-07-10).** The root layout used to read `headers()`
+  (portal theme class), which throws `DynamicServerError` in any
+  static-generation render — removed in the 2026-07-08 SEO audit (theme is
+  now stamped by `PortalThemeScript` in the portal layouts only; see the
+  comment in `app/layout.tsx`), so static/ISR is possible again project-wide.
+  **`/blog/[slug]` runs ISR again as of 2026-07-10** (`export const
+  revalidate = 3600` + `generateStaticParams`, reversing its 2026-07-02
+  `force-dynamic` pin) now that BOTH root causes of that incident are fixed
+  and guarded: (a) the root layout no longer calls `headers()` (above), and
+  (b) `NEXT_PUBLIC_SANITY_PROJECT_ID`/`NEXT_PUBLIC_SANITY_DATASET` are
+  guaranteed present at build time (committed in `.env.build.{prod,dev}`,
+  enforced by `__tests__/build-env.test.ts`). `generateStaticParams` still
+  tolerates a missing/placeholder Sanity build env by returning `[]` —
+  `dynamicParams` defaults to true, so an empty list just means every slug
+  renders on demand at request time, never a build crash: the original
+  incident was that EMPTY-params combination landing on a root layout that
+  threw on every on-demand static render, and both sides are now closed, not
+  just papered over with `force-dynamic`. Caching split: HTML at the CF edge
+  (`s-maxage=300`, next.config.ts), Sanity data via per-fetch `next: {
+  revalidate: 3600 }`.
   - **Post-CSP-split exception (2026-07-07):** the homepage (`(main)/page.tsx`)
     and `/coaches/apply` were carved out to statically prerender + ISR
     (`export const revalidate = 3600`) so the `SIGNUPS_ENABLED` "coming soon"
     branch re-evaluates in the worker on a ≤1h window (the root layout no longer
-    forces those two dynamic). These are the intended ISR exceptions to the
-    "never ISR" rule above — the `never` still holds for `/blog/[slug]` and any
-    NEW marketing route. Their background revalidation depends on the OpenNext DO
-    revalidation queue being wired (`queue: doQueue` + `NEXT_CACHE_DO_QUEUE`);
-    without it the ≤1h refresh silently never runs — see
+    forces those two dynamic). These, plus `/blog/[slug]` and `/c/[slug]`
+    (below), are the routes carved out to static/ISR — a NEW marketing route
+    still defaults to dynamic unless deliberately opted in. Background
+    revalidation for all of them depends on the OpenNext DO revalidation queue
+    being wired (`queue: doQueue` + `NEXT_CACHE_DO_QUEUE`); without it the ≤1h
+    refresh silently never runs — see
     [background-jobs-and-workers.md](background-jobs-and-workers.md) §Main worker.
     (`/blog` — the LIST page, not `[slug]` — is a third, pre-existing ISR page:
     `export const revalidate = 3600` since 2026-05-14, live again once the root
     layout stopped reading `headers()` in the 2026-07-08 SEO audit.)
+  - **`/c/[slug]` (public coach landing) is ISR too** — `export const
+    revalidate = 300`, the same 5-minute pattern as `/coaches`;
+    `generateStaticParams` returns `[]` (coach slugs live in D1, unreachable
+    at build time) so every slug renders on demand, mirroring `/blog/[slug]`'s
+    guard.
   - **Build-time Sanity env (2026-07-10 incident).** The `NEXT_PUBLIC_SANITY_*`
     vars MUST live in the committed `.env.build.{prod,dev}` files, not only
     wrangler.jsonc — `NEXT_PUBLIC_*` is statically inlined at `next build`, so

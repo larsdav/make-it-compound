@@ -461,8 +461,16 @@ second factor. A short-lived KV profile cache backs the per-request gate.
     to challenge), so `mfa_exempt` store-review accounts need no special-casing
     (they're factorless → pass). Only an ENROLLED `aal1` caller on a
     non-carve-out route is blocked.
-  - **Enrollment signal.** Cookie path reads `user.factors` free off the
-    `getUser()` it already does. Bearer path (the token carries `aal` but not
+  - **Enrollment signal.** The cookie path LOCAL-VERIFIES the `sb-*-auth-token`
+    JWT first (2026-07-10 — the same `verifyAccessTokenString`/JWKS path as
+    the bearer path and middleware, no Supabase network round trip), so on
+    that fast path enrollment resolves via the SAME `isMfaEnrolled` KV cache
+    the bearer path uses below (the JWT carries `aal`/`amr` but not the
+    enrolled-factors list). It falls back to `supabase.auth.getUser()` only
+    when local verification fails (missing/malformed cookie, expired/
+    near-expiry token, bad signature, or a token refresh) — on that fallback
+    path enrollment comes free off the `user.factors` the call already
+    returns. Bearer path (the token carries `aal` but not
     enrollment) resolves via `isMfaEnrolled`
     ([lib/auth/mfa-enrollment-cache.ts](../lib/auth/mfa-enrollment-cache.ts)) —
     KV `mfa_enrolled:<userId>` (300s), lazy admin `listFactors` backfill on miss,

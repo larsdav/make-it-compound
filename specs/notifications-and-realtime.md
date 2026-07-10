@@ -486,11 +486,14 @@ rebuild): `goal_completed`, `goal_halfway`, `debt_paid_off`,
   payment-edit route when the balance crosses to exactly 0 (manual debts only —
   account-linked debts derive their balance live and have no payment seam).
 - **Net-worth ladder crossings** come from the Monday 09:00 cron
-  ([src/workers/cron/net-worth-milestones.ts](../src/workers/cron/net-worth-milestones.ts)):
-  recompute household net worth via the canonical `loadHouseholdNetWorth`,
-  compare against snapshot history with `detectNetWorthMilestone`, notify on
-  LADDER rungs only — all-time highs stay banner-only (a rising month would
-  push weekly). Candidates = users with a snapshot touched in the last 90
+  ([src/workers/cron/net-worth-milestones.ts](../src/workers/cron/net-worth-milestones.ts)),
+  which scans candidates and fans out one message per user via the fanout
+  queue (2026-07-10 — was an inline per-user loop; the consumer runs
+  `netWorthMilestoneOneUser`): recompute household net worth via the
+  canonical `loadHouseholdNetWorth`, compare against snapshot history with
+  `detectNetWorthMilestone`, notify on LADDER rungs only — all-time highs stay
+  banner-only (a rising month would push weekly). Candidates = users with a
+  snapshot touched in the last 90
   days; household members qualify independently.
 - **Android channel `milestones`** on both maps (server
   `lib/notifications/push.ts` + mobile `mobile/lib/push.ts`, created at
@@ -565,8 +568,12 @@ savings rate here = tracked income vs tracked spend, clamped 0–100).
     `wrapped_share_viewed` anonymously (year only). Audit actions:
     `wrapped_share.created` / `wrapped_share.revoked`.
 - **Cron** ([src/workers/cron/wrapped.ts](../src/workers/cron/wrapped.ts)):
-  the 09:00 dispatcher fires it daily **Dec 26–31**; per-user once-ever
-  dedupe (`wrapped-<year>`, `system` type + `metadata.subtype "wrapped"`)
+  the 09:00 dispatcher fires the producer daily **Dec 26–31**, which scans and
+  fans out one message per candidate via the fanout queue (2026-07-10 — was
+  an inline per-user loop); per-user once-ever dedupe
+  (`wrapped-<year>-<userId>`, `system` type + `metadata.subtype "wrapped"` —
+  the userId was added 2026-07-10, closing the one producer still hashing a
+  year-only id, which collided across users on the global notifications PK)
   turns the repeats into free retries. Gates: active/trialing sub +
   onboarding completed, ≥3 active months in the year (cheap ledger count —
   the full aggregation only runs when the page is opened), in-app/push via

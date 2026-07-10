@@ -109,7 +109,9 @@ experiment; Robinhood confetti settlement; category norms):
   `networth-<rungCents>-<userId>` (2026-07-09 fix): notifications.id is a
   GLOBAL PK, so an un-scoped deterministic id collides across users — the
   second household member to cross a rung was silently swallowed. Every
-  deterministic dedupe id MUST include the target user id.
+  deterministic dedupe id MUST include the target user id — Wrapped's cron
+  (`wrapped-<year>-<userId>`) was the one remaining producer still hashing a
+  year-only id until 2026-07-10, closing the same global-PK collision there.
 - **Badge catalog v1** (12): foundation, one_year_in, win_collector_10,
   green_weeks_4/12, under_budget_3/6/12, goal_getter, debt_slayer,
   net_worth_10k/100k. Grant sites: lazy evaluation in
@@ -124,9 +126,10 @@ experiment; Robinhood confetti settlement; category norms):
   toward sending); capped at the queue's 12h max. Applied by the THREE
   high-frequency push producers: **daily-safe-to-spend, weekly-digest, wins**.
   Dedupe keys/`runDate` stay frozen at producer time — a delayed message
-  still writes the intended day's row. NOT applied to the inline (non-fanout)
-  net-worth-milestones and wrapped crons (low volume; documented gap, not an
-  oversight). This is timing-shaping only — the 2026-07-07 "no quiet-hours
+  still writes the intended day's row. NOT applied to the net-worth-milestones
+  and wrapped producers, which fan out via the same queue (2026-07-10) but
+  without a send-window delay (low volume; documented gap, not an oversight).
+  This is timing-shaping only — the 2026-07-07 "no quiet-hours
   GATE" rule stands (prefs are the only send/no-send control).
 - **Win of the Week bell/push leg** (src/workers/cron/wins.ts): alongside
   the Friday email, `winOneUser` writes a `system` notification

@@ -214,6 +214,15 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   step 3 and duplicates history, and a removed Item's stale pending rows are
   never promoted once tuples drift. Cleanup of such rows is a manual/admin
   operation.
+  - **Sibling case fixed 2026-07-10: `deleteTransactions` had the same wedge
+    shape.** [lib/plaid/sync.ts](../lib/plaid/sync.ts)'s `deleteTransactions`
+    bound `data.removed` unchunked into `IN (...)` on BOTH its SELECT and its
+    DELETE — a `/transactions/sync` page reporting more than ~99 removed ids
+    (large statement-import cleanups, dedup sweeps) threw `too many SQL
+    variables`, and because the sync cursor had already advanced past that
+    page, every retry re-fetched the identical page and wedged the Item's
+    sync permanently, exactly like the pending-promotion case above. Now
+    chunked at 80, matching the rest of `lib/plaid/sync.ts`.
   - **Zero-account zombie sweep (2026-06-24).** If that best-effort revoke
     fails, the husk would previously go unmonitored for an ACTIVE, subscribed
     owner (the stale-items + orphan detectors only gate on inactive/cancelled

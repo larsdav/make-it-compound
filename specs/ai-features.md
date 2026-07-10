@@ -106,8 +106,15 @@ them safe and cheap.
   per-sync embed cap `AI_EMBED_MAX_PER_SYNC` (2026-07-08); interactive
   per-user surfaces (Ask) additionally run under the per-user daily gate
   (`withUserBudget` / `userBudgetExhausted`, `AI_USER_DAILY_CALL_CAP` default 50)
-  — both in [lib/ai/budget.ts](../lib/ai/budget.ts). A tripped gate serves the
-  feature's deterministic fallback; an unavailable KV never blocks the call.
+  — both in [lib/ai/budget.ts](../lib/ai/budget.ts). **The GLOBAL counter
+  (`ai:calls:<date>`) is an atomic D1 `ops_counters` row** (compound-core,
+  migration 0134, [lib/ops-counters.ts](../lib/ops-counters.ts); moved
+  2026-07-10 off a racy KV get-then-put that silently undercounted under
+  concurrent callers sharing the one global key) — **the PER-USER counter
+  (`ai:user:<userId>:<date>`) stays on KV**, since its cardinality is per-user
+  and never contends the way one shared global key does. A tripped gate
+  serves the feature's deterministic fallback; an unavailable D1/KV store
+  never blocks the call (fail-open unchanged).
   New Claude-tier features pin their Workers-AI model IDs in
   [lib/ai/models.ts](../lib/ai/models.ts) (reasoning/summarize/classify roles);
   pre-existing features keep their per-feature `MODEL` constants.

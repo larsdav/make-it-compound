@@ -13,10 +13,10 @@ query rules that keep plans flat at scale.
 
   | DB | Owns |
   |---|---|
-  | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits) |
+  | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits, coach_connections, coach_invoices, coach_services, coach_onboarding_progress) |
   | `compound-ledger` | transactions + holdings + `transaction_monthly_summary` + recurring_streams |
   | `compound-audit` | `audit_log` + `webhook_events` + `email_events` + `email_send_counters` + `coach_nurture_enrollments` (0125 — email-pipeline state for non-user leads) + `budget_reallocations` + `failed_webhooks` |
-  | `compound-sessions` | coach↔client interaction tables (coach_profiles, coach_connections, session_notes, invitations, messages, etc.) |
+  | `compound-sessions` | coach↔client interaction tables (coach_profiles, session_notes, invitations, messages, etc.) |
   | `compound-cache` | global cross-user cache (`merchant_intelligence`, `fund_metrics`) |
   | `compound-notifs` | per-user notifications |
 
@@ -51,6 +51,18 @@ query rules that keep plans flat at scale.
 - **Always set a `LIMIT`,** even on admin pages.
 - **Cursor pagination, not OFFSET** — `where (date, id) < (last_date, last_id)
   order by date desc, id desc`.
+- **D1's real bound-parameter cap is ~100 per statement, not SQLite's generic
+  ~999.** Every dynamic `IN (...)` list MUST chunk at ≤90 minus any other
+  bound params on the same statement (leading `user_id`/scope binds, SET
+  values, etc.), batching chunked writes via `db.batch()` in one round trip
+  where the chunks are writes. This was followed ad hoc but never written
+  down here — three 2026-07-10 audit bugs shipped precisely because of that:
+  an unchunked bulk transaction-categorize/delete/exclude ([lib/mutations/transactions.ts](../lib/mutations/transactions.ts)),
+  an unchunked splits loader ([lib/transactions/splits.ts](../lib/transactions/splits.ts)),
+  and Plaid's `deleteTransactions` ([lib/plaid/sync.ts](../lib/plaid/sync.ts))
+  binding `data.removed` straight into `IN (...)` on both its SELECT and
+  DELETE — the last one threw `too many SQL variables` mid-sync and, because
+  the cursor had already advanced, wedged the Item's sync permanently.
 
 ### Row caps (rule of thumb)
 

@@ -1264,9 +1264,14 @@ totals, `envelopesOverBudget`, top-3 envelopes by funded $ → the
 variant), and the detail (`GET .../budget-setup`) carries the full
 per-envelope `envelope` block. Both derive through
 `buildEnvelopeMonthOverview` (lib/budget-methods/envelope/setup.ts) — the
-SAME funded + carry_in − netSpend derivation as `GET /api/envelope/summary`
-(lazy roll included, no AI pass), so the coach can never see a different
-balance than the client's dashboard. The roster passes
+SAME funded + carry_in − netSpend derivation `GET /api/envelope/summary`
+uses, but via `projectEnvelopeMonth` (2026-07-10 — READ-ONLY, same carry math,
+NEVER writes `envelope_ledger`) rather than `ensureEnvelopeMonth` (no AI pass
+either way), so the coach can never see a different balance than the client's
+dashboard. Only the client's own `/api/envelope/summary` read still lazily
+MATERIALIZES the roll via `ensureEnvelopeMonth` — the roll algorithm's "lazy
+roll, `carry_in` never recomputed" invariant above is unchanged, it just no
+longer fires from a coach's GET. The roster passes
 `envelopesOverBudget` into `computeBudgetSetupStatus`, completing the
 envelope leg of the status ladder.
 
@@ -1533,6 +1538,21 @@ is covered by merchant `transaction_links`, PYF has no mappings by contract.
     hundred sequential D1 round-trips even for owners who never linked a
     bucket, because the prior code always ran the per-transaction loop
     regardless of whether links existed.
+  - **Batched apply engine (2026-07-10 perf fix).** `handleBucketRemap`,
+    `applyBucketLinksForNewMappings`, and `backApplyBucketLinkOnCreate`
+    (below) now share one internal `applyBucketLinksBatch` — a batched
+    ledger-txn pre-fetch, a batched reversal lookup, a batched target
+    (debt/goal) pre-fetch, an in-memory simulation that threads each target's
+    running balance through (so two transactions landing on the SAME debt in
+    one batch see each other's effect in processing order), and one
+    `db.batch()` write pass — replacing what was up to ~3-4 sequential D1
+    round trips PER transaction (a 100-mapping AI/rule batch previously issued
+    ~400 sequential calls). Outcomes are identical to the old per-transaction
+    reverse-then-apply loop in the overwhelmingly common case; the only case
+    that can shift is a batch with multiple transactions landing on the SAME
+    `principal`-mode debt, where the batch's TOTAL principal/interest split is
+    unchanged but per-transaction attribution could differ by a few cents from
+    strict interleaving. Best-effort like every apply seam — never throws.
 - **Link creation back-applies the current month** (2026-06-12 —
   `backApplyBucketLinkOnCreate`, called by the POST route after the upsert):
   posted outflow transactions ALREADY mapped into the bucket this month are

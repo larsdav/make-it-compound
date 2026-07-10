@@ -104,14 +104,20 @@ trade-off: widening the payload now would need a versioned hash scheme (a
 retroactive add breaks every historical `row_hash` and fires the SEV-1 alert).
 If versioning is ever introduced, cover these two fields in the new scheme.
 
-**Integrity-cron coverage (2026-07-08).** The daily check walks the ENTIRE
-90-day hot window via `(created_at, id)` keyset pagination (previously: only
-the oldest 10k rows, leaving recent rows unverified at any real volume),
-bounded by a per-run `MAX_ROWS` ceiling (50k). If the window ever exceeds the
-ceiling, it verifies the oldest `MAX_ROWS` and fires a distinct
+**Integrity-cron coverage (2026-07-08; resumable cursor 2026-07-10).** The
+daily check walks the 90-day hot window via `(created_at, id)` keyset
+pagination (previously: only the oldest 10k rows, leaving recent rows
+unverified at any real volume), bounded by a per-run `MAX_ROWS` ceiling (50k).
+The scan cursor now PERSISTS in KV (`audit:integrity_cursor`, 120d TTL) across
+runs instead of restarting oldest-first every day — a run resumes exactly
+where the previous one stopped, cycling the whole window over successive days
+and wrapping once a full lap completes. If a single run still exhausts the
+ceiling before catching up, it fires a distinct
 `[SECURITY] audit-log integrity scan INCOMPLETE` admin alert
-(`windowComplete:false`) so silent truncation of the tamper-detection window
-is impossible — raise `MAX_ROWS` when that alert appears.
+(`windowComplete:false`) — now a per-cycle-lag signal (the next run resumes
+from the cursor), not a permanent never-verified gap — so silent truncation of
+the tamper-detection window is impossible; raise `MAX_ROWS` if that alert
+keeps appearing.
 
 **External anchoring (whole-DB-rewrite defense).** The in-DB chain alone cannot
 catch a rewrite of the ENTIRE table — a wholesale rewrite re-chains consistently

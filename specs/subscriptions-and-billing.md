@@ -879,14 +879,24 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   out) for up to the TTL — the gate cache is only (re)warmed on a miss, so one
   stale re-warm pinned the old tier. (The billing-page DISPLAY still reads D1, so
   the Tier row catches up when the webhook lands a few seconds later.)
-- **The middleware only WARMS the gate cache on an `/app/*` request.** The
-  household-owner-sub / sponsored-seat lookups are guarded on `isAppRoute`, so on
-  a coach/other route those bundle fields aren't computed. The middleware must
-  NOT write a `sub-gate:<userId>` entry on a non-app route — a partial entry
-  (bundle fields false/null) would be read as a cache HIT by a following `/app/*`
-  request and wrongly deny a household member / sponsored client for up to the
-  TTL (the "repopulate on next request" never fires because there's no miss).
-  Fixed 2026-06-24; the next `/app/*` request does a correct cold read + write.
+- **The gate cache has two warmers — `middleware.ts` (web) and
+  `/api/mobile/boot` (mobile) — and each must only ever write a COMPLETE
+  entry.** `middleware.ts` WARMS `sub-gate:<userId>` only on an `/app/*`
+  request: the household-owner-sub / sponsored-seat lookups are guarded on
+  `isAppRoute`, so on a coach/other route those bundle fields aren't computed,
+  and it must NOT write a `sub-gate:<userId>` entry on a non-app route — a
+  partial entry (bundle fields false/null) would be read as a cache HIT by a
+  following `/app/*` request and wrongly deny a household member / sponsored
+  client for up to the TTL (the "repopulate on next request" never fires
+  because there's no miss). Fixed 2026-06-24; the next `/app/*` request does a
+  correct cold read + write. `/api/mobile/boot` (2026-07-10) warms the SAME
+  key on every boot — mobile-only users never touch the web middleware, so
+  without this their gate cache sat permanently cold, forcing every other
+  `/api/*` read that consults it (`resolvePlanTier`'s fast path, the coach
+  directory's entitlement gate, etc.) back to D1. Boot is immune to the
+  partial-entry hazard above: unlike middleware it isn't route-guarded, so it
+  always computes and writes the FULL bundle-field set (own sub, coach sub,
+  household-owner sub, sponsored seat) on every call.
 - **Stable error codes** (mobile + web depend on them — never rename):
   `no_active_subscription` (no live sub / no `billing_subscription_ref` — run
   checkout instead), `same_plan` (already on the target plan+tier), `price_missing`.

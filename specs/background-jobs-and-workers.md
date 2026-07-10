@@ -56,10 +56,23 @@ runs off the request path so user requests never block.
   the same cron with the same `ADMIN_ALERT_EMAIL` but `PLAID_ENV=sandbox` (no real
   webhook traffic), so without the gate it fired a duplicate, meaningless alert next
   to the prod one (2026-06-15).
-- **Crons are bounded per invocation.** Batch caps (e.g. archive 200 groups/run,
+- **Crons are bounded per invocation.** Batch caps (e.g. archive 100 groups/run,
   weekly-score `BATCH=200`) protect the worker CPU budget; backlogs drain over
   multiple ticks. Lifting a cap multiplies AI/email cost — make the per-user work
   lazy first (see [ai-features.md](ai-features.md)).
+- **Two crons persist a resumable KV cursor across runs (2026-07-10 perf
+  audit).** `cron:stale_items:cursor` (`stale-items.ts`, no TTL) lets the
+  weekly stale-item sweep resume where the previous run stopped instead of
+  re-scanning the same head of the keyset every week — capped at 200
+  candidates/run, non-audit D1 writes for a page batched into one
+  `DB_CORE.batch()` call, the hash-chained audit write per candidate kept
+  strictly sequential (chain order matters). `audit:integrity_cursor`
+  (`audit-integrity.ts`, 120d TTL) does the same for the daily audit-chain
+  verification: the scan now RESUMES across days and cycles the whole 90-day
+  window instead of restarting oldest-first every run, so the truncation
+  alert (`windowComplete:false`) signals a per-cycle lag rather than a
+  permanent never-verified gap. Detail: [security.md](security.md) §Audit
+  logging.
 - **External-API fetches inside a cron are `withTimeout`-bounded (2026-07-01,
   WORK-3/WORK-5).** A hung (not erroring) upstream can stall a whole cron
   invocation toward the Workers wall-clock kill, taking every sibling task in
@@ -181,13 +194,21 @@ runs off the request path so user requests never block.
     error never blocks a send. Both workers share the KV namespace, so the
     main-worker webhook's mark gates the consumer's sends.
   - **Cloudflare email health tripwires (cost-alerts cron).** The Cloudflare
-    digest path bumps soft KV counters (`email_cf_sent:<YYYY-MM>`,
-    `email_cf_failed:<YYYY-MM-DD>`; non-atomic, under-counting is fine);
-    `checkCloudflareEmail` in [cost-alerts.ts](../src/workers/cron/cost-alerts.ts)
+    digest path bumps atomic D1 counters (`email_cf_sent:<YYYY-MM>`,
+    `email_cf_failed:<YYYY-MM-DD>` — the `ops_counters` table, compound-core,
+    migration 0134, via [lib/ops-counters.ts](../lib/ops-counters.ts);
+    2026-07-10 — moved off the prior racy KV get-then-put, which capped
+    sustained writes at ~1/sec/key and silently undercounted under
+    queue-consumer concurrency); `checkCloudflareEmail` in
+    [cost-alerts.ts](../src/workers/cron/cost-alerts.ts) reads D1 SUMMED with
+    the legacy KV keys (accumulating counters, so a sum not a max — through
+    2026-08, until every pre-cutover KV value has rolled off its TTL) and
     alerts at 80% of the included 3k/mo quota (informational — overage is
     $0.35/1k) and at ≥10 Cloudflare failures across today+yesterday (means
     the split is broken and everything is silently riding the Resend
-    fallback). Standard once-per-month per (metric, threshold) dedup.
+    fallback). Standard once-per-month per (metric, threshold) dedup. The
+    per-recipient `email_daily:<recipient>:<day>` cap stays on KV (per-user
+    cardinality doesn't contend the way one shared global counter does).
   - **An unknown email type skips, it does not dead-letter (2026-07-01,
     WORK-7).** `renderEmail`'s type switch has a `default` branch that logs
     `email_no_body` and returns an empty `{subject:"", html:""}` instead of
@@ -204,6 +225,18 @@ runs off the request path so user requests never block.
   user). See [notifications-and-realtime.md](notifications-and-realtime.md).
 - `src/workers/push-delivery.ts` — native push dispatch.
 - `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
+  - **Five more crons converted to fanout (2026-07-10 perf audit).**
+    `net_worth_milestone` (weekly), `wrapped` (Dec 26–31), `plus_upsell`
+    (weekly), `annual_switch` (monthly), and `coach_session_brief` (hourly —
+    the `meeting-cadence.ts` pre-session-brief producer) each gained a
+    producer that scans via `scanAndEnqueue` and a consumer handler in
+    `src/workers/fanout.ts`. All five previously did inline per-user D1 work
+    inside the cron invocation itself — a subrequest-ceiling risk past a few
+    hundred candidates; producers are now O(pages scanned + one
+    `sendFanoutBatch` per page). For `coach_session_brief`, `sendBriefEmail` +
+    the `last_brief_sent_at` stamp now run in the fanout consumer
+    (`sendCoachSessionBriefForCadence`) — the NOTIF-1 `suppressOutboundMessaging`
+    guard and the KV send-idempotency marker moved with it, unchanged.
   - **Send windows (2026-07-09).** `scanAndEnqueue` accepts per-target
     `delaySeconds` and the three high-frequency push producers
     (daily-safe-to-spend, weekly-digest, wins) shift each user's message into
@@ -211,8 +244,8 @@ runs off the request path so user requests never block.
     `sendWindowDelaySeconds` (0 on missing/invalid tz — fail toward sending;
     capped at CF Queues' 12h max). `runDate`/`weekStart`/dedupe keys freeze at
     producer time, so a delayed message still writes the intended day's row.
-    The inline net-worth-milestones + wrapped crons are NOT windowed (low
-    volume — documented gap). The wins consumer also delivers a bell/push leg
+    The net-worth-milestones + wrapped fanout producers (above) do NOT apply
+    a send window (low volume — documented gap, not an oversight). The wins consumer also delivers a bell/push leg
     (`milestones_enabled`-gated) alongside the email — full contract in
     [engagement-and-progress.md](engagement-and-progress.md).
   - **Engagement-producer eligibility (2026-07-09; widened 2026-07-10).** Every
@@ -244,8 +277,8 @@ runs off the request path so user requests never block.
   multi-step). **Per-step rundown:** [docs/workflows.md](../docs/workflows.md).
 
 ### Crons (`src/workers/cron/`)
-- `daily.ts` — `runDailyCron` at **02:00 UTC**: `archiveOldTransactions`,
-  retention sweeps, `checkD1Sizes`, Plaid orphan detection,
+- `daily.ts` — `runDailyCron` at **02:00 UTC**: retention sweeps,
+  `checkD1Sizes`, Plaid orphan detection,
   `notifyCoachesWithoutSubscription`, cost checks, plus two growth emails
   (2026-07-07): `remindExpiringHouseholdInvites` (WS-7 — pending invites
   entering their last 48h get ONE reminder; the token is ROTATED because the
@@ -254,7 +287,26 @@ runs off the request path so user requests never block.
   `sendOnboardingAbandonedNudges` (WS-5 — "finish your setup" email for
   budget setups incomplete 24–48h after creation; once per user ever via a
   `notification_log` marker; transactional, never via Cloudflare Email
-  Sending). (One pass, no separate retention worker.)
+  Sending). The four R2 cold archivers run separately 30 minutes later — see
+  `runDailyArchiveCron` below. (Two passes in the same file, no separate
+  retention worker.)
+  - **Cold archivers split into their own 02:30 UTC pass (2026-07-10 perf
+    audit).** `runDailyArchiveCron` — a NEW `"30 2 * * *"` trigger in
+    `wrangler.consumer.jsonc` — runs `archiveOldTransactions` →
+    `archiveOldAuditLogs` → `archiveCancelledCoachSessionNotes` →
+    `archiveOldCoachAccessLog` SEQUENTIALLY (not `Promise.allSettled`) and
+    STOPS for the night the moment one reports it exhausted its own cap (each
+    returns a boolean); all four are age-based/idempotent/resumable, so a
+    capped night simply resumes the next night. Bundled into the SAME 02:00
+    invocation as the ~16 other tasks above, the four archivers alone could
+    exceed the consumer worker's per-invocation subrequest ceiling — the
+    30-minute-later slot gives them a dedicated budget. Per-archiver caps:
+    `archiveOldTransactions` → `TRANSACTION_ARCHIVE_MAX_GROUPS = 100` (was
+    200); `archiveOldAuditLogs` shares ONE 40-iteration budget across its
+    three internal loops (audit_log, webhook_events, email_events);
+    `archiveCancelledCoachSessionNotes` now has one GLOBAL 20-batch budget
+    across every candidate coach in the run (was PER-COACH, which had no
+    overall ceiling); `archiveOldCoachAccessLog` caps at ≤20 iterations.
   - **D1 ANALYZE is targeted + tiered (2026-06-24, cost).** A whole-DB `ANALYZE;`
     re-samples every index on every table and D1 won't authorize
     `PRAGMA analysis_limit` to cap it, so `refreshD1QueryPlanner` now ANALYZEs
@@ -273,6 +325,11 @@ runs off the request path so user requests never block.
     rows/run. Independent owner from `resetStaleExports` (stuck `processing`
     rows) — the two don't overlap. Detail:
     [specs/data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+  - **`LOG_RETENTION` gained two tables (2026-07-10 perf audit).**
+    `active_sessions.last_active_at` (90d — the sweep migration 0008's comment
+    promised but that was never built) and `ops_counters.updated_at` (60d —
+    bounding the new D1 operational-counter rows `checkCloudflareEmail` and
+    `checkAiUsage` below now read).
 - `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`
   (count-based >20/household early warning), `checkHouseholdMargin` (2026-06-24,
   **margin-based**; TIER-AWARE since 2026-07-10: estimates each household's
@@ -282,6 +339,9 @@ runs off the request path so user requests never block.
   net subscription revenue, i.e. the ones actually LOSING money, not just the
   big ones. The household's tier resolves from the owner's subscription;
   unresolved falls back to BASE (lower net → flags earlier, conservative).
+  Scanned households are `ORDER BY` aggregate account count DESC before the
+  500-household `LIMIT` (2026-07-10 — highest-cost households first, so any
+  truncation drops the cheapest ones, never an arbitrary DB-order slice).
   All rates + the tier-split net revenue (Base $8.99 / Plus $15.64) come from
   the shared cost model [lib/plaid/cost-model.ts](../lib/plaid/cost-model.ts)
   — the single source of truth also used by the /admin dashboard's
@@ -289,9 +349,10 @@ runs off the request path so user requests never block.
   `PLAID_COST_PER_ACCOUNT`/`NET_REVENUE_PER_SUB_USD` (Base only — the Plus net
   is a code constant there)),
   `checkAiUsage` (2026-07-10 — Workers-AI tripwire, the one metered dependency
-  that previously had none: reads `lib/ai/budget.ts`'s `ai:calls:<date>` KV
-  counter and admin-alerts at 80% of `AI_DAILY_CALL_CAP`, standard monthly
-  dedup),
+  that previously had none: reads `lib/ai/budget.ts`'s `ai:calls:<date>`
+  counter — the D1 `ops_counters` row, maxed against the legacy KV value
+  through the 2026-07→08 transition — and admin-alerts at 80% of
+  `AI_DAILY_CALL_CAP`, standard monthly dedup),
   `detectPlaidProductRatchet` (2026-07-10, detect-only, never auto-revoke:
   Plaid bills subscription products at the ITEM level for as long as the Item
   exists, so a Plus→Base downgrade stops our recurring/investments calls but
@@ -304,7 +365,10 @@ runs off the request path so user requests never block.
   (coach / household-owner / sponsored-seat coverage) before filing, 2026-07-08,
   so a still-entitled owner's live bank connection is never surfaced for
   revocation; the `cost.plaid_orphans` metric counts the post-entitlement-filter
-  set, not the raw cancelled/paused candidate count),
+  set, not the raw cancelled/paused candidate count; bounded at 300 candidates
+  with the per-candidate `isEntitledToApp` re-check chunked 10-wide, 2026-07-10
+  — bounds concurrent fan-out to DB_CORE instead of serializing hundreds of
+  round trips),
   `detectZeroAccountItems` (subscription-agnostic daily sweep for active Plaid
   Items with zero accounts — re-link zombie husks billed for nothing, files them
   into `plaid_orphaned_items` status `'zero_accounts'`; closes the gap where the
@@ -334,10 +398,13 @@ runs off the request path so user requests never block.
   [engagement-and-progress.md](engagement-and-progress.md) §One score per
   household.
 - `wrapped.ts` — Compound Wrapped year-in-review delivery (WS-14): the 09:00
-  dispatcher fires it daily **Dec 26–31**; once-ever `wrapped-<year>` dedupe
-  makes repeats free retries. Cheap activity gate only (distinct-months ledger
-  count) — the full aggregation (lib/reports/annual.ts) runs when the user
-  opens /app/wrapped. Full contract:
+  dispatcher fires the producer daily **Dec 26–31**, fanned out per-user like
+  the other converted crons above; once-ever `wrapped-<year>-<userId>` dedupe
+  (userId included since 2026-07-10 — it was the one producer still hashing a
+  year-only id, a global-PK collision that silently dropped a second user's
+  notification) makes repeats free retries. Cheap activity gate only
+  (distinct-months ledger count) — the full aggregation (lib/reports/annual.ts)
+  runs when the user opens /app/wrapped. Full contract:
   [notifications-and-realtime.md](notifications-and-realtime.md) §Compound
   Wrapped.
 - `nudge.ts` — mid-month nudge. The headline budget figure is **method-aware**
