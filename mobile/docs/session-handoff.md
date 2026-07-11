@@ -1,5 +1,31 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-11 iOS release incident (builds 59/60 crash-on-open → build 61
+> fixed + submitted).** The iOS twin of the Android incident below, inverse
+> mechanism: the `expo-font@~14.0.12` pin was committed 2026-07-10 12:19, but
+> `npm install` was never re-run afterward — `node_modules` still physically
+> held the mismatched `expo-font@57.0.0`, so the 10:53 `pod install` ran
+> against it and SDK-54 autolinking silently linked **no ExpoFont pod at all**
+> (zero `Podfile.lock` entries, no error). The 12:40 build-60 Metro bundle
+> meanwhile included `@expo/vector-icons` → `requireNativeModule
+> ("ExpoFontLoader")`. JS-requires-module + binary-lacks-module = throw at
+> bundle eval on every cold start, pre-Sentry (no events), every iOS device —
+> reported as "crashing on iPad". Diagnosed offline via `strings` on the
+> archived binary: build 60 had ZERO expo-font symbols while ExpoAsset/
+> ExpoHaptics/ExpoSecureStore were present (valid positive control), and the
+> Hermes jsbundle referenced `ExpoFontLoader`. Fix (build 61, archived +
+> submitted 2026-07-11): `npm ci` (lockfile was already right — installed tree
+> wasn't) → `rm -rf node_modules/react-native/node_modules/react-native` →
+> `pod install` (`ExpoFont (14.0.12)` now in Podfile.lock;
+> `ExpoModulesProvider.swift` registers `FontLoaderModule`) → archive →
+> PlistBuddy CFBundleVersion patch (archive again baked a stale "45") →
+> export → `eas submit`. **Pre-archive checks now mandatory (also in
+> mobile/CLAUDE.md build steps):** (1) installed `node_modules/expo-font`
+> version === package-lock version (a committed pin proves nothing about the
+> tree); (2) `grep ExpoFont ios/Podfile.lock` hits; (3) post-archive,
+> `strings <app>/Compound | grep -ci expofont` > 0 before submitting.
+> Android builds 59/60 were unaffected (they got the real pin at Gradle time).
+
 > **2026-07-10 Android release incident (build 58 crash-on-open → build 59
 > fixed + device-verified).** Two independent defects, both fallout from the
 > same-day `@expo/vector-icons` addition; full gotcha write-ups are

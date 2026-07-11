@@ -47,9 +47,16 @@ npx eas-cli submit --profile production --platform ios \
   --path ./ios/build/Compound-<N>-export/Compound.ipa --non-interactive
 ```
 
-**After any `npm install` — two mandatory steps before archiving:**
-1. `cd ios && pod install` — any new package with native iOS code needs its pod linked
+**After any `npm install` OR any committed dependency change — mandatory steps before archiving:**
+1. **Verify the installed tree actually matches the lockfile** — a pin committed to
+   package.json/package-lock proves nothing about `node_modules` (the 2026-07-11
+   iOS 59/60 incident: lockfile said `expo-font@14.0.12`, disk had `57.0.0`, and
+   autolinking silently linked NO ExpoFont pod → crash on every launch). When in
+   doubt run `npm ci`, then spot-check:
+   `grep '"version"' node_modules/expo-font/package.json` vs the lockfile.
 2. `rm -rf node_modules/react-native/node_modules/react-native` — npm always reinstalls the nested RN 0.86.0 peer-dep; Metro's expo-updates asset scan hits it and fails the archive with "Unable to determine event arguments for onModeChange"
+3. `cd ios && pod install` — any new package with native iOS code needs its pod linked. Then confirm the expected pods landed: `grep ExpoFont ios/Podfile.lock` must hit (autolinking SKIPS silently when a module's package version doesn't match the SDK).
+4. **After archiving, before submitting:** `strings <archive>/Products/Applications/Compound.app/Compound | grep -ci expofont` must be > 0 (native module compiled in); use ExpoAsset/ExpoSecureStore as positive controls for the strings method.
 
 **Required xcodebuild flags — all four are non-negotiable:**
 - `DEVELOPMENT_TEAM=JQNRD4PU7B CODE_SIGN_STYLE=Automatic` — signing fails without these even when Xcode GUI has the team set
