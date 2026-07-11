@@ -304,19 +304,22 @@ so web and mobile can't drift).
 
 ### Coach lifecycle emails (funnel crons, 2026-07-09)
 
-Three automated B2B flows to COACHES, all producer crons on the consumer
+Four automated B2B flows to COACHES, all producer crons on the consumer
 worker's 09:00 UTC dispatcher, all delivered through the standard
-EMAIL_QUEUE → `sendQueuedEmail` pipeline via `USER_DRIP_TYPES` (Resend-only;
-marketing safeguards — bounce suppression, per-recipient daily cap, plan-limit
-gate, `suppressOutboundMessaging` — plus the profiles `product_updates`
-unsubscribe footer, since coaches have profiles rows). Bodies in
-`lib/email/templates/coach-funnel.ts` (plan numbers always derived from
-`COACH_PLANS`, never hard-coded). Coach mail MAY mention "Plan Ahead Method"
-but keeps it minimal — exactly one mention, in the onboarding day-3 method
-list (guarded by test). All three exclude the platform-admin founder with the
-two-signal check (`NOT (role='admin' AND lower(email)=ADMIN_EMAIL)` — the
-inverse of `ENGAGEMENT_ELIGIBLE_SQL`, same `adminEmailBind`; never role
-alone), dedupe via `notification_log` rows typed `reengagement`, and are
+EMAIL_QUEUE → `sendQueuedEmail` pipeline. Items 1–3 ride `USER_DRIP_TYPES`
+(Resend-only; marketing safeguards — bounce suppression, per-recipient daily
+cap, plan-limit gate, `suppressOutboundMessaging` — plus the profiles
+`product_updates` unsubscribe footer, since coaches have profiles rows), with
+bodies in `lib/email/templates/coach-funnel.ts` (plan numbers always derived
+from `COACH_PLANS`, never hard-coded); item 4 rides `LEAD_MARKETING_TYPES`
+with its own enrollment-row unsubscribe channel (see below). Coach mail MAY
+mention "Plan Ahead Method" but keeps it minimal — exactly one mention, in
+the onboarding day-3 method list (guarded by test). Items 1–3 exclude the
+platform-admin founder with the two-signal check (`NOT (role='admin' AND
+lower(email)=ADMIN_EMAIL)` — the inverse of `ENGAGEMENT_ELIGIBLE_SQL`, same
+`adminEmailBind`; never role alone) and dedupe via `notification_log` rows
+typed `reengagement` (item 4's dedup is its enrollment row's step counter —
+enrollment only ever happens through the founder-less apply flow). All are
 best-effort per coach (one failure never aborts a run).
 
 1. **Onboarding drip** (`coach-onboarding-drip.ts`, day 1/3/7 after the
@@ -345,6 +348,26 @@ best-effort per coach (one failure never aborts a run).
    at/over-allotment coaches can never qualify. "You have N sponsored seats
    waiting", CTA `/coach/invite`. Dedup `coach_seats:<YYYY-MM>:…`, one per
    calendar month max.
+4. **Applied-but-no-plan re-engagement** (`coach-reengagement.ts`, 2026-07-11
+   — marketing-plan Track A2; day 3/10/21 after the `/coaches/apply`
+   application). Departure from the pattern above: state is a dedicated
+   enrollment row (`coach_reengagement_enrollments`, compound-audit 0135,
+   written best-effort by `submitCoachApplication` — the apply flow never
+   fails over drip bookkeeping; re-application never re-enrolls) delivered
+   via `LEAD_MARKETING_TYPES` with the row's OWN stored 48-hex unsubscribe
+   token (`/unsubscribe?channel=coach_reengagement`, permanent) rather than
+   the profiles footer — though a `product_updates` opt-out is still honored
+   at send time. Email 1 "What's blocking you?" (pure reply ask), email 2
+   objection handling (price → sponsored-seat math; migration → kit;
+   client adoption → `/coaches/demo`), email 3 founder's closing note +
+   Calendly ask. Copy source `outreach/templates/reengagement-sequence.md`;
+   bodies `lib/email/templates/coach-reengagement.ts`. Send-time gate on
+   compound-core: picked a plan (ANY `coach_subscriptions` row) / rejected /
+   deletion-scheduled = terminal skip; still-PENDING review = defer (we're
+   the blocker — the sequence stretches until approval). Producer mechanics:
+   [background-jobs-and-workers.md](background-jobs-and-workers.md)
+   §`coach-reengagement.ts` (incl. the deliberate overlap note with the
+   approval-anchored recovery touches in item 2 / apply-flow step 9).
 
 Full producer mechanics (windows, pagination, idempotency keys):
 [background-jobs-and-workers.md](background-jobs-and-workers.md).
@@ -543,8 +566,12 @@ above for where those are bypassed too.
   `components/coach/DiscussionPointsCard.tsx`, cross-widget sync =
   `components/coach/discussionPointsSync.ts`)
 - `src/workers/cron/coach-onboarding-drip.ts` / `coach-plan-recovery.ts` /
-  `coach-seat-utilization.ts` — coach lifecycle-email producers;
-  `lib/email/templates/coach-funnel.ts` — bodies (see §Coach lifecycle emails)
+  `coach-seat-utilization.ts` / `coach-reengagement.ts` — coach
+  lifecycle-email producers;
+  `lib/email/templates/coach-funnel.ts` — bodies (see §Coach lifecycle emails);
+  `lib/marketing/reengagement.ts` + `lib/email/templates/coach-reengagement.ts`
+  — Track A2 enrollment state + bodies (copy source
+  `outreach/templates/reengagement-sequence.md`)
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — in-app directory API (avatar fallback).
@@ -597,6 +624,11 @@ above for where those are bypassed too.
   `coach-plan-recovery.test.ts` / `coach-seat-utilization.test.ts` —
   lifecycle-email selection (skip-when-done, stop condition, once-ever /
   once-per-month dedup, founder exclusion, per-coach failure isolation);
+  `coach-reengagement.test.ts` + `__tests__/lib/marketing/reengagement.test.ts`
+  + `__tests__/lib/email/templates/coach-reengagement.test.ts` — Track A2
+  (enrollment idempotency, skip-on-subscription/rejection terminal stamps,
+  pending-defer, step selection + due-date CASE, unsubscribe token/stamp,
+  copy fidelity);
   `__tests__/lib/email/templates/coach-funnel.test.ts` — copy guards
   (plan-derived numbers, Pro-only white-label, reply-driven day 7,
   single minimal "Plan Ahead" mention, escaping, unknown-step null)

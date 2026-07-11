@@ -204,6 +204,24 @@ export async function submitCoachApplication(
     return { ok: false, error: COACH_ERRORS.applySaveFailed };
   }
   track(env, "coach_applied", { userId, coachId: userId });
+
+  // Track A2: enroll the fresh applicant in the day-3/10/21 re-engagement
+  // drip (coach_reengagement_enrollments on compound-audit; the consumer
+  // worker's daily cron only ever sends while no coach_subscriptions row
+  // exists). BEST-EFFORT and idempotent — drip bookkeeping must never fail
+  // the application, and re-application never re-enrolls (see
+  // lib/marketing/reengagement.ts).
+  try {
+    const { enrollCoachReengagement } = await import("@/lib/marketing/reengagement");
+    await enrollCoachReengagement(env.DB_AUDIT, {
+      userId,
+      email: wantedEmail,
+      firstName: input.fullName.trim().split(/\s+/)[0] ?? null,
+    });
+  } catch (err) {
+    log.warn("apply_reengagement_enroll_failed", { userId, err });
+  }
+
   return { ok: true, userId, alreadyExists };
 }
 

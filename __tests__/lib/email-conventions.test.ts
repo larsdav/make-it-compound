@@ -85,6 +85,7 @@ describe("coach-recipient emails pass the coach audience (2026-07-09)", () => {
       "client_reactivated",
       "subscription_superseded",
       "coach_nurture",
+      "coach_reengagement",
       "coach_onboarding",
       "coach_plan_recovery",
       "coach_seat_utilization",

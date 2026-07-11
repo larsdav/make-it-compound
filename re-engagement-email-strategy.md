@@ -1,5 +1,29 @@
 # Make It Compound — Re-engagement Sequence
 
+> **2026-07-11 resolution note — the copy-rewrite caveat below is CLOSED.**
+> An audit of the production sends found the copy concern already resolved:
+>
+> - **Production winback (post-cancellation day 1/7/30):** cron
+>   `src/workers/cron/winback.ts` enqueues; the copy renders in the `winback`
+>   case of `src/workers/queue-consumer.ts`. It is already brand voice —
+>   subjects "Your Compound setup is saved" / "Quick check-in from Compound" /
+>   "Still here if you need us", warm no-guilt body copy, CTA to
+>   `/app/reactivate`, signed "The Compound team". No coach voice, no
+>   book-a-call CTAs, no dead pre-pivot routes. **No rewrite was needed.**
+> - **AI re-engagement (inactive-but-subscribed users):** the `reengage`
+>   queue job renders AI-personalized copy from `lib/ai/reengage.ts` +
+>   the method-specific generators in `lib/ai/summaries/*/re-engagement.ts`,
+>   CTA to `/app`. Also brand voice.
+> - The 2026-05-25 pivot note's copy concerns therefore apply only to the
+>   drafted ConvertKit-era sequence preserved below, which **was never
+>   shipped** — it is historical reference material, not production copy.
+> - The **coach-acquisition re-engagement sequence** (last bullet of the
+>   pivot note) is being built separately as its own workstream
+>   (`coach-nurture` / coach re-engagement files) — it is not covered by
+>   this document.
+>
+> (Closes marketing-plan Track B3, 2026-07-11.)
+
 > **2026-06-23 platform note.** Marketing/lifecycle email is now on **Resend**,
 > not ConvertKit (consolidated 2026-06-23 — ConvertKit was removed). The
 > production winback emails are already cron-driven through Resend (consumer

@@ -43,6 +43,7 @@ import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
 import { runCoachNurtureCron } from "./cron/coach-nurture";
+import { runCoachReengagementCron } from "./cron/coach-reengagement";
 import { runActivationDripCron } from "./cron/activation-drip";
 import { runCoachOnboardingDripCron } from "./cron/coach-onboarding-drip";
 import { runCoachPlanRecoveryCron } from "./cron/coach-plan-recovery";
@@ -261,6 +262,16 @@ type EmailQueueMessage =
   // via LEAD_MARKETING_TYPES but is deliberately NOT in MARKETING_TYPES, so
   // it never routes through the Cloudflare Email Sending split.
   | { type: "coach_nurture"; email: string; firstName?: string; step: number; unsubToken: string }
+  // Coach re-engagement drip (src/workers/cron/coach-reengagement.ts,
+  // Track A2): applied at /coaches/apply, never picked a paid plan
+  // (day 3/10/21). The recipient IS a user, but the message carries the
+  // enrollment row's stored 48-hex unsubscribe token
+  // (/unsubscribe?channel=coach_reengagement) like coach_nurture — the
+  // channel opt-out is permanent and independent of profiles. Resend-only
+  // marketing mail via LEAD_MARKETING_TYPES (bounce suppression + daily
+  // cap), deliberately NOT in MARKETING_TYPES (never the Cloudflare split;
+  // personal reply-to sender, low volume).
+  | { type: "coach_reengagement"; email: string; firstName?: string; step: number; unsubToken: string }
   // New-signup activation drip (src/workers/cron/activation-drip.ts) — day
   // 1/3/7 nudges to consumers who haven't connected a bank + finished
   // onboarding. Resend-only user drip mail (USER_DRIP_TYPES): marketing
@@ -455,6 +466,7 @@ const consumerWorker = {
           runRenewalReminderCron(env),                 // every day — annual renewal T-30d (Terms §10b)
           runDailySafeToSpendCron(env),                // every day — Safe-to-Spend engagement push
           runCoachNurtureCron(env),                    // every day — coach-lead nurture drip (day 0/3/7/14/21)
+          runCoachReengagementCron(env),               // every day — applied-but-no-plan coach re-engagement (day 3/10/21, Track A2)
           runActivationDripCron(env),                  // every day — new-signup activation drip (day 1/3/7)
           runCoachOnboardingDripCron(env),             // every day — new-coach onboarding drip (day 1/3/7 post-sub)
           runCoachPlanRecoveryCron(env),               // every day — approved-but-never-subscribed coaches (+3d, once ever)
@@ -1107,6 +1119,8 @@ function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string 
     : msg.type === "trial_ending"            ? String(m.trialEndsAt ?? "")
     // One send per (lead, step) — key: coach_nurture:<email>:<step>.
     : msg.type === "coach_nurture"           ? String(m.step ?? "")
+    // One send per (applicant, step) — key: coach_reengagement:<email>:<step>.
+    : msg.type === "coach_reengagement"      ? String(m.step ?? "")
     // One send per (user, step) — key: activation_nudge:<email>:<step>.
     : msg.type === "activation_nudge"        ? String(m.step ?? "")
     // One send per (coach, step) — key: coach_onboarding:<email>:<step>.
@@ -1157,12 +1171,15 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // List-Unsubscribe on required transactional mail.
   const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report", "winback"]);
 
-  // Marketing mail to NON-USER leads (coach-nurture drip). Gets every
-  // marketing safeguard below (bounce suppression, per-recipient daily cap,
-  // marketing from-address) but is deliberately NOT in MARKETING_TYPES —
-  // that set doubles as the Cloudflare Email Sending routing list, and lead
-  // mail stays Resend-only (personal reply-to sender, low volume).
-  const LEAD_MARKETING_TYPES = new Set(["coach_nurture"]);
+  // Marketing mail carrying its OWN stored unsubscribe token (the
+  // coach-nurture drip's non-user leads + the coach re-engagement drip,
+  // whose recipients are users but unsubscribe per-channel via the
+  // enrollment row's token, not the profiles token). Gets every marketing
+  // safeguard below (bounce suppression, per-recipient daily cap, marketing
+  // from-address) but is deliberately NOT in MARKETING_TYPES — that set
+  // doubles as the Cloudflare Email Sending routing list, and this mail
+  // stays Resend-only (personal reply-to sender, low volume).
+  const LEAD_MARKETING_TYPES = new Set(["coach_nurture", "coach_reengagement"]);
 
   // Marketing drip mail to USERS (activation drip + the coach-funnel flows).
   // Gets every marketing safeguard below plus the profiles unsubscribe token /
@@ -1262,12 +1279,13 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   }
 
   const siteUrl = "https://makeitcompound.com";
-  // Lead mail (coach_nurture) carries its own stored unsubscribe token — the
-  // recipient has no profiles row — resolved by the SAME /unsubscribe route
-  // under the coach_nurture channel.
+  // Stored-token mail (coach_nurture / coach_reengagement) carries its own
+  // enrollment-row unsubscribe token — resolved by the SAME /unsubscribe
+  // route under the matching channel (the channel name equals the message
+  // type for both).
   const leadUnsubUrl =
-    msg.type === "coach_nurture"
-      ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(msg.unsubToken)}&channel=coach_nurture`
+    msg.type === "coach_nurture" || msg.type === "coach_reengagement"
+      ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(msg.unsubToken)}&channel=${msg.type}`
       : null;
   const unsubUrl = unsubToken
     ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(unsubToken)}&channel=product_updates`
@@ -1363,6 +1381,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
               // me"), so personalize the display name on the same verified
               // marketing mailbox and route replies to the admin address.
               (msg.type === "coach_nurture" ||
+               msg.type === "coach_reengagement" ||
                (msg.type === "activation_nudge" && msg.step === "day_7") ||
                (msg.type === "coach_onboarding" && msg.step === "day_7")
                 ? "David at Make It Compound <hello@makeitcompound.com>"
@@ -1373,6 +1392,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         html,
         text: htmlToText(html),
         ...((msg.type === "coach_nurture" ||
+             msg.type === "coach_reengagement" ||
              (msg.type === "activation_nudge" && msg.step === "day_7") ||
              (msg.type === "coach_onboarding" && msg.step === "day_7")) &&
             env.ADMIN_ALERT_EMAIL
@@ -1882,6 +1902,27 @@ ${footerHtml}
       return {
         subject: rendered.subject,
         html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_nurture", siteUrl), "coach"),
+      };
+    }
+    case "coach_reengagement": {
+      // Body copy lives in lib/email/templates/coach-reengagement.ts
+      // (dependency-free — safe to import here, like coach-nurture). Unknown
+      // step (deploy skew / bad producer) → empty body → the caller's
+      // established email_no_body skip path, never a throw into the DLQ.
+      const { renderCoachReengagementEmail } = await import("@/lib/email/templates/coach-reengagement");
+      const calendlyUrl = (env.NEXT_PUBLIC_CALENDLY_URL ?? "").trim() || `${siteUrl}/coaches`;
+      const rendered = renderCoachReengagementEmail(msg.step, {
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+        calendlyUrl,
+      });
+      if (!rendered) {
+        log.warn("coach_reengagement_unknown_step", { step: msg.step });
+        return { subject: "", html: "" };
+      }
+      return {
+        subject: rendered.subject,
+        html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_reengagement", siteUrl), "coach"),
       };
     }
     case "activation_nudge": {

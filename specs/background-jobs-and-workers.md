@@ -473,7 +473,8 @@ runs off the request path so user requests never block.
   `heartbeat.ts`, `alert-email.ts`, `renewal-reminder.ts`, `weekly-digest.ts`,
   `daily-safe-to-spend.ts`, `budget-method-events.ts`, `vectorize-backfill.ts`,
   `cost-alerts.ts` (detailed above), `weekly-score.ts` (detailed above),
-  `winback.ts` / `coach-nurture.ts` / `activation-drip.ts` /
+  `winback.ts` / `coach-nurture.ts` / `coach-reengagement.ts` /
+  `activation-drip.ts` /
   `coach-onboarding-drip.ts` / `coach-plan-recovery.ts` /
   `coach-seat-utilization.ts` / `plus-upsell.ts` / `annual-switch.ts` /
   `coach-directory-nudge.ts` / `dormant-accounts.ts` (detailed below).
@@ -551,6 +552,45 @@ runs off the request path so user requests never block.
   real replies). Behavior contract:
   [marketing-content-legal.md](marketing-content-legal.md) §Coach Onboarding
   Kit.
+- `coach-reengagement.ts` — `runCoachReengagementCron`, daily in the 09:00
+  UTC dispatcher (2026-07-11, marketing-plan Track A2): the 3-email
+  re-engagement drip (day 3/10/21 after application — copy in
+  `outreach/templates/reengagement-sequence.md`, bodies in
+  `lib/email/templates/coach-reengagement.ts`) for coaches who applied at
+  `/coaches/apply` but never picked a paid plan. Reads
+  `coach_reengagement_enrollments` (compound-audit, migration 0135; enrolled
+  best-effort by `submitCoachApplication` via `lib/marketing/reengagement.ts`
+  — idempotent, re-application never re-enrolls) with the coach-nurture
+  producer mechanics (due = `now >= enrolled_at + offset`, stretch-never-skip,
+  one email/applicant/day, 200/run batch cap `coach_reengagement_capped`,
+  advance guarded on the step read, step 3 → `completed_at`). Unlike nurture
+  the recipients ARE users, so each due row is gated against compound-core at
+  send time (D1 can't cross-DB join): an existing `coach_subscriptions` row
+  (even cancelled — they DID pick a plan; churn is `winback` territory), a
+  REJECTED application, a scheduled deletion, or a missing profile is a
+  TERMINAL skip (stamps `completed_at`, never sends); a
+  `product_updates_enabled = 0` opt-out stamps `unsubscribed_at`; a
+  still-PENDING application DEFERS the step (no send, no advance — plan
+  selection is post-approval, so "pick a plan" mail while review is the
+  blocker would read wrong; the sequence stretches until approval). The
+  due-row scan also honors a `coach_nurture`-channel unsubscribe on the same
+  email (same DB — one coach-drip opt-out silences both). Delivery:
+  `type:"coach_reengagement"` on EMAIL_QUEUE via `LEAD_MARKETING_TYPES`
+  (Resend-only, marketing safeguards, KV marker
+  `email_sent:coach_reengagement:<email>:<step>`); every email carries the
+  row's stored 48-hex token (List-Unsubscribe headers + footer →
+  `/unsubscribe?channel=coach_reengagement`, permanent, no Resend-topic
+  mirror — applicants aren't broadcast-topic contacts). Email 3's booking
+  link reads `NEXT_PUBLIC_CALENDLY_URL` (same fallback `/coaches`); sends go
+  out from "David at Make It Compound" with `reply_to: ADMIN_ALERT_EMAIL`
+  (email 1 is a pure "what's blocking you?" reply ask). NOTE the deliberate
+  audience overlap with `coach-plan-recovery.ts` + the legacy day-7
+  activation reminder for APPROVED no-sub coaches: those are
+  approval-anchored one-shots, this is the application-anchored sequence;
+  worst case a coach approved on day ~0 gets the plan-recovery email and
+  step 1 in the same window (the per-recipient daily marketing cap bounds
+  stacking). Funnel context: [coach-platform.md](coach-platform.md) §Coach
+  lifecycle emails.
 - `activation-drip.ts` — `runActivationDripCron`, daily in the 09:00 UTC
   dispatcher (2026-07-09): the day-1/3/7 consumer ACTIVATION drip (bodies in
   `lib/email/templates/activation-drip.ts`) for new signups who haven't

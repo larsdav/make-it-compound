@@ -120,6 +120,33 @@ CREATE INDEX IF NOT EXISTS idx_coach_nurture_active
   ON coach_nurture_enrollments (enrolled_at)
   WHERE unsubscribed_at IS NULL AND completed_at IS NULL;
 
+-- ── coach_reengagement_enrollments (migration 0135) ─────────────────────────
+-- One row per /coaches/apply APPLICANT (marketing-plan Track A2) driving the
+-- 3-email re-engagement drip (day 3/10/21 after application —
+-- outreach/templates/reengagement-sequence.md), sent by
+-- src/workers/cron/coach-reengagement.ts via the EMAIL_QUEUE Resend path IF
+-- the coach still has no coach_subscriptions row (checked in compound-core
+-- via user_id at send time; rejected/deleted applicants are terminal skips).
+-- Same lifecycle as coach_nurture_enrollments: stamps, never deletes;
+-- re-application never re-enrolls (ON CONFLICT(email) DO NOTHING);
+-- unsubscribe (/unsubscribe?channel=coach_reengagement, token below) stamps
+-- unsubscribed_at; step 3 (or a terminal skip) stamps completed_at.
+CREATE TABLE IF NOT EXISTS coach_reengagement_enrollments (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL,
+  email             TEXT NOT NULL UNIQUE,
+  first_name        TEXT,
+  unsubscribe_token TEXT NOT NULL UNIQUE,
+  enrolled_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_step_sent    INTEGER NOT NULL DEFAULT 0 CHECK (last_step_sent BETWEEN 0 AND 3),
+  last_sent_at      TEXT,
+  unsubscribed_at   TEXT,
+  completed_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_coach_reengagement_active
+  ON coach_reengagement_enrollments (enrolled_at)
+  WHERE unsubscribed_at IS NULL AND completed_at IS NULL;
+
 -- ── cost_alert_history ──────────────────────────────────────────────────────
 -- Dedup ledger for cost alerts — each (metric, threshold, period_month) fires
 -- at most once per month.

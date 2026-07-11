@@ -187,8 +187,9 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   received/approved/rejected, activation reminder, client method-changed +
   setup-completed (both TO the coach), the coach side of connect/disconnect,
   and queue types `client_cancelled`, `client_reactivated`,
-  `subscription_superseded`, `coach_nurture`, `coach_onboarding`,
-  `coach_plan_recovery`, `coach_seat_utilization`. Client-recipient mail ABOUT
+  `subscription_superseded`, `coach_nurture`, `coach_reengagement`,
+  `coach_onboarding`, `coach_plan_recovery`, `coach_seat_utilization`.
+  Client-recipient mail ABOUT
   a coach (client invite, nudges, invoice notice,
   `coach_cancelled_client_notice`, `coach_directory_nudge`) MUST stay on the
   customer tagline, and the shells default to `"consumer"` so a new email can

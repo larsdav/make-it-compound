@@ -130,7 +130,7 @@ means extending the `0 9 * * *` switch — **not** adding a new wrangler cron en
 | Slot (UTC) | Fires | What runs |
 |---|---|---|
 | `0 2 * * *` (daily 02:00) | `runDailyCron(env)` | Daily archive sweep + cost monitoring (Plaid per-account cost, household margin, home-value cost tripwires) |
-| `0 9 * * *` (daily 09:00) | dispatcher | **Every day:** trial-email sequence, winback (7d/30d post-cancel), annual renewal reminder (T-30d), coach-lead nurture drip (day 0/3/7/14/21). **+ service-binding calls back to main:** reap-entitlements (revoke Plaid for lapsed users), reconcile-seats. **Day-of-month 1:** monthly report cron + home-value refresh. **Weekday-keyed:** Sun = weekly digest; Mon = stale-item detector + weekly budget score + dormant-account sweep; Wed = nudge; Fri = wins. |
+| `0 9 * * *` (daily 09:00) | dispatcher | **Every day:** trial-email sequence, winback (7d/30d post-cancel), annual renewal reminder (T-30d), coach-lead nurture drip (day 0/3/7/14/21), applied-but-no-plan coach re-engagement drip (day 3/10/21). **+ service-binding calls back to main:** reap-entitlements (revoke Plaid for lapsed users), reconcile-seats. **Day-of-month 1:** monthly report cron + home-value refresh. **Weekday-keyed:** Sun = weekly digest; Mon = stale-item detector + weekly budget score + dormant-account sweep; Wed = nudge; Fri = wins. |
 | `0 * * * *` (hourly) | `runMeetingCadenceCron` + hard-delete | Pre-session brief email (~24h before a coach session) + drain accounts whose 7-day deletion grace expired (calls `/api/jobs/hard-delete` on main, which starts the `AccountDeletionWorkflow`) |
 | `*/30 * * * *` | reconcile | Self-heal the webhook-driven Plaid pipeline (re-claims stuck `processing` rows, re-fires drains) via `/api/jobs/reconcile` on main |
 | `*/5 * * * *` | export drain | Drain the `data_exports` queue via `/api/jobs/process-exports` on main |
@@ -138,7 +138,7 @@ means extending the `0 9 * * *` switch — **not** adding a new wrangler cron en
 Cron source files live in `src/workers/cron/` (one per job): `daily.ts`,
 `meeting-cadence.ts`, `stale-items.ts`, `dormant-accounts.ts`, `weekly-score.ts`,
 `nudge.ts`, `wins.ts`, `weekly-digest.ts`, `monthly-report.ts`, `trial-emails.ts`,
-`winback.ts`, `renewal-reminder.ts`, `coach-nurture.ts`, plus support drains (`enrich-drain.ts`,
+`winback.ts`, `renewal-reminder.ts`, `coach-nurture.ts`, `coach-reengagement.ts`, plus support drains (`enrich-drain.ts`,
 `fund-metrics-drain.ts`, `vectorize-backfill.ts`, `fanout-producer.ts`,
 `cost-alerts.ts`, `audit-integrity.ts`, `alert-email.ts`, `heartbeat.ts`).
 

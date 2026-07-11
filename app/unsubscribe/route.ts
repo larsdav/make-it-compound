@@ -25,11 +25,16 @@ const TOKEN_REGEX = /^[a-f0-9]{48}$/i;
 // `coach_nurture` resolves against coach_nurture_enrollments (compound-audit)
 // — toolkit LEADS have no profiles row; their emails carry the row's stored
 // 48-hex token instead (same format). See lib/marketing/nurture.ts.
-type Channel = "newsletter" | "product_updates" | "coach_nurture";
+// `coach_reengagement` is the same pattern for the applied-but-no-plan drip
+// (coach_reengagement_enrollments — recipients ARE users, but the channel
+// opt-out is per-enrollment-token and permanent). See
+// lib/marketing/reengagement.ts.
+type Channel = "newsletter" | "product_updates" | "coach_nurture" | "coach_reengagement";
 
 function parseChannel(raw: string | null): Channel {
   if (raw === "product_updates") return "product_updates";
   if (raw === "coach_nurture") return "coach_nurture";
+  if (raw === "coach_reengagement") return "coach_reengagement";
   return "newsletter";
 }
 
@@ -63,6 +68,21 @@ async function handleUnsubscribe(token: string | null, channel: Channel): Promis
     return {
       heading: "You're unsubscribed",
       body:    `You won't receive any more emails from this series — or any other marketing email from ${SITE_NAME}. The Client Onboarding Kit is still yours to keep.`,
+    };
+  }
+
+  // Coach re-engagement drip (applied-but-no-plan applicants): stamp the
+  // enrollment row's unsubscribed_at — the daily cron never selects it again,
+  // permanently. Same anti-enumeration contract: unknown tokens render the
+  // identical confirmation. No Resend-topic mirror here — applicants weren't
+  // opted into a broadcast topic by applying, and transactional application
+  // emails (approval/rejection) must keep flowing regardless.
+  if (channel === "coach_reengagement") {
+    const { unsubscribeCoachReengagementByToken } = await import("@/lib/marketing/reengagement");
+    await unsubscribeCoachReengagementByToken(env.DB_AUDIT, token.toLowerCase());
+    return {
+      heading: "You're unsubscribed",
+      body:    `You won't receive any more emails from this series. Emails about your coach application itself — approval, account, and billing notices — will continue, since those are required to operate your account.`,
     };
   }
 
