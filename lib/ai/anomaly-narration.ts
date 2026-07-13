@@ -13,6 +13,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -48,10 +49,10 @@ export async function narrateAnomaly(
       () => env.AI.run(MODEL, {
         messages: [{ role: "user", content: prompt }],
         max_tokens: 60,
-      }, aiRunGatewayOpts("anomaly_narration", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("anomaly_narration", 60 * 60 * 24 * 7)) as Promise<{ response?: unknown }>,
       () => ({ response: fallback }),
     );
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     return text || fallback;
   } catch {
     return fallback;

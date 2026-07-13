@@ -14,6 +14,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 import { isAiOptedOut } from "./opt-out";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -65,10 +66,10 @@ export async function generateTeenSummary(
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
         max_tokens: 80,
-      }, aiRunGatewayOpts("teen_summary", 60 * 60 * 24 * 30)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("teen_summary", 60 * 60 * 24 * 30)) as Promise<{ response?: unknown }>,
       () => ({ response: fallback(ctx) }),
     );
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: 31 * 24 * 60 * 60 });
     return result;

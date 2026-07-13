@@ -22,6 +22,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { escapeHtml } from "@/lib/html";
 import type { CohortMember } from "@/lib/coach/cohorts";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { aiResponseText } from "@/lib/ai/response-text";
 import { AI_MODELS } from "@/lib/ai/models";
 import { withAiBudget } from "@/lib/ai/budget";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
@@ -120,7 +121,7 @@ Output ONLY the rewritten paragraphs.`;
         const aiCall = ai.run(AI_MODEL, {
           messages:   [{ role: "user", content: prompt }],
           max_tokens: 280,
-        }, aiRunGatewayOpts("coach_bulk_email", 0)) as Promise<{ response?: string }>;
+        }, aiRunGatewayOpts("coach_bulk_email", 0)) as Promise<{ response?: unknown }>;
         return Promise.race([
           aiCall,
           new Promise<never>((_, reject) =>
@@ -131,7 +132,7 @@ Output ONLY the rewritten paragraphs.`;
       () => null,
     );
     if (out === null) return { greeting, body: literal };
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     if (!text || text.length < 20) return { greeting, body: literal };
     return { greeting, body: text };
   } catch {

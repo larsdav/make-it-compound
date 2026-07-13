@@ -24,6 +24,7 @@ import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { aiResponseText } from "@/lib/ai/response-text";
 import { withAiBudget } from "@/lib/ai/budget";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
@@ -181,16 +182,16 @@ export async function generateSubject(
     // to the same deterministic templatedSubject() used on an outright model
     // failure (the catch block) — budget exhaustion and AI failure share one
     // fallback behavior.
-    const out = await withAiBudget<{ response?: string }>(
+    const out = await withAiBudget<{ response?: unknown }>(
       env,
       "nudge",
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
         max_tokens: 40,
-      }, aiRunGatewayOpts("nudge", 60 * 60 * 24)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("nudge", 60 * 60 * 24)) as Promise<{ response?: unknown }>,
       () => ({}),
     );
-    const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
+    const text = aiResponseText(out).trim().replace(/^["']|["']$/g, "");
     if (text && !BANNED_SUBJECTS.test(text)) return text.slice(0, 70);
   } catch { /* fall through */ }
 

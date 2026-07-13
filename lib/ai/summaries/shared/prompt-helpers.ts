@@ -11,6 +11,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
+import { aiResponseText } from "@/lib/ai/response-text";
 
 export const FAST_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -64,11 +65,10 @@ export async function gatherSpendLines(
     .join("\n") || "  - no transactions yet this month";
 }
 
-interface FastModelOutput { response?: string }
-
 /**
- * One fast-model call behind the global AI budget breaker. Returns the raw
- * text response ("" when over budget or empty) — the caller parses/falls
+ * One fast-model call behind the global AI budget breaker. Returns the
+ * text response normalized via aiResponseText ("" when over budget or
+ * empty; runtime-pre-parsed JSON re-serialized) — the caller parses/falls
  * back. `gatewayCacheTtl` 0 disables AI Gateway response caching.
  */
 export async function runFastModel(
@@ -84,8 +84,8 @@ export async function runFastModel(
     () => env.AI.run(FAST_MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: maxTokens,
-    }, aiRunGatewayOpts(operation, gatewayCacheTtl)) as Promise<FastModelOutput>,
+    }, aiRunGatewayOpts(operation, gatewayCacheTtl)) as Promise<{ response?: unknown }>,
     () => ({ response: "" }),
   );
-  return (out.response ?? "").trim();
+  return aiResponseText(out).trim();
 }

@@ -13,6 +13,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { AI_MODELS } from "./models";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.note-summary" });
@@ -44,12 +45,12 @@ export async function generateNoteSummary(
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: buildPrompt(trimmed) }],
         max_tokens: 200,
-      }, aiRunGatewayOpts("note_summary", 0)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("note_summary", 0)) as Promise<{ response?: unknown }>,
       () => null,
     );
     if (out === null) return null;
 
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     return text || null;
   } catch (err) {
     log.error("generation_failed", { model: MODEL, err });

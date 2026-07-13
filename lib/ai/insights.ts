@@ -14,6 +14,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 import { isAiOptedOut } from "./opt-out";
 import { logger } from "@/lib/log";
 
@@ -105,11 +106,11 @@ export async function generateInsight(
       () => env.AI.run(MODEL, {
         messages: [{ role: "user", content: buildPrompt(input) }],
         max_tokens: 160,
-      }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7)) as Promise<{ response?: unknown }>,
       () => ({ response: "" }),
     );
 
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     if (!text) return null;
 
     return { insight: text, insightType: stressToType(input.biggestStress) };

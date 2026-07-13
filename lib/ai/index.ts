@@ -11,6 +11,7 @@ export { aiGatewayFetch } from "./gateway";
 export type { AIProvider } from "./gateway";
 
 export { withAiBudget, aiBudgetExhausted, recordAiCalls } from "./budget";
+export { aiResponseText } from "./response-text";
 export { categorizePlaidTransactions } from "./categorize";
 export type { CategorizationResult, CategorizationInput } from "./categorize";
 

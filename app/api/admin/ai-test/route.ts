@@ -18,6 +18,7 @@ import { unauthorized, forbidden } from "@/lib/api-error";
 import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { aiResponseText } from "@/lib/ai/response-text";
 import { withAiBudget } from "@/lib/ai/budget";
 
 const SAMPLE = [
@@ -48,10 +49,10 @@ export async function GET() {
       () => env.AI.run("@cf/mistral/mistral-7b-instruct-v0.1", {
         messages:   [{ role: "user", content: "Reply with the single word: pong" }],
         max_tokens: 8,
-      }, aiRunGatewayOpts("admin_ai_test", 0)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("admin_ai_test", 0)) as Promise<{ response?: unknown }>,
       () => ({ response: undefined }),
     );
-    directResponse = (out.response ?? "").trim();
+    directResponse = aiResponseText(out).trim();
     directOk = directResponse.length > 0;
   } catch (err) {
     directError = err instanceof Error ? err.message : String(err);

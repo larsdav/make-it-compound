@@ -34,6 +34,7 @@ import type { Ai, D1Database, KVNamespace, Queue } from "@cloudflare/workers-typ
 import { dispatchPushIfTokens } from "@/lib/notifications/push";
 import { withAiBudget } from "@/lib/ai/budget";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { aiResponseText } from "@/lib/ai/response-text";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.winback" });
@@ -164,11 +165,11 @@ async function generateDay7Observation(env: WinbackEnv, userId: string): Promise
           },
         ],
         max_tokens: 120,
-      }, aiRunGatewayOpts("winback_day7", 86400)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("winback_day7", 86400)) as Promise<{ response?: unknown }>,
       () => ({ response: undefined }),
     );
 
-    const text = out.response?.trim() ?? "";
+    const text = aiResponseText(out).trim();
     if (!text || /^NONE\b/i.test(text) || text.length < 20 || text.length > 300) return null;
     return text;
   } catch (err) {

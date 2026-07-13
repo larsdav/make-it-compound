@@ -23,6 +23,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { aiResponseText } from "@/lib/ai/response-text";
 import { withAiBudget } from "@/lib/ai/budget";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod, type MethodPageContext } from "@/lib/budget-methods/page-context";
@@ -209,10 +210,10 @@ async function aiOneSentence(env: AssembleDeps, prompt: string, fallback: string
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
         max_tokens: 80,
-      }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24)) as Promise<{ response?: unknown }>,
       () => ({ response: undefined }),
     );
-    const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
+    const text = aiResponseText(out).trim().replace(/^["']|["']$/g, "");
     return text || fallback;
   } catch {
     return fallback;

@@ -17,6 +17,7 @@ import { narrativeBand, fallbackNarrative, type ScoreComponents } from "@/lib/he
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 import { isAiOptedOut } from "./opt-out";
 import { logger } from "@/lib/log";
 
@@ -96,10 +97,10 @@ export async function generateHealthNarrative(
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
         max_tokens: 100,
-      }, aiRunGatewayOpts("health_narrative", 0)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("health_narrative", 0)) as Promise<{ response?: unknown }>,
       () => ({ response: fallbackNarrative(score) }),
     );
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     return text || fallbackNarrative(score);
   } catch (err) {
     log.error("generation_failed", { score, err });

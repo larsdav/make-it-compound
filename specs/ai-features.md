@@ -91,6 +91,24 @@ them safe and cheap.
     to Sentry as an Issue (`log.error` forwards; `warn` is tail-only — see
     [lib/log.ts](../lib/log.ts)). Watch the `plaid.categorize.*` metrics for the
     rate. Never raise this back to `error` without a real unhandled failure.
+- **Text-mode `AI.run` responses are read via `aiResponseText()`**
+  ([lib/ai/response-text.ts](../lib/ai/response-text.ts)) — never a bare
+  `(out.response ?? "").trim()`. Workers AI pre-parses model output that is
+  pure valid JSON into an object/array in `response` (the same runtime quirk
+  the two categorizer parsers already handle shape-tolerantly), so on a
+  JSON-instructed prompt the model's SUCCESS case arrives as a non-string
+  and `.trim()` throws — the 2026-07-13 `reengagement_failed` consumer
+  error, which silently downgraded every compliant method-aware
+  re-engagement generation to fallback copy. The helper passes strings
+  through, re-serializes objects/arrays (so `extractJsonObject`-style
+  callers round-trip to the same value), and maps nullish to `""`. The two
+  batch categorizers (`lib/ai/categorize.ts`,
+  `lib/budget-methods/categorize-shared.ts`) keep their own multi-shape
+  parsers, and reasoning-model surfaces (Ask answer, session brief/prep)
+  read `choices[0].message.content` (OpenAI-compat `string|null`) — both
+  fine. A new text-mode `AI.run` call site that reads `response` without
+  the helper is a review defect. Pinned by
+  [__tests__/lib/ai/response-text.test.ts](../__tests__/lib/ai/response-text.test.ts).
 - **Privacy.** Financial data stays inside Cloudflare's network. Session notes are
   encrypted at rest before any AI summary is stored.
 - **Only the documented surfaces are wired.** The table below is the source of
@@ -312,7 +330,8 @@ Rules:
 ## Implemented by
 
 - `lib/ai/` — `insights.ts`, `health-narrative.ts`, anomaly/nudge/monthly/coach
-  modules; `index.ts` barrel (kept in sync — orphans removed)
+  modules; `response-text.ts` (normalizing `AI.run` response read — see
+  Invariants); `index.ts` barrel (kept in sync — orphans removed)
 - `env.AI` (Workers AI), `AI_GATEWAY_URL` (AI Gateway), `env.VECTORIZE`
   (`compound-embeddings`)
 - `src/workers/cron/{weekly-score,nudge,monthly-report}.ts` — narrative crons

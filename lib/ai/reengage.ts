@@ -21,6 +21,7 @@ import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouse
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -177,10 +178,10 @@ Return JSON ONLY (no prose):
       () => env.AI.run(MODEL, {
         messages: [{ role: "user", content: prompt }],
         max_tokens: 120,
-      }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7)) as Promise<{ response?: unknown }>,
       () => ({ response: JSON.stringify(FALLBACK) }),
     );
-    const raw = out.response ?? "";
+    const raw = aiResponseText(out);
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("no JSON in model output");
     const parsed = JSON.parse(match[0]) as Partial<ReengageCopy>;

@@ -12,6 +12,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { aiResponseText } from "./response-text";
 import { isAiOptedOut } from "./opt-out";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -62,10 +63,10 @@ export async function narrateForecastWeek(
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
         max_tokens: 80,
-      }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7)) as Promise<{ response?: unknown }>,
       () => ({ response: fallback(ctx) }),
     );
-    const text = (out.response ?? "").trim();
+    const text = aiResponseText(out).trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: TTL_SECONDS });
     return result;
