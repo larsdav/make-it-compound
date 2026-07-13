@@ -7,15 +7,19 @@ interface Props {
   logoUrl: string | null;
   icon:    string;
   color:   string | null;
-  /** Size variant. "sm" = 9×9 (transaction rows), "md" = 11×11 (lists),
+  /** Size variant. "xs" = 4×4 inline chip (bill-calendar day cells),
+   *  "sm" = 9×9 (transaction rows), "md" = 11×11 (lists),
    *  "lg" = 14×14 (cards). Defaults to "sm". */
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
 }
 
+// Radius is part of the size class — rounded-xl at 16px would render as a
+// circle, so the xs chip steps down to rounded-md.
 const SIZE_CLASSES: Record<NonNullable<Props["size"]>, string> = {
-  sm: "w-9 h-9 text-base",
-  md: "w-11 h-11 text-lg",
-  lg: "w-14 h-14 text-2xl",
+  xs: "w-4 h-4 text-[10px] rounded-md",
+  sm: "w-9 h-9 text-base rounded-xl",
+  md: "w-11 h-11 text-lg rounded-xl",
+  lg: "w-14 h-14 text-2xl rounded-xl",
 };
 
 /**
@@ -42,7 +46,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
   if (!usable || broken) {
     return (
       <div
-        className={`${sizeCls} rounded-xl flex items-center justify-center shrink-0`}
+        className={`${sizeCls} flex items-center justify-center shrink-0`}
         style={{ backgroundColor: color ? `${color}18` : brand.offwhite }}
         aria-hidden
       >
@@ -53,7 +57,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
 
   return (
     <div
-      className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-ink-750 ring-1 ring-stone-100 dark:ring-white/15 flex items-center justify-center`}
+      className={`${sizeCls} overflow-hidden shrink-0 bg-white dark:bg-ink-750 ring-1 ring-stone-100 dark:ring-white/15 flex items-center justify-center`}
       aria-hidden
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- Plaid CDN; bypassing next/image avoids domain-allowlist churn */}

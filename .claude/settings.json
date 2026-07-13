@@ -134,7 +134,15 @@
       "Bash(curl -sD - --resolve js-na2.hs-scripts.com:443:104.16.138.209 \"https://js-na2.hs-scripts.com/246746364.js\" -o /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/eddf3ae0-b35c-4ed1-977a-f4dc5b3e238e/scratchpad/loader-now.js)",
       "Bash(curl -s --resolve js-na2.hs-scripts.com:443:104.16.138.209 \"https://js-na2.hs-scripts.com/246746364.js?v=20260713\")",
       "Bash(curl -s -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' 'https://makeitcompound.com/_next/static/chunks/app/\\(main\\)/page-33d732bea57d690c.js')",
-      "Bash(pkill -f \"wrangler tail\")"
+      "Bash(pkill -f \"wrangler tail\")",
+      "Bash(export EXPO_PUBLIC_SUPABASE_URL=\"https://vhtgxnhchlbucrkonogx.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"0x4AAAAAADP_eYkQBV_NnLWY\" EXPO_PUBLIC_SENTRY_DSN=\"https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400\" EXPO_PUBLIC_ENV=\"production\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\")",
+      "Bash(npx expo *)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" -A \"Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36\" https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"prod homepage: %{http_code}\\\\n\" https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"prod app \\(expect redirect\\): %{http_code}\\\\n\" https://makeitcompound.com/app)",
+      "Bash(curl -s -o /dev/null -w \"prod homepage: %{http_code}\\\\n\" -A \"Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0\" https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"prod pricing: %{http_code}\\\\n\" -A \"Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0\" https://makeitcompound.com/pricing)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

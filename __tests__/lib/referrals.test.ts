@@ -24,6 +24,7 @@ import {
   isValidReferralCodeFormat,
   recordPendingReferral,
   grantReferralRewardIfEligible,
+  applyDeferredReferrerRewards,
   REFERRAL_ANNUAL_CAP,
 } from "@/lib/referrals";
 
@@ -181,7 +182,7 @@ describe("grantReferralRewardIfEligible", () => {
     expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referee", "monthly");
     expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referrer", "annual");
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([1, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([1, 1, "applied", "applied", "ref-1"]);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "referral.rewarded" }));
     expect(trackMock).toHaveBeenCalledWith(env, "referral_rewarded", expect.objectContaining({ userId: REFERRER }));
     // The ANNUAL referrer is promised the prorated 1/12, never "a free billing cycle".
@@ -234,7 +235,7 @@ describe("grantReferralRewardIfEligible", () => {
     await grantReferralRewardIfEligible(env, REFEREE);
     expect(applyReferralDiscount).toHaveBeenCalledTimes(1);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([1, 0, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([1, 0, "applied", "no_paid_sub", "ref-1"]);
     const referrerNotify = notifyMock.mock.calls
       .map((c) => c[0] as { userId?: string; body?: string })
       .find((a) => a.userId === REFERRER);
@@ -247,7 +248,7 @@ describe("grantReferralRewardIfEligible", () => {
     applyReferralDiscount.mockResolvedValueOnce({ applied: false, skippedReason: "existing_discount" });
     await grantReferralRewardIfEligible(env, REFEREE);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([0, 1, "existing_discount", "applied", "ref-1"]);
     const notified = notifyMock.mock.calls.map((c) => c[0] as { userId?: string; body?: string });
     expect(notified.find((a) => a.userId === REFEREE)?.body).toContain("already carries a discount");
     // A skip is expected behavior, not a failure — no admin alert.
@@ -259,7 +260,7 @@ describe("grantReferralRewardIfEligible", () => {
     applyReferralDiscount.mockRejectedValueOnce(new Error("paddle 500"));
     await grantReferralRewardIfEligible(env, REFEREE);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([0, 1, "provider_error", "applied", "ref-1"]);
     // Claim-first means nothing retries — the failure must reach a human.
     const adminNotify = notifyMock.mock.calls
       .map((c) => c[0] as { userId?: string; dedupeId?: string })
@@ -271,5 +272,114 @@ describe("grantReferralRewardIfEligible", () => {
       .find((a) => a.userId === REFEREE);
     expect(refereeNotify?.body).toContain("snag");
     expect(refereeNotify?.body).not.toContain("on us");
+  });
+});
+
+// ── Deferred referrer rewards (0136) ─────────────────────────────────────────
+
+/** Harness for the deferred-apply queries (SELECT by referrer_user_id, the
+ *  paid-sub lookup, the deferred_claiming claim, and the outcome writes). */
+function instrumentDeferred(opts: {
+  /** Oldest deferrable row (null = queue empty). */
+  queuedRow?: { id: string } | null;
+  /** The referrer's subscriptions row. */
+  sub?: { billing_subscription_ref: string | null; plan: string; status: string } | null;
+  /** meta.changes for the deferred_claiming claim UPDATE. */
+  claimChanges?: number;
+  adminId?: string | null;
+} = {}): SqlLog[] {
+  const log: SqlLog[] = [];
+  const stmt = mockEnv.DB_CORE._stmt;
+  let lastSql = "";
+  let lastBinds: unknown[] = [];
+  mockEnv.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+  stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
+  stmt.first.mockImplementation(async () => {
+    if (lastSql.includes("FROM referrals") && lastSql.includes("referrer_user_id = ?")) {
+      return opts.queuedRow ?? null;
+    }
+    if (lastSql.includes("FROM subscriptions")) return opts.sub ?? null;
+    if (lastSql.includes("FROM profiles") && lastSql.includes("role = 'admin'")) {
+      return opts.adminId ? { id: opts.adminId } : null;
+    }
+    return null;
+  });
+  stmt.run.mockImplementation(async () => {
+    log.push({ sql: lastSql, binds: [...lastBinds] });
+    const changes = lastSql.includes("'deferred_claiming'") ? (opts.claimChanges ?? 1) : 1;
+    return { success: true, meta: { changes } };
+  });
+  return log;
+}
+
+describe("applyDeferredReferrerRewards", () => {
+  const SUB = { billing_subscription_ref: "sub_referrer", plan: "monthly", status: "active" };
+
+  it("no-ops with an empty queue", async () => {
+    instrumentDeferred({ queuedRow: null, sub: SUB });
+    await applyDeferredReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
+
+  it("no-ops (row stays queued) while the referrer still has no paid sub", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: { ...SUB, status: "cancelled" } });
+    await applyDeferredReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(log.find((r) => r.sql.includes("'deferred_claiming'"))).toBeUndefined();
+  });
+
+  it("claims, applies the queued reward, marks it applied, and notifies the referrer", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB });
+    await applyDeferredReferrerRewards(env, REFERRER);
+
+    expect(log.find((r) => r.sql.includes("'deferred_claiming'"))).toBeDefined();
+    expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referrer", "monthly");
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([1, "applied", "ref-1"]);
+    const referrerNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; body?: string; dedupeId?: string })
+      .find((a) => a.userId === REFERRER);
+    expect(referrerNotify?.body).toContain("has been applied");
+    expect(referrerNotify?.dedupeId).toBe("referral-reward-ref-1-referrer-deferred");
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "referral.deferred_reward_applied" }));
+  });
+
+  it("words the ANNUAL deferred reward as 1/12 off the renewal", async () => {
+    instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: { ...SUB, plan: "annual" } });
+    await applyDeferredReferrerRewards(env, REFERRER);
+    const referrerNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; body?: string })
+      .find((a) => a.userId === REFERRER);
+    expect(referrerNotify?.body).toContain("annual renewal");
+    expect(referrerNotify?.body).not.toContain("next billing cycle is on us");
+  });
+
+  it("is idempotent under concurrent deliveries: a lost claim applies nothing", async () => {
+    instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, claimChanges: 0 });
+    await applyDeferredReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
+
+  it("re-queues silently (existing_discount, no notification) when the slot is still occupied", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, adminId: "admin-1" });
+    applyReferralDiscount.mockResolvedValueOnce({ applied: false, skippedReason: "existing_discount" });
+    await applyDeferredReferrerRewards(env, REFERRER);
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([0, "existing_discount", "ref-1"]);
+    expect(notifyMock).not.toHaveBeenCalled(); // no spam on every renewal event
+  });
+
+  it("stamps provider_error + alerts the admin on a thrown provider call — never auto-retried", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, adminId: "admin-1" });
+    applyReferralDiscount.mockRejectedValueOnce(new Error("paddle 500"));
+    await applyDeferredReferrerRewards(env, REFERRER);
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([0, "provider_error", "ref-1"]);
+    const adminNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; dedupeId?: string })
+      .find((a) => a.userId === "admin-1");
+    expect(adminNotify?.dedupeId).toBe("referral-discount-failed-consumer-ref-1-referrer");
   });
 });

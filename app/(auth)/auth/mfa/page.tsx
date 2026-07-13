@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaVerifyForm from "./MfaVerifyForm";
@@ -39,7 +39,7 @@ export default async function MfaPage({
     currentLevelIsAal2 = headerAal === "aal2";
   } else {
     const supabase = await createClient();
-    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: aalData } = await getAssuranceLevelQuiet(supabase);
     currentLevelIsAal2 = aalData?.currentLevel === "aal2";
   }
 

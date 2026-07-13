@@ -244,8 +244,14 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
   // only a `pending` referrals row transitions, so renewals/updates and
   // duplicate deliveries re-entering here are no-ops. Never throws.
   if (status === "active") {
-    const { grantReferralRewardIfEligible } = await import("@/lib/referrals");
+    const { grantReferralRewardIfEligible, applyDeferredReferrerRewards } = await import("@/lib/referrals");
     await grantReferralRewardIfEligible(env, userId);
+    // Deferred referrer rewards (0136): this user may have EARNED a reward
+    // earlier that couldn't attach (no paid sub yet / discount slot occupied)
+    // — every active-status event is a chance to apply the oldest queued one.
+    // Runs AFTER the grant so a same-event referee discount occupies the slot
+    // first (the queued reward then simply waits for the next event).
+    await applyDeferredReferrerRewards(env, userId);
   }
 
   // Reactivation: the user resubscribed after a full cancellation (the local
@@ -908,8 +914,12 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   // throws; the webhook stays the sole writer of coach_subscriptions (the
   // reward is provider-side discount state + coach_referrals bookkeeping).
   if (status === "active") {
-    const { grantCoachReferralRewardIfEligible } = await import("@/lib/coach/referrals");
+    const { grantCoachReferralRewardIfEligible, applyDeferredCoachReferrerRewards } = await import("@/lib/coach/referrals");
     await grantCoachReferralRewardIfEligible(env, coachId);
+    // Deferred referrer rewards (0136) — coach twin of the consumer hook:
+    // apply this coach's oldest queued reward once they hold a paid sub with
+    // a free discount slot. After the grant, same reasoning.
+    await applyDeferredCoachReferrerRewards(env, coachId);
   }
 
   if (isCreated) {

@@ -8,6 +8,7 @@ import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, se
 import { subscriptionAlertHintKey, type SubscriptionAlert } from "@/lib/hints";
 import Select from "@/components/ui/Select";
 import Card from "@/components/ui/Card";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 
 interface PriceChange {
   prevCents:   number;
@@ -20,6 +21,9 @@ interface Subscription {
   merchant:         string;
   icon:             string;
   color:            string;
+  /** Plaid Enrich merchant logo — rendered via MerchantAvatar with the
+   *  category emoji fallback, matching the transactions page. */
+  logoUrl:          string | null;
   category:         string;
   avgCents:         number;
   monthlyFrequency: number;
@@ -141,6 +145,7 @@ interface Candidate {
   merchant:  string;
   icon:      string;
   color:     string;
+  logoUrl:   string | null;
   lastCents: number;
 }
 
@@ -510,8 +515,9 @@ export default function SubscriptionsClient({
               <div className="space-y-1.5">
                 {priceUpSubs.slice(0, 3).map((sub) => (
                   <div key={sub.merchant} className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-brand-black dark:text-ink-50 truncate">
-                      {sub.icon} {sub.merchant}
+                    <span className="flex items-center gap-1.5 font-medium text-brand-black dark:text-ink-50 min-w-0">
+                      <MerchantAvatar logoUrl={sub.logoUrl} icon={sub.icon} color={sub.color} size="xs" />
+                      <span className="truncate">{sub.merchant}</span>
                     </span>
                     <span className="shrink-0 text-rose-600 dark:text-rose-400 font-semibold">
                       +{fmt(sub.priceChange!.deltaCents)}/mo
@@ -560,12 +566,7 @@ export default function SubscriptionsClient({
                 <div key={sub.merchant} className="px-3 sm:px-5 py-3">
                   {/* Top row: icon + name + amount — always single line */}
                   <div className="flex items-center gap-3">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                      style={{ backgroundColor: `${sub.color}18` }}
-                    >
-                      {sub.icon}
-                    </div>
+                    <MerchantAvatar logoUrl={sub.logoUrl} icon={sub.icon} color={sub.color} />
 
                     {/* Name + meta */}
                     <div className="flex-1 min-w-0">
@@ -765,12 +766,7 @@ export default function SubscriptionsClient({
               <ul className="max-h-72 overflow-y-auto divide-y divide-stone-100 dark:divide-white/8 -mx-1">
                 {filteredCandidates.map((c) => (
                   <li key={c.merchant} className="flex items-center gap-3 px-1 py-2">
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0"
-                      style={{ backgroundColor: `${c.color}18` }}
-                    >
-                      {c.icon}
-                    </div>
+                    <MerchantAvatar logoUrl={c.logoUrl} icon={c.icon} color={c.color} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-brand-black dark:text-ink-50 truncate">{c.merchant}</p>
                       <p className="text-xs text-gray-400">Last charge {fmt(c.lastCents)}</p>

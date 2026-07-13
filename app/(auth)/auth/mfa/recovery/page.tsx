@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import RecoveryForm from "./RecoveryForm";
 import Heading from "@/components/ui/Heading";
@@ -23,7 +23,7 @@ export default async function RecoveryPage({
   if (!user) redirect("/login");
 
   // Already at AAL2 — there's nothing to recover.
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: aalData } = await getAssuranceLevelQuiet(supabase);
   if (aalData?.currentLevel === "aal2") {
     redirect(next);
   }

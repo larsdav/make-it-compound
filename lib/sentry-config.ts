@@ -83,6 +83,11 @@ export function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | nu
 
 export const sharedSentryOptions = {
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+  // BUILD-time inlined (NEXT_PUBLIC_*): must be in the committed
+  // .env.build.{prod,dev} files, not just wrangler.jsonc — the runtime var
+  // can't reach the client bundle or this module's init-time evaluation, so
+  // dev events were tagged "production" until 2026-07-13 (the fallback below
+  // baked in). Guarded by __tests__/build-env.test.ts.
   environment: process.env.NEXT_PUBLIC_ENVIRONMENT ?? "production",
 
   // Drop known-noise errors before they count against the event quota.

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaEnrollForm from "./MfaEnrollForm";
 import Heading from "@/components/ui/Heading";
@@ -32,7 +32,7 @@ export default async function MfaEnrollPage({
   // `nextLevel === "aal2"` is the reliable "a verified factor exists" signal:
   // GoTrue derives it from the user's enrolled+verified factors, so it flips
   // back to "aal1" the moment the factor is unenrolled.
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: aalData } = await getAssuranceLevelQuiet(supabase);
   const hasVerifiedFactor = aalData?.nextLevel === "aal2";
 
   if (hasVerifiedFactor) {

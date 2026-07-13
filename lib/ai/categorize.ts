@@ -17,6 +17,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { aiBudgetExhausted, recordAiCalls } from "./budget";
+import { isCredibleMerchantCleanup } from "@/lib/merchants/clean-name-guard";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.categorize" });
@@ -319,9 +320,17 @@ async function runBatch(
         ? (r.confidence as AiConfidence) : "low";
       if (!id) continue;
       const normalized = normalizeCategory(cat, validSet);
+      // The model's "cleaned" merchant string becomes
+      // merchant_name_normalized — the display name every surface prefers —
+      // so it must survive the credibility guard: accepted only when it
+      // aligns to the raw descriptor at a token boundary, otherwise the raw
+      // name is kept (the "WCI*ACESOLIDWASTE" → "Idwaste" hallucination,
+      // 2026-07-13; see lib/merchants/clean-name-guard.ts).
+      const raw = batch.find((b) => b.plaid_transaction_id === id)?.merchant_name ?? "";
+      const merchantName = merc && isCredibleMerchantCleanup(raw, merc) ? merc : raw;
       results.set(id, {
         category:     normalized,
-        merchantName: merc || (batch.find((b) => b.plaid_transaction_id === id)?.merchant_name ?? ""),
+        merchantName,
         confidence:   normalized ? conf : "low",
       });
     }

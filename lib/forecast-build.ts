@@ -26,6 +26,10 @@ export interface ForecastBillRow {
   icon: string;
   color: string;
   cents: number;
+  /** Plaid Enrich merchant logo — rendered via MerchantAvatar with the
+   *  category emoji fallback, matching the transactions page. Optional so
+   *  older mobile builds / cached payloads degrade to the emoji. */
+  logoUrl?: string | null;
 }
 export interface ForecastIncomeRow {
   key: string;
@@ -33,6 +37,8 @@ export interface ForecastIncomeRow {
   icon: string;
   color: string;
   cents: number;
+  /** Same semantics as ForecastBillRow.logoUrl. */
+  logoUrl?: string | null;
 }
 export interface ForecastPlannedRow {
   id: string;
@@ -281,6 +287,7 @@ export async function buildForecastPayload(
           icon: bill.icon,
           color: bill.color,
           cents,
+          logoUrl: bill.logoUrl ?? null,
         });
       }
     }
@@ -304,6 +311,7 @@ export async function buildForecastPayload(
             icon: inc.icon,
             color: inc.color,
             cents: inc.typicalCents,
+            logoUrl: inc.logoUrl ?? null,
           });
         }
         continue;
@@ -323,6 +331,7 @@ export async function buildForecastPayload(
           icon: inc.icon,
           color: inc.color,
           cents: inc.typicalCents,
+          logoUrl: inc.logoUrl ?? null,
         });
       }
     }

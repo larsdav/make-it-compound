@@ -91,6 +91,22 @@ them safe and cheap.
     to Sentry as an Issue (`log.error` forwards; `warn` is tail-only — see
     [lib/log.ts](../lib/log.ts)). Watch the `plaid.categorize.*` metrics for the
     rate. Never raise this back to `error` without a real unhandled failure.
+  - **The model's "cleaned" merchant name is guard-verified before it becomes
+    the display name (2026-07-13).** `runBatch` writes the model's `merchant`
+    string into `merchant_name_normalized` (via the sync upsert), which every
+    surface prefers for display — and an 8B model occasionally hallucinates
+    the cleanup (`WCI*ACESOLIDWASTE` → "Idwaste", a mid-word slice, labeled a
+    trash-collection bill "Idwaste" app-wide). `isCredibleMerchantCleanup`
+    ([lib/merchants/clean-name-guard.ts](../lib/merchants/clean-name-guard.ts))
+    accepts the proposed name only when its squashed form occurs in the raw
+    descriptor at a TOKEN BOUNDARY ("Amazon" from `AMAZON.COM*1A2B3` ✓,
+    "Ace Solid Waste" from `WCI*ACESOLIDWASTE` ✓, "Idwaste" ✗ → raw name
+    kept). Deliberate trade-off: pure brand expansions ("MSFT*XBOX" →
+    "Microsoft") are rejected too — indistinguishable from hallucination by
+    construction, and Enrich's `cleanMerchantName` (real entity data) is the
+    sanctioned source of brand names; the AI pass only runs for merchants
+    Enrich hasn't classified. Pinned by
+    [__tests__/lib/merchant-clean-name-guard.test.ts](../__tests__/lib/merchant-clean-name-guard.test.ts).
 - **Text-mode `AI.run` responses are read via `aiResponseText()`**
   ([lib/ai/response-text.ts](../lib/ai/response-text.ts)) — never a bare
   `(out.response ?? "").trim()`. Workers AI pre-parses model output that is

@@ -83,6 +83,29 @@ export async function createClient() {
  * is suppressed at this one intentional, safe call site instead of being
  * silenced globally or left to spam logs on every login/session-list call.
  */
+/**
+ * `supabase.auth.mfa.getAuthenticatorAssuranceLevel()` with the SDK's
+ * "insecure getSession()" warning suppressed for this client instance.
+ *
+ * The SDK derives `nextLevel` by reading `session.user.factors` through a
+ * server-side warning proxy, so every call on a fresh per-request client logs
+ * the warning once. The call sites that use this helper (post-login routing +
+ * the MFA enroll/verify/recovery flow) only route the caller's OWN next step
+ * (enroll vs verify vs proceed) — actual enforcement lives in the middleware
+ * gate (KV-backed enrollment, lib/auth/mfa-enrollment-cache.ts) and the
+ * step-up gates — so the cookie-derived factors are acceptable there and the
+ * warning is pure log noise.
+ *
+ * Suppression flips the same `suppressGetSessionWarning` flag the SDK sets
+ * internally after a successful getUser() (per-client, no global console
+ * mutation). If a supabase-js bump renames the flag the warning simply comes
+ * back — nothing else breaks.
+ */
+export async function getAssuranceLevelQuiet(supabase: SupabaseClient) {
+  (supabase.auth as unknown as { suppressGetSessionWarning?: boolean }).suppressGetSessionWarning = true;
+  return supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+}
+
 export async function getAccessTokenUnverified(
   supabase: SupabaseClient,
 ): Promise<string | null> {

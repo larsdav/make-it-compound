@@ -17,6 +17,7 @@ import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
 import { Badge, Card, EmptyState, ErrorState, InlineAlert, useToast } from "@/components/ui";
+import { MerchantAvatar } from "@/components/ui/MerchantAvatar";
 import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
@@ -197,7 +198,7 @@ export default function BillsScreen() {
               <Card style={{ marginBottom: 10 }}>
                 <View className="flex-row items-center justify-between">
                   <View className="flex-1 flex-row items-center gap-2 pr-2">
-                    <Text className="text-xl">{b.icon}</Text>
+                    <MerchantAvatar logoUrl={b.logoUrl} icon={b.icon} size={36} />
                     <View className="flex-1">
                       <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={1}>
                         {b.merchant}
@@ -233,7 +234,7 @@ export default function BillsScreen() {
                   <Card key={`${i.source}-${i.typicalCents}`} style={{ marginBottom: 10 }}>
                     <View className="flex-row items-center justify-between">
                       <View className="flex-1 flex-row items-center gap-2 pr-2">
-                        <Text className="text-xl">{i.icon}</Text>
+                        <MerchantAvatar logoUrl={i.logoUrl} icon={i.icon} size={36} />
                         <View className="flex-1">
                           <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={1}>
                             {i.source}

@@ -642,6 +642,11 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
 - **Share**: `/app/settings/refer` (nav entry; `getReferralStats`) +
   `GET /api/referrals` REST mirror (mobile screen deferred — session-handoff).
   Codes are 8 chars from an unambiguous alphabet (`lib/referrals.ts`).
+  **Stat tiles lead with the CUMULATIVE `totalCount`** ("Friends joined" =
+  pending + rewarded + capped; 2026-07-13) — the per-status counts are
+  exclusive buckets, so a tile keyed on `pendingCount` alone DROPS when a
+  referee converts (reads as breakage). `pendingCount` stays as the "still on
+  trial" qualifier; `totalCount` is additive on the REST mirror.
 - **Email surfacing (2026-07-09)**: the two celebratory emails — win-of-week
   ([src/workers/cron/wins.ts](../src/workers/cron/wins.ts)) and monthly report
   ([src/workers/cron/monthly-report.ts](../src/workers/cron/monthly-report.ts)
@@ -687,9 +692,10 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   discount slot). Provider-side state only —
   the webhook remains the sole writer of `subscriptions` rows. The referee
   side always applies (they hold the live sub that just paid); the referrer
-  side applies only if they have an active paid Paddle sub at grant time
+  side applies at grant time only if they have an active paid Paddle sub
   (recorded in `referrer_discount_applied`; a local-trial/lapsed referrer
-  misses that side and the notification says so). Over-cap
+  misses that side at grant, and the reward is QUEUED — see Deferred referrer
+  rewards below — with copy promising automatic later application). Over-cap
   (`REFERRAL_ANNUAL_CAP = 12` rewarded/rolling year) → status `capped`, no
   discounts, row kept for audit — **the cap is enforced INSIDE the claim
   UPDATE** (a `COUNT(*)` subquery in its WHERE, 2026-07-10), so two referees
@@ -702,15 +708,41 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   referral reward — destroyed once the one-time discount consumes the slot).
   `applyReferralDiscount` therefore GETs the sub first and resolves
   `{ applied: false, skippedReason: "existing_discount" }` on an occupied
-  slot instead of overwriting. Consequences, all recorded honestly: a
-  referrer's rewards do NOT stack — a second referral converting before the
-  first discount is consumed skips its referrer side (KNOWN v1 LIMITATION:
-  the un-stacked month is forfeited, `referrer_discount_applied = 0`, the
-  notification says so; a deferred-application queue is the eventual fix);
-  and a referee who checked out with a promo code keeps the promo, not the
-  referral gift. Per-side outcomes (`applied | no_paid_sub |
-  existing_discount | provider_error`) land in the audit metadata; the
-  `*_discount_applied` flags mean "applied" only.
+  slot instead of overwriting. Consequences, all recorded honestly: a second
+  referral converting before the first discount is consumed skips its
+  referrer side at grant but stays QUEUED (Deferred referrer rewards below —
+  applied at a later webhook event once the slot frees; the pre-2026-07-13
+  forfeiture is fixed); a referee who checked out with a promo code keeps
+  the promo, not the referral gift (referee side is deliberately NOT
+  deferred — the promo was their choice at checkout). Per-side outcomes
+  (`applied | no_paid_sub | existing_discount | provider_error`, plus the
+  transient `deferred_claiming`) are persisted in the
+  `referee/referrer_discount_outcome` columns (0136) AND the audit metadata;
+  the `*_discount_applied` flags mean "applied" only.
+- **Deferred referrer rewards (2026-07-13, migration 0136).** A referrer
+  side that couldn't attach at grant (`no_paid_sub` — still on the local
+  card-free trial or lapsed; `existing_discount` — their single Paddle slot
+  was occupied) is NOT forfeited: `applyDeferredReferrerRewards`
+  (`lib/referrals.ts`) runs from the SAME webhook hook as the grant (every
+  consumer-sub event landing status `active`, AFTER the grant so a same-event
+  referee discount takes the slot first) and re-applies the user's OLDEST
+  queued row (`status='rewarded'`, `referrer_discount_applied=0`, outcome IN
+  (no_paid_sub, existing_discount) — partial index in 0136). This covers both
+  re-apply moments with no cron: the referrer's own first paid charge, and
+  any event after the occupying discount is consumed (renewals emit
+  subscription events). Claim-first on a transient `deferred_claiming`
+  outcome (concurrent deliveries lose on changes=0); one row per event (the
+  slot is single anyway — the next queued reward waits for the next event).
+  On success → flag 1 + outcome `applied` + a distinct notification
+  (dedupe `referral-reward-<id>-referrer-deferred`, annual copy = 1/12) +
+  audit `referral.deferred_reward_applied`. Slot still occupied → outcome
+  reverts to `existing_discount`, silently re-queued (NO notification — a
+  renewal-driven retry must not spam). Provider throw → outcome
+  `provider_error` + the shared admin alert, never auto-retried (same policy
+  as the grant). Pre-0136 rows have NULL outcomes (reason unknown, possibly a
+  provider error) and are deliberately never auto-retried. Coach twin:
+  `applyDeferredCoachReferrerRewards` (`lib/coach/referrals.ts`), identical
+  semantics, called from the coach-sub webhook arm.
 - **Provider failure alerts the admin (2026-07-10).** Claim-first means a
   thrown `applyReferralDiscount` is NEVER retried (the row is already
   `rewarded`, the grant never throws, the webhook acks). A failure therefore
@@ -775,14 +807,20 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   **`provider.applyReferralDiscount(ref, "monthly")`** — coach plans are
   monthly-only (`lib/coach/plans.ts`), so both sides always take the 100%-off
   next-billing-period shape. Referee side needs their live coach sub; the
-  referrer side applies only with an active/trialing coach sub at grant time
-  (recorded in `*_discount_applied`). Cap `COACH_REFERRAL_ANNUAL_CAP = 12`
+  referrer side applies at grant time only with an active/trialing coach sub
+  (recorded in `*_discount_applied`; a miss is QUEUED and later re-applied by
+  `applyDeferredCoachReferrerRewards` — see §Deferred referrer rewards). Cap
+  `COACH_REFERRAL_ANNUAL_CAP = 12`
   rewarded/rolling year → `capped` — enforced INSIDE the claim UPDATE like
   the consumer arm (2026-07-10). The webhook remains the sole writer of
   `coach_subscriptions`. **The single-discount-slot rule, per-side outcome
-  recording, honest copy branching, and the admin alert on provider failure
-  all mirror the consumer arm** (see §Referral program above — same
-  `notifyAdminOfReferralDiscountFailure`, `program: "coach"`).
+  recording (0136 columns), deferred referrer rewards, honest copy branching,
+  and the admin alert on provider failure all mirror the consumer arm** (see
+  §Referral program above — same `notifyAdminOfReferralDiscountFailure`,
+  `program: "coach"`). Share-surface stat tiles (CoachReferralCard + the
+  mobile coach settings sheet) lead with the cumulative `totalCount`
+  (additive + `.optional()` on the REST shape — mobile falls back to
+  pending+rewarded), mirroring the consumer tile rule.
   The discount call is the SAME `applyReferralDiscount` the consumer arm
   uses (sandbox-verified 2026-07-13 — see §Referral program for the
   recur-capped-at-one-period shape Paddle requires); a coach-sub-specific

@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { stampStepUp } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
 
@@ -16,7 +16,7 @@ import { auditAction } from "@/lib/audit";
 export async function markMfaVerifiedAction(): Promise<{ ok: boolean }> {
   try {
     const supabase = await createClient();
-    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data } = await getAssuranceLevelQuiet(supabase);
     if (data?.currentLevel !== "aal2") return { ok: false };
 
     const { data: { user } } = await supabase.auth.getUser();

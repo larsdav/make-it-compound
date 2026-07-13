@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { issueRecoveryCodes } from "@/lib/mfa/recovery-codes";
 import { stampStepUp } from "@/lib/mfa/step-up";
@@ -28,7 +28,7 @@ export async function issueRecoveryCodesAction(): Promise<
   // This prevents an attacker with stolen aal1 cookies from issuing
   // recovery codes that would let them bypass the factor we're about
   // to enroll.
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: aalData } = await getAssuranceLevelQuiet(supabase);
   if (aalData?.currentLevel !== "aal2") {
     return { ok: false, error: "Complete two-factor setup before issuing recovery codes." };
   }

@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/auth/server";
+import { createClient, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
 import { invalidateMfaEnrollment } from "@/lib/auth/mfa-enrollment-cache";
@@ -29,7 +29,7 @@ export async function removeAuthenticatorAction(): Promise<
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: aalData } = await getAssuranceLevelQuiet(supabase);
   if (aalData?.currentLevel !== "aal2") {
     return { ok: false, error: "Verify with your authenticator app before replacing it." };
   }

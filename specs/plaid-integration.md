@@ -362,6 +362,22 @@ entitlement-lapsed users.
     way to be excluded (mobile was never affected: every row opens
     `RecurringOverrideSheet` on tap). Regression:
     `__tests__/lib/recurring-display-name.test.ts`.
+  - **Merchant logos ride the recurring aggregates (2026-07-13).** All three
+    `lib/recurring.ts` aggregators (`computeRecurring`, `computeAllRecurring`,
+    `computeRecurringIncome`) SELECT `transactions.merchant_logo_url` and carry
+    the group's most recent non-null value as `logoUrl` on
+    `RecurringMerchant`/`RecurringBill`/`RecurringIncome` (optional — absent on
+    KV payloads cached before the field existed; the 25h TTL rolls them over).
+    Stream-appended rows get `logoUrl: null` (`recurring_streams` stores no
+    logo; the stream OVERLAY path keeps the heuristic row's logo). Every
+    surface showing a bill/subscription/forecast/income row renders it via the
+    shared `MerchantAvatar` (web `components/app/MerchantAvatar.tsx`, mobile
+    `mobile/components/ui/MerchantAvatar.tsx`) — logo when present, category
+    emoji on a tinted background as fallback — matching the transactions page.
+    Wire: `billsResponseSchema` bills+income rows and the forecast payload's
+    week rows carry optional `logoUrl`; `/api/insights/recurring` populates its
+    (previously hardcoded-null) `logoUrl`. The Plaid logo host is already
+    CSP-allowlisted (`lib/csp.ts` img-src).
   - **Gated by `PLAID_RECURRING_ENABLED` (2026-06-24). PROD=true, dev=false.**
     The gate is the first thing `syncRecurringStreams` checks, so when off the
     recurring product is never initialized (no `/transactions/recurring/get`

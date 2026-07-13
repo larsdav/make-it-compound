@@ -55,7 +55,10 @@ export async function GET(): Promise<Response> {
       lastSeenDate:    b.lastDate,
       typicalDay:      b.typicalDay,
       category:        b.category ?? null,
-      logoUrl:         null as string | null,
+      // Plaid Enrich merchant logo aggregated by lib/recurring (most recent
+      // non-null across the group's charges); `?? null` covers KV payloads
+      // written before the field existed.
+      logoUrl:         b.logoUrl ?? null,
       stale:           b.stale,
       priceChange: b.priceChange
         ? {

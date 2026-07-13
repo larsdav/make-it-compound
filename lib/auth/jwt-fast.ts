@@ -55,6 +55,25 @@ export interface FastUser {
 const NEAR_EXPIRY_SECONDS = 30;
 
 /**
+ * Decode the `aal` claim from a JWT locally — NO signature check, NO network.
+ * Only for callers that already hold a verified or freshly-refreshed session
+ * (e.g. middleware's slow path after getUser()) and need just the claim value.
+ * Never use this to establish identity. (lib/auth/api-user.ts keeps a private
+ * copy with the same shape — keep them in sync.)
+ */
+export function decodeAalClaim(jwt: string): "aal1" | "aal2" | undefined {
+  try {
+    const payload = jwt.split(".")[1];
+    if (!payload) return undefined;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const aal = (JSON.parse(json) as { aal?: string }).aal;
+    return aal === "aal2" ? "aal2" : aal === "aal1" ? "aal1" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Read the Supabase access token from the request cookies. @supabase/ssr
  * stores the session as a JSON blob (sometimes split across .0/.1 cookies
  * when over the size limit). We re-assemble and pull access_token.

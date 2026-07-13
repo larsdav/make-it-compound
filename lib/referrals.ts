@@ -25,9 +25,12 @@
  * `subscriptions` rows; a discount is provider-side state. The provider holds
  * ONE discount slot per subscription and NEVER overwrites an occupied one
  * (that would destroy a checkout promo or an earlier unused reward) — a
- * skipped or failed side is recorded in `*_discount_applied`, the user copy
- * says the truth, and a provider FAILURE alerts the admin (claim-first means
- * nothing ever retries it).
+ * skipped or failed side is recorded in `*_discount_applied` plus a
+ * `*_discount_outcome` reason (0136), the user copy says the truth, and a
+ * provider FAILURE alerts the admin (never auto-retried). A DEFERRABLE
+ * referrer side (no_paid_sub / existing_discount) is NOT forfeited: the
+ * webhook's applyDeferredReferrerRewards() pass re-applies it once the
+ * referrer holds a paid sub with a free discount slot.
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
@@ -136,6 +139,11 @@ export async function recordPendingReferral(
 
 export interface ReferralStats {
   code: string;
+  /** ALL referees ever (pending + rewarded + capped) — the cumulative
+   *  "friends joined" figure. The share surfaces lead with this so a
+   *  conversion never makes a tile count DROP (statuses are exclusive
+   *  buckets, not funnel stages — the 2026-07-13 confusion). */
+  totalCount: number;
   pendingCount: number;
   rewardedCount: number;
   /** Rewarded in the last rolling year — what counts against the cap. */
@@ -152,15 +160,17 @@ export async function getReferralStats(
   const row = await env.DB_CORE
     .prepare(
       `SELECT
+         COUNT(*) AS total,
          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END)  AS pending,
          SUM(CASE WHEN status = 'rewarded' THEN 1 ELSE 0 END) AS rewarded,
          SUM(CASE WHEN status = 'rewarded' AND rewarded_at >= ? THEN 1 ELSE 0 END) AS rewarded_year
        FROM referrals WHERE referrer_user_id = ?`,
     )
     .bind(yearAgo, userId)
-    .first<{ pending: number | null; rewarded: number | null; rewarded_year: number | null }>();
+    .first<{ total: number | null; pending: number | null; rewarded: number | null; rewarded_year: number | null }>();
   return {
     code,
+    totalCount:       row?.total ?? 0,
     pendingCount:     row?.pending ?? 0,
     rewardedCount:    row?.rewarded ?? 0,
     rewardedThisYear: row?.rewarded_year ?? 0,
@@ -302,12 +312,22 @@ export async function grantReferralRewardIfEligible(
     const refereeOutcome  = await applyTo("referee", refereeSub);
     const referrerOutcome = await applyTo("referrer", referrerSub);
 
+    // Persist WHY alongside the applied flags (0136) — the webhook's
+    // deferred-reward pass re-applies referrer sides stamped
+    // no_paid_sub/existing_discount once a paid sub / free slot shows up.
     await env.DB_CORE
       .prepare(
-        `UPDATE referrals SET referee_discount_applied = ?, referrer_discount_applied = ?
+        `UPDATE referrals SET referee_discount_applied = ?, referrer_discount_applied = ?,
+           referee_discount_outcome = ?, referrer_discount_outcome = ?
          WHERE id = ?`,
       )
-      .bind(refereeOutcome === "applied" ? 1 : 0, referrerOutcome === "applied" ? 1 : 0, referral.id)
+      .bind(
+        refereeOutcome === "applied" ? 1 : 0,
+        referrerOutcome === "applied" ? 1 : 0,
+        refereeOutcome,
+        referrerOutcome,
+        referral.id,
+      )
       .run();
 
     // Bell + push both sides (type `system` + subtype — no CHECK migration
@@ -321,10 +341,10 @@ export async function grantReferralRewardIfEligible(
           ? "Someone you referred became a paying member — one month's value is coming off your next annual renewal."
           : "Someone you referred became a paying member — your next billing cycle is on us."
         : referrerOutcome === "existing_discount"
-          ? "Someone you referred became a paying member! Your subscription already carries a discount, so this reward couldn't be stacked on top of it."
+          ? "Someone you referred became a paying member! Your subscription already carries a discount, so your reward will be applied automatically once that one wraps up."
           : referrerOutcome === "provider_error"
             ? "Someone you referred became a paying member! We hit a snag applying your free month — our team is on it."
-            : "Someone you referred became a paying member! Your free month applies once you're on an active paid plan.";
+            : "Someone you referred became a paying member! Your free month will be applied automatically once you're on an active paid plan.";
     await notify({
       userId:    referral.referrer_user_id,
       type:      "system",
@@ -369,6 +389,115 @@ export async function grantReferralRewardIfEligible(
     log.info("referral_rewarded", { referralId: referral.id, refereeOutcome, referrerOutcome });
   } catch (err) {
     log.error("grant_referral_failed", { refereeUserId, err });
+  }
+}
+
+/**
+ * Deferred referrer-reward application (2026-07-13; closes the "forfeited
+ * month" v1 limitation). A referrer whose discount couldn't attach at grant
+ * time — `no_paid_sub` (still on the local card-free trial, or lapsed) or
+ * `existing_discount` (their single Paddle discount slot was occupied by a
+ * promo or an earlier reward) — keeps the earned reward queued on the
+ * `rewarded` row itself and gets it applied here, from the SAME webhook
+ * choke point that runs the grant: every consumer-subscription event landing
+ * status `active` retries this user's oldest deferrable row. That covers
+ * both re-apply moments with no new machinery: the referrer's own first paid
+ * charge (no_paid_sub case) and any later event after the occupying discount
+ * is consumed (existing_discount case — renewals emit subscription events).
+ *
+ * Idempotent claim-first (outcome → transient `deferred_claiming`, losers see
+ * changes=0); one row per event (the slot is single anyway — a second queued
+ * reward stays for the next event). A provider FAILURE stamps
+ * `provider_error` + admin alert and is never auto-retried (same policy as
+ * the grant); an occupied slot reverts to `existing_discount` and stays
+ * queued, with no notification (no spam on every renewal event). Rows from
+ * before migration 0136 have NULL outcomes (reason unknown, possibly a
+ * provider error) and are deliberately never auto-retried. Never throws.
+ */
+export async function applyDeferredReferrerRewards(
+  env: CompoundEnv,
+  referrerUserId: string,
+): Promise<void> {
+  try {
+    const row = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM referrals
+         WHERE referrer_user_id = ? AND status = 'rewarded'
+           AND referrer_discount_applied = 0
+           AND referrer_discount_outcome IN ('no_paid_sub','existing_discount')
+         ORDER BY rewarded_at ASC LIMIT 1`,
+      )
+      .bind(referrerUserId)
+      .first<{ id: string }>();
+    if (!row) return;
+
+    const sub = await loadPaidSub(env, referrerUserId);
+    if (!sub) return;
+
+    // CLAIM before the provider call — concurrent webhook deliveries lose on
+    // changes = 0, so the discount is attempted exactly once per pass.
+    const claim = await env.DB_CORE
+      .prepare(
+        `UPDATE referrals SET referrer_discount_outcome = 'deferred_claiming'
+         WHERE id = ? AND referrer_discount_applied = 0
+           AND referrer_discount_outcome IN ('no_paid_sub','existing_discount')`,
+      )
+      .bind(row.id)
+      .run();
+    if ((claim.meta?.changes ?? 0) === 0) return;
+
+    const setOutcome = (outcome: ReferralDiscountOutcome, applied: boolean) =>
+      env.DB_CORE
+        .prepare(
+          `UPDATE referrals SET referrer_discount_applied = ?, referrer_discount_outcome = ?
+           WHERE id = ?`,
+        )
+        .bind(applied ? 1 : 0, outcome, row.id)
+        .run();
+
+    const { getBillingProvider } = await import("@/lib/billing");
+    const provider = getBillingProvider();
+    try {
+      const res = await provider.applyReferralDiscount(sub.ref, sub.plan);
+      if (!res.applied) {
+        // Slot still/again occupied — back in the queue for a later event.
+        await setOutcome("existing_discount", false);
+        return;
+      }
+    } catch (err) {
+      log.error("referral_deferred_discount_failed", { referralId: row.id, err });
+      await setOutcome("provider_error", false);
+      await notifyAdminOfReferralDiscountFailure(env, {
+        program: "consumer", referralId: row.id, side: "referrer", subscriptionRef: sub.ref,
+      });
+      return;
+    }
+    await setOutcome("applied", true);
+
+    await notify({
+      userId:    referrerUserId,
+      type:      "system",
+      title:     "Your referral reward is in 🎉",
+      body:      sub.plan === "annual"
+        ? "The free month you earned for a referral has been applied — one month's value is coming off your next annual renewal."
+        : "The free month you earned for a referral has been applied — your next billing cycle is on us.",
+      actionUrl: "/app/settings/refer",
+      metadata:  { subtype: "referral_reward", referral_id: row.id },
+      dedupeId:  `referral-reward-${row.id}-referrer-deferred`,
+    }, env).catch(() => null);
+
+    const { auditAction } = await import("@/lib/audit");
+    void auditAction({
+      userId:       referrerUserId,
+      action:       "referral.deferred_reward_applied",
+      resourceType: "referral",
+      resourceId:   row.id,
+      success:      true,
+      metadata:     { plan: sub.plan },
+    });
+    log.info("referral_deferred_reward_applied", { referralId: row.id });
+  } catch (err) {
+    log.error("apply_deferred_referrer_rewards_failed", { referrerUserId, err });
   }
 }
 

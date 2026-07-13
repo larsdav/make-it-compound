@@ -1662,11 +1662,19 @@ CREATE TABLE IF NOT EXISTS referrals (
                               CHECK (status IN ('pending','rewarded','capped')),
   referee_discount_applied  INTEGER NOT NULL DEFAULT 0,
   referrer_discount_applied INTEGER NOT NULL DEFAULT 0,
+  -- 0136: per-side discount outcome (applied|no_paid_sub|existing_discount|
+  -- provider_error|deferred_claiming; NULL = pre-0136) — drives the webhook's
+  -- deferred referrer-reward re-apply.
+  referee_discount_outcome  TEXT,
+  referrer_discount_outcome TEXT,
   created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   rewarded_at               TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer
   ON referrals(referrer_user_id, status, rewarded_at);
+CREATE INDEX IF NOT EXISTS idx_referrals_referrer_deferred
+  ON referrals (referrer_user_id, rewarded_at)
+  WHERE status = 'rewarded' AND referrer_discount_applied = 0;
 
 -- ── coach_referrals (migration 0127) ────────────────────────────────────────
 -- Coach-refers-coach loop — B2B twin of `referrals`, deliberately a PARALLEL
@@ -1682,11 +1690,17 @@ CREATE TABLE IF NOT EXISTS coach_referrals (
                               CHECK (status IN ('pending','rewarded','capped')),
   referee_discount_applied  INTEGER NOT NULL DEFAULT 0,
   referrer_discount_applied INTEGER NOT NULL DEFAULT 0,
+  -- 0136: same per-side outcome columns as `referrals` (deferred rewards).
+  referee_discount_outcome  TEXT,
+  referrer_discount_outcome TEXT,
   created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   rewarded_at               TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_coach_referrals_referrer
   ON coach_referrals(referrer_user_id, status, rewarded_at);
+CREATE INDEX IF NOT EXISTS idx_coach_referrals_referrer_deferred
+  ON coach_referrals (referrer_user_id, rewarded_at)
+  WHERE status = 'rewarded' AND referrer_discount_applied = 0;
 
 -- ── wrapped_shares (migration 0126) ─────────────────────────────────────────
 -- Opt-in public share links for Compound Wrapped (/wrapped/share/<token>).

@@ -25,6 +25,7 @@ export async function GET() {
     return NextResponse.json({
       code:             stats.code,
       url:              `${SITE_URL}/r/${stats.code}`,
+      totalCount:       stats.totalCount,
       pendingCount:     stats.pendingCount,
       rewardedCount:    stats.rewardedCount,
       rewardedThisYear: stats.rewardedThisYear,

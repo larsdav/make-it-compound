@@ -56,9 +56,11 @@ export default async function ReferPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card bordered className="p-5">
-          <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Signed up</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{stats.pendingCount}</p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/60 mt-0.5">on trial via your link</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Friends joined</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{stats.totalCount}</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/60 mt-0.5">
+            {stats.pendingCount > 0 ? `${stats.pendingCount} still on trial` : "via your link"}
+          </p>
         </Card>
         <Card bordered className="p-5">
           <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Months earned</p>

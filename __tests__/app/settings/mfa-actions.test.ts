@@ -14,6 +14,8 @@ const mockRequireRecentMfa = jest.fn();
 const mockAuditAction = jest.fn();
 
 jest.mock("@/lib/auth/server", () => ({
+  getAssuranceLevelQuiet: async (sb: { auth: { mfa: { getAuthenticatorAssuranceLevel: () => unknown } } }) =>
+    sb.auth.mfa.getAuthenticatorAssuranceLevel(),
   createClient: jest.fn().mockResolvedValue({
     auth: {
       getUser: () => mockGetUser(),

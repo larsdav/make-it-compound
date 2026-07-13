@@ -1,4 +1,3 @@
-import { brand } from "@/lib/brand";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import Card from "@/components/ui/Card";
@@ -23,6 +22,7 @@ import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { HINT_KEYS } from "@/lib/hints";
 import { fmtCents as fmt, fmtDateShort as fmtDate } from "@/lib/format";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 import type { RecurringMerchant } from "@/lib/recurring";
 import type { CompoundEnv } from "@/lib/db/env";
 
@@ -39,7 +39,8 @@ type GoalRow = {
 type SnapRow = { month: string; net_worth_cents: number; assets_cents: number; debts_cents: number };
 type RecentRow = {
   id: string; date: string; name: string; merchant_name: string | null;
-  merchant_name_normalized: string | null; amount_cents: number; category_id: string | null;
+  merchant_name_normalized: string | null; merchant_logo_url: string | null;
+  amount_cents: number; category_id: string | null;
 };
 
 interface BelowFoldProps {
@@ -490,12 +491,7 @@ export default async function DashboardBelowFold({
                 <div className="divide-y divide-stone-100 dark:divide-white/8">
                   {upcomingRecurring.map((item) => (
                     <div key={item.merchant} className="flex items-center gap-4 px-6 py-3.5">
-                      <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                        style={{ backgroundColor: `${item.color}18` }}
-                      >
-                        {item.icon}
-                      </div>
+                      <MerchantAvatar logoUrl={item.logoUrl ?? null} icon={item.icon} color={item.color} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{item.merchant}</p>
                         <p className="text-xs text-gray-500 dark:text-ink-50/65">Recurring · typically {fmt(item.typicalCents)}</p>
@@ -548,12 +544,7 @@ export default async function DashboardBelowFold({
               const cat = t.categories;
               return (
                 <div key={t.id} className="flex items-center gap-4 px-6 py-3.5">
-                  <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                    style={{ backgroundColor: cat?.color ? `${cat.color}18` : brand.offwhite }}
-                  >
-                    {cat?.icon ?? "💳"}
-                  </div>
+                  <MerchantAvatar logoUrl={t.merchant_logo_url} icon={cat?.icon ?? "💳"} color={cat?.color ?? null} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{t.merchant_name_normalized || t.merchant_name || t.name}</p>
                     <p className="text-xs text-gray-500 dark:text-ink-50/65">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>

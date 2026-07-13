@@ -17,7 +17,7 @@ import type { CoachReferralStats } from "@/lib/coach/referrals";
 
 interface Props {
   url:   string;
-  stats: Pick<CoachReferralStats, "pendingCount" | "rewardedCount" | "rewardedThisYear" | "cap">;
+  stats: Pick<CoachReferralStats, "totalCount" | "pendingCount" | "rewardedCount" | "rewardedThisYear" | "cap">;
 }
 
 export default function CoachReferralCard({ url, stats }: Props) {
@@ -72,9 +72,11 @@ export default function CoachReferralCard({ url, stats }: Props) {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card bordered className="p-5">
-          <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Applied</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{stats.pendingCount}</p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/60 mt-0.5">coaches via your link</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Coaches referred</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{stats.totalCount}</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/60 mt-0.5">
+            {stats.pendingCount > 0 ? `${stats.pendingCount} not yet on a paid plan` : "via your link"}
+          </p>
         </Card>
         <Card bordered className="p-5">
           <p className="text-xs text-gray-500 dark:text-ink-50/60 uppercase tracking-wide mb-1">Months earned</p>

@@ -418,6 +418,27 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   verified factor is sent to `/auth/mfa/enroll`; an enrolled-but-`aal1` session
   is sent to `/auth/mfa`; `aal2` proceeds. Disabled when
   `ENVIRONMENT === "development"`.
+  - **Middleware enrollment source (2026-07-13).** For a fast-verified `aal1`
+    session, the middleware resolves "has a verified TOTP factor" via the SAME
+    KV-cached authoritative lookup as the REST gate
+    (`isMfaEnrolled`, [lib/auth/mfa-enrollment-cache.ts](../lib/auth/mfa-enrollment-cache.ts)),
+    fail-OPEN on error — **never** via the SDK's
+    `getAuthenticatorAssuranceLevel()`, whose no-JWT branch reads
+    `session.user.factors` off the session COOKIE. That cookie field is
+    client-editable with cookie possession (stripping `factors` bypassed the
+    web challenge — the same gap class the REST gate closed on `/api/*`), and
+    its server-side user proxy logged the SDK's "insecure getSession()"
+    warning on every aal1 request. On the slow path (fast verify missed →
+    `getUser()` ran) enrollment comes free off the server-verified user's
+    `factors`, and the current level is re-read from the refreshed access
+    token's `aal` claim (`decodeAalClaim`, token string only). Consequence:
+    every factor write MUST keep busting `invalidateMfaEnrollment` — the web
+    gate now depends on that cache too, not just the bearer gate.
+  - The remaining `getAuthenticatorAssuranceLevel()` call sites (post-login
+    routing + the MFA enroll/verify/recovery flow) only route the caller's OWN
+    next step, so cookie-derived factors are acceptable there; they call
+    through `getAssuranceLevelQuiet` ([lib/auth/server.ts](../lib/auth/server.ts))
+    to suppress the SDK warning per-client.
 - **Per-account MFA-enroll exemption (2026-07-07).** A user whose Supabase
   `app_metadata` carries `mfa_exempt: true` skips ONLY the no-factor → enroll
   mandate, in any environment. `app_metadata` is writable solely via the

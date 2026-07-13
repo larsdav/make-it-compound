@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { writeAuditLog, auditAction } from "@/lib/audit";
-import { getAccessTokenUnverified } from "@/lib/auth/server";
+import { getAccessTokenUnverified, getAssuranceLevelQuiet } from "@/lib/auth/server";
 import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
@@ -364,7 +364,7 @@ export async function completePostAuth(
   let currentLevel: string | undefined;
   let nextLevel: string | undefined;
   try {
-    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: aalData } = await getAssuranceLevelQuiet(supabase);
     currentLevel = aalData?.currentLevel ?? undefined;
     nextLevel = aalData?.nextLevel ?? undefined;
   } catch (err) {

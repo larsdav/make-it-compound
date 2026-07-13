@@ -29,6 +29,7 @@ import {
   recordPendingCoachReferral,
   getCoachReferralStats,
   grantCoachReferralRewardIfEligible,
+  applyDeferredCoachReferrerRewards,
   COACH_REFERRAL_ANNUAL_CAP,
 } from "@/lib/coach/referrals";
 
@@ -83,7 +84,7 @@ function instrument(opts: {
       return opts.pendingRow ?? null;
     }
     if (lastSql.includes("SUM(CASE") && lastSql.includes("FROM coach_referrals")) {
-      return { pending: 2, rewarded: 3, rewarded_year: 1 };
+      return { total: 6, pending: 2, rewarded: 3, rewarded_year: 1 };
     }
     if (lastSql.includes("FROM coach_subscriptions")) {
       return opts.coachSubs?.[lastBinds[0] as string] ?? null;
@@ -163,7 +164,7 @@ describe("getCoachReferralStats — code generation reuse", () => {
     instrument({});
     const stats = await getCoachReferralStats(env, REFERRER);
     expect(stats.code).toBe("ABCDEFGH");
-    expect(stats).toMatchObject({ pendingCount: 2, rewardedCount: 3, rewardedThisYear: 1, cap: COACH_REFERRAL_ANNUAL_CAP });
+    expect(stats).toMatchObject({ totalCount: 6, pendingCount: 2, rewardedCount: 3, rewardedThisYear: 1, cap: COACH_REFERRAL_ANNUAL_CAP });
     // The code lookup hit referral_codes (the consumer program's table) —
     // never a coach-only code space.
     const sqls = mockEnv.DB_CORE.prepare.mock.calls.map((c: unknown[]) => c[0] as string);
@@ -195,7 +196,7 @@ describe("grantCoachReferralRewardIfEligible", () => {
     expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referee", "monthly");
     expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referrer", "monthly");
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([1, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([1, 1, "applied", "applied", "ref-1"]);
     // Both coaches notified; audit + analytics fired.
     expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ userId: REFERRER }), env);
     expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ userId: REFEREE }), env);
@@ -238,7 +239,7 @@ describe("grantCoachReferralRewardIfEligible", () => {
     expect(applyReferralDiscount).toHaveBeenCalledTimes(1);
     expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referee", "monthly");
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([1, 0, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([1, 0, "applied", "no_paid_sub", "ref-1"]);
     // The referrer is still told, with the "once you're on an active coach
     // plan" copy variant.
     const referrerNotify = notifyMock.mock.calls
@@ -252,7 +253,7 @@ describe("grantCoachReferralRewardIfEligible", () => {
     applyReferralDiscount.mockRejectedValueOnce(new Error("paddle 500"));
     await grantCoachReferralRewardIfEligible(env, REFEREE);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([0, 1, "provider_error", "applied", "ref-1"]);
     // Claim-first means nothing retries — the failure must reach a human.
     const adminNotify = notifyMock.mock.calls
       .map((c) => c[0] as { userId?: string; dedupeId?: string })
@@ -272,7 +273,7 @@ describe("grantCoachReferralRewardIfEligible", () => {
     applyReferralDiscount.mockResolvedValueOnce({ applied: false, skippedReason: "existing_discount" });
     await grantCoachReferralRewardIfEligible(env, REFEREE);
     const flagWrite = log.find((r) => r.sql.includes("referee_discount_applied"));
-    expect(flagWrite!.binds).toEqual([0, 1, "ref-1"]);
+    expect(flagWrite!.binds).toEqual([0, 1, "existing_discount", "applied", "ref-1"]);
     const notified = notifyMock.mock.calls.map((c) => c[0] as { userId?: string; body?: string });
     expect(notified.find((a) => a.userId === REFEREE)?.body).toContain("already carries a discount");
     // A skip is expected behavior, not a failure — no admin alert.
@@ -281,5 +282,100 @@ describe("grantCoachReferralRewardIfEligible", () => {
 
   it("mirrors the consumer cap constant (12/rolling year)", () => {
     expect(COACH_REFERRAL_ANNUAL_CAP).toBe(12);
+  });
+});
+
+// ── Deferred referrer rewards (0136) — coach twin ────────────────────────────
+
+/** Harness for the coach deferred-apply queries. */
+function instrumentDeferred(opts: {
+  queuedRow?: { id: string } | null;
+  sub?: { billing_subscription_ref: string | null; status: string } | null;
+  claimChanges?: number;
+  adminId?: string | null;
+} = {}): SqlLog[] {
+  const log: SqlLog[] = [];
+  const stmt = mockEnv.DB_CORE._stmt;
+  let lastSql = "";
+  let lastBinds: unknown[] = [];
+  mockEnv.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+  stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
+  stmt.first.mockImplementation(async () => {
+    if (lastSql.includes("FROM coach_referrals") && lastSql.includes("referrer_user_id = ?")) {
+      return opts.queuedRow ?? null;
+    }
+    if (lastSql.includes("FROM coach_subscriptions")) return opts.sub ?? null;
+    if (lastSql.includes("FROM profiles") && lastSql.includes("role = 'admin'")) {
+      return opts.adminId ? { id: opts.adminId } : null;
+    }
+    return null;
+  });
+  stmt.run.mockImplementation(async () => {
+    log.push({ sql: lastSql, binds: [...lastBinds] });
+    const changes = lastSql.includes("'deferred_claiming'") ? (opts.claimChanges ?? 1) : 1;
+    return { success: true, meta: { changes } };
+  });
+  return log;
+}
+
+describe("applyDeferredCoachReferrerRewards", () => {
+  const SUB = { billing_subscription_ref: "sub_referrer", status: "active" };
+
+  it("no-ops with an empty queue", async () => {
+    instrumentDeferred({ queuedRow: null, sub: SUB });
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
+
+  it("no-ops (row stays queued) while the coach has no live sub", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: { ...SUB, status: "cancelled" } });
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(log.find((r) => r.sql.includes("'deferred_claiming'"))).toBeUndefined();
+  });
+
+  it("claims, applies the MONTHLY discount, marks applied, and notifies the coach", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB });
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+
+    expect(log.find((r) => r.sql.includes("'deferred_claiming'"))).toBeDefined();
+    expect(applyReferralDiscount).toHaveBeenCalledWith("sub_referrer", "monthly");
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([1, "applied", "ref-1"]);
+    const referrerNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; body?: string; dedupeId?: string })
+      .find((a) => a.userId === REFERRER);
+    expect(referrerNotify?.body).toContain("has been applied");
+    expect(referrerNotify?.dedupeId).toBe("coach-referral-reward-ref-1-referrer-deferred");
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "coach_referral.deferred_reward_applied" }));
+  });
+
+  it("is idempotent under concurrent deliveries: a lost claim applies nothing", async () => {
+    instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, claimChanges: 0 });
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+    expect(applyReferralDiscount).not.toHaveBeenCalled();
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
+
+  it("re-queues silently (existing_discount, no notification) when the slot is still occupied", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, adminId: "admin-1" });
+    applyReferralDiscount.mockResolvedValueOnce({ applied: false, skippedReason: "existing_discount" });
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([0, "existing_discount", "ref-1"]);
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
+
+  it("stamps provider_error + alerts the admin on a thrown provider call — never auto-retried", async () => {
+    const log = instrumentDeferred({ queuedRow: { id: "ref-1" }, sub: SUB, adminId: "admin-1" });
+    applyReferralDiscount.mockRejectedValueOnce(new Error("paddle 500"));
+    await applyDeferredCoachReferrerRewards(env, REFERRER);
+    const outcomeWrite = log.find((r) => r.sql.includes("referrer_discount_applied = ?"));
+    expect(outcomeWrite!.binds).toEqual([0, "provider_error", "ref-1"]);
+    const adminNotify = notifyMock.mock.calls
+      .map((c) => c[0] as { userId?: string; dedupeId?: string })
+      .find((a) => a.userId === "admin-1");
+    expect(adminNotify?.dedupeId).toBe("referral-discount-failed-coach-ref-1-referrer");
   });
 });

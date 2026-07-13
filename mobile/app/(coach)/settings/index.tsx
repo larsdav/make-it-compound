@@ -173,7 +173,11 @@ export default function CoachSettingsScreen() {
                 {referrals.data.url}
               </Text>
               <Text className="mb-4 font-sans text-xs text-muted-foreground">
-                {referrals.data.pendingCount} applied via your link ·{" "}
+                {/* Cumulative (never drops on a conversion) — totalCount is
+                    optional wire-wise, so degrade to pending+rewarded. */}
+                {referrals.data.totalCount ??
+                  referrals.data.pendingCount + referrals.data.rewardedCount}{" "}
+                coaches referred ·{" "}
                 {referrals.data.rewardedCount} free month
                 {referrals.data.rewardedCount === 1 ? "" : "s"} earned ·{" "}
                 {referrals.data.rewardedThisYear}/{referrals.data.cap} this year

@@ -4,7 +4,13 @@ import { NextRequest } from "next/server";
 // inspecting which NextResponse method is called.
 
 const mockGetUser = jest.fn();
+const mockGetSession = jest.fn();
 const mockGetAuthenticatorAssuranceLevel = jest.fn();
+// KV-cached MFA-enrollment flag consumed by the middleware MFA gate's fast
+// path (lib/auth/mfa-enrollment-cache.ts). "1"/"0"/null per test.
+let mockMfaEnrolledKv: string | null = null;
+const mockKvGet = jest.fn(async (key: string) =>
+  key.startsWith("mfa_enrolled:") ? mockMfaEnrolledKv : null);
 const mockNextResponseNext = jest.fn();
 const mockNextResponseRedirect = jest.fn();
 
@@ -46,7 +52,7 @@ jest.mock("@opennextjs/cloudflare", () => ({
   getCloudflareContext: () => ({
     env: {
       DB_CORE: makeMockD1(),
-      KV_CACHE: { get: jest.fn().mockResolvedValue(null) },
+      KV_CACHE: { get: mockKvGet, put: jest.fn(), delete: jest.fn() },
     },
   }),
   initOpenNextCloudflareForDev: () => undefined,
@@ -56,6 +62,7 @@ jest.mock("@supabase/ssr", () => ({
   createServerClient: jest.fn().mockReturnValue({
     auth: {
       getUser: mockGetUser,
+      getSession: mockGetSession,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
     },
   }),
@@ -67,6 +74,9 @@ jest.mock("@supabase/ssr", () => ({
 jest.mock("@/lib/auth/jwt-fast", () => ({
   verifyAccessTokenFast: jest.fn().mockResolvedValue(null),
   isAccessTokenExpired:  jest.fn().mockReturnValue(false),
+  // Real impl decodes the JWT payload; tests encode the level in the token
+  // string itself.
+  decodeAalClaim: jest.fn((t: string) => (t === "aal2-token" ? "aal2" : "aal1")),
 }));
 
 jest.mock("next/server", () => {
@@ -114,6 +124,8 @@ describe("middleware", () => {
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
       data: { currentLevel: "aal1", nextLevel: "aal1" },
     });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: "aal1-token" } } });
+    mockMfaEnrolledKv = null;
     // Default healthy profile + active subscription for tests that don't care.
     mockProfileRow = {
       role:                    "customer",
@@ -360,35 +372,70 @@ describe("middleware", () => {
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
+  // Slow path (fast JWT verify missed → getUser() ran): enrollment comes off
+  // the server-verified user's `factors`; the current level is decoded from
+  // the refreshed session token. The SDK's getAuthenticatorAssuranceLevel()
+  // must never be consulted — its no-JWT branch trusts cookie-derived
+  // `session.user.factors` (client-editable) and logs the "insecure
+  // getSession()" warning per request.
   it("redirects to /auth/mfa when user has MFA enrolled but session is AAL1", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
-    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
-      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-uuid", factors: [{ factor_type: "totp", status: "verified" }] } },
     });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: "aal1-token" } } });
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
       expect.stringContaining("/auth/mfa")
     );
+    expect(mockGetAuthenticatorAssuranceLevel).not.toHaveBeenCalled();
   });
 
   it("allows AAL2 session to access /app without MFA redirect", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
-    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
-      data: { currentLevel: "aal2", nextLevel: "aal2" },
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-uuid", factors: [{ factor_type: "totp", status: "verified" }] } },
     });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: "aal2-token" } } });
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
   it("does not redirect /auth/mfa itself to avoid loop", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
-    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
-      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-uuid", factors: [{ factor_type: "totp", status: "verified" }] } },
     });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: "aal1-token" } } });
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/auth/mfa"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  // Fast path (locally-verified aal1 JWT): enrollment resolves via the
+  // KV-cached authoritative flag — NEVER via cookie factors, which an
+  // attacker holding the cookie could strip to dodge the challenge.
+  it("fast path: aal1 JWT + KV says enrolled → /auth/mfa redirect", async () => {
+    mockMfaEnrolledKv = "1";
+    const jwtFast = await import("@/lib/auth/jwt-fast");
+    (jwtFast.verifyAccessTokenFast as jest.Mock).mockResolvedValue({
+      id: "user-uuid", email: "u@example.com", aal: "aal1", sid: null, amr: [],
+    });
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/mfa")
+    );
+    expect(mockGetAuthenticatorAssuranceLevel).not.toHaveBeenCalled();
+  });
+
+  it("fast path: aal1 JWT + KV says not enrolled → no MFA redirect", async () => {
+    mockMfaEnrolledKv = "0";
+    const jwtFast = await import("@/lib/auth/jwt-fast");
+    (jwtFast.verifyAccessTokenFast as jest.Mock).mockResolvedValue({
+      id: "user-uuid", email: "u@example.com", aal: "aal1", sid: null, amr: [],
+    });
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 

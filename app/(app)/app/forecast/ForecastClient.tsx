@@ -11,10 +11,11 @@ import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
-export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number }
-export interface IncomeRow { key: string; source:   string; icon: string; color: string; cents: number }
+export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number; logoUrl?: string | null }
+export interface IncomeRow { key: string; source:   string; icon: string; color: string; cents: number; logoUrl?: string | null }
 export interface PlannedRow { id: string; label: string; cents: number; occursOn: string }
 
 export interface WeekRow {
@@ -384,6 +385,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                           key={`in-${inc.key}`}
                           icon={inc.icon}
                           color={inc.color}
+                          logoUrl={inc.logoUrl ?? null}
                           label={inc.source}
                           cents={inc.cents}
                           tone="income"
@@ -404,6 +406,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                           key={`out-${bill.key}`}
                           icon={bill.icon}
                           color={bill.color}
+                          logoUrl={bill.logoUrl ?? null}
                           label={bill.merchant}
                           cents={bill.cents}
                           tone="expense"
@@ -515,8 +518,8 @@ function SummaryCard({ label, value, tone, negative }: {
   );
 }
 
-function LineItem({ icon, color, label, cents, tone, excluded, onToggle }: {
-  icon: string; color: string; label: string; cents: number;
+function LineItem({ icon, color, logoUrl, label, cents, tone, excluded, onToggle }: {
+  icon: string; color: string; logoUrl?: string | null; label: string; cents: number;
   tone: "income" | "expense"; excluded?: boolean; onToggle?: () => void;
 }) {
   const isIncome = tone === "income";
@@ -530,12 +533,7 @@ function LineItem({ icon, color, label, cents, tone, excluded, onToggle }: {
       onKeyDown={interactive ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle?.(); } } : undefined}
       aria-pressed={interactive ? !excluded : undefined}
     >
-      <div
-        className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
-        style={{ backgroundColor: `${color}18` }}
-      >
-        {icon}
-      </div>
+      <MerchantAvatar logoUrl={logoUrl ?? null} icon={icon} color={color} />
       <span className={`text-sm flex-1 truncate ${excluded ? "line-through text-gray-400" : "text-brand-black dark:text-ink-50"}`}>
         {label}
       </span>

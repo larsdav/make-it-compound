@@ -21,6 +21,8 @@ jest.mock("next/navigation", () => ({
 }));
 
 jest.mock("@/lib/auth/server", () => ({
+  getAssuranceLevelQuiet: async (sb: { auth: { mfa: { getAuthenticatorAssuranceLevel: () => unknown } } }) =>
+    sb.auth.mfa.getAuthenticatorAssuranceLevel(),
   createClient: jest.fn().mockResolvedValue({
     auth: {
       getUser: () => mockGetUser(),

@@ -12,6 +12,7 @@ import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
 import { Badge, Button, Card, EmptyState, ErrorState, useToast } from "@/components/ui";
+import { MerchantAvatar } from "@/components/ui/MerchantAvatar";
 import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
@@ -53,14 +54,17 @@ function MerchantRow({
     >
     <Card style={{ marginBottom: 10 }}>
       <View className="flex-row items-center justify-between">
-        <View className="flex-1 pr-2">
-          <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={1}>
-            {merchant.display}
-          </Text>
-          <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
-            {frequencyLabel(merchant.frequencyMonths, merchant.frequencyDays)} · around the {ordinal(merchant.typicalDay)}
-            {merchant.category ? ` · ${merchant.category}` : ""}
-          </Text>
+        <View className="flex-1 flex-row items-center gap-2 pr-2">
+          <MerchantAvatar logoUrl={merchant.logoUrl} icon="🔄" size={36} />
+          <View className="flex-1">
+            <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={1}>
+              {merchant.display}
+            </Text>
+            <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+              {frequencyLabel(merchant.frequencyMonths, merchant.frequencyDays)} · around the {ordinal(merchant.typicalDay)}
+              {merchant.category ? ` · ${merchant.category}` : ""}
+            </Text>
+          </View>
         </View>
         <View className="items-end">
           <Text className="font-sans text-base font-bold text-foreground">

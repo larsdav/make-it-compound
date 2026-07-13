@@ -227,10 +227,10 @@ export default async function AppDashboard({
   ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
 
   const recentTxnsRawP = ledgerForUser(userId, env).prepare(
-    `SELECT id, date, name, merchant_name, merchant_name_normalized, amount_cents, category_id
+    `SELECT id, date, name, merchant_name, merchant_name_normalized, merchant_logo_url, amount_cents, category_id
      FROM transactions WHERE ${recentSc.whereClause}
      ORDER BY date DESC, created_at DESC LIMIT 5`,
-  ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; amount_cents: number; category_id: string | null }>();
+  ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; merchant_logo_url: string | null; amount_cents: number; category_id: string | null }>();
 
   // KV-cached (lib/dashboard-agg-cache.ts) — the 6-month cash-flow trend and
   // the prior-3-month spend aggregate are the two heaviest ledger scans on this

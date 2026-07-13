@@ -76,12 +76,16 @@ jest.mock("@/lib/plaid/revoke", () => ({ revokeAllUserPlaidItems: (...a: unknown
 // the webhook calls them (paid-active only; the pending-only/claim-first
 // no-op on renewals/duplicates is unit-tested in the lib suites).
 const grantReferralRewardIfEligible = jest.fn().mockResolvedValue(undefined);
+const applyDeferredReferrerRewards = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/referrals", () => ({
   grantReferralRewardIfEligible: (...a: unknown[]) => grantReferralRewardIfEligible(...a),
+  applyDeferredReferrerRewards: (...a: unknown[]) => applyDeferredReferrerRewards(...a),
 }));
 const grantCoachReferralRewardIfEligible = jest.fn().mockResolvedValue(undefined);
+const applyDeferredCoachReferrerRewards = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/coach/referrals", () => ({
   grantCoachReferralRewardIfEligible: (...a: unknown[]) => grantCoachReferralRewardIfEligible(...a),
+  applyDeferredCoachReferrerRewards: (...a: unknown[]) => applyDeferredCoachReferrerRewards(...a),
 }));
 
 // ── helpers ──────────────────────────────────────────────────────────────
@@ -456,6 +460,12 @@ describe("POST /api/webhooks/paddle", () => {
     expect(res.status).toBe(200);
     expect(grantReferralRewardIfEligible).toHaveBeenCalledWith(expect.anything(), "u-1");
     expect(grantCoachReferralRewardIfEligible).not.toHaveBeenCalled();
+    // Deferred referrer pass rides the same hook, AFTER the grant (so a
+    // same-event referee discount occupies the slot first).
+    expect(applyDeferredReferrerRewards).toHaveBeenCalledWith(expect.anything(), "u-1");
+    expect(applyDeferredReferrerRewards.mock.invocationCallOrder[0]!)
+      .toBeGreaterThan(grantReferralRewardIfEligible.mock.invocationCallOrder[0]!);
+    expect(applyDeferredCoachReferrerRewards).not.toHaveBeenCalled();
   });
 
   it("calls the COACH referral grant (never the consumer one) when a coach sub lands active", async () => {
@@ -466,6 +476,8 @@ describe("POST /api/webhooks/paddle", () => {
     expect(res.status).toBe(200);
     expect(grantCoachReferralRewardIfEligible).toHaveBeenCalledWith(expect.anything(), "coach-uuid");
     expect(grantReferralRewardIfEligible).not.toHaveBeenCalled();
+    expect(applyDeferredCoachReferrerRewards).toHaveBeenCalledWith(expect.anything(), "coach-uuid");
+    expect(applyDeferredReferrerRewards).not.toHaveBeenCalled();
   });
 
   it("NEVER calls the coach referral grant while the coach sub is only trialing", async () => {

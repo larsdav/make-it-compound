@@ -543,6 +543,10 @@ export const billsResponseSchema = z.object({
     anchorMonth:     z.string().nullable(),
     /** User-pinned expected amount (wins over typicalCents); null = none. */
     expectedCents:   z.number().nullable(),
+    /** Plaid Enrich merchant logo — clients render it via MerchantAvatar with
+     *  `icon` as fallback (same look as transaction rows). `.optional()` so
+     *  older app builds degrade (new-aggregate-field rule). */
+    logoUrl:         z.string().nullable().optional(),
   })),
   income: z.array(z.object({
     source:        z.string(),
@@ -551,6 +555,8 @@ export const billsResponseSchema = z.object({
     typicalDay:    z.number(),
     seenThisMonth: z.boolean(),
     frequencyDays: z.number().nullable(),
+    /** Same semantics as bills[].logoUrl. */
+    logoUrl:       z.string().nullable().optional(),
   })),
   /** Plan-ahead tie-in (2026-06-12): detected active bills vs the fixed-
    *  bills bucket. Present only for a completed plan_ahead setup; optional
@@ -610,6 +616,10 @@ export const coachInvitationsResponseSchema = z.object({
 export const coachReferralsResponseSchema = z.object({
   code:             z.string(),
   url:              z.string(),
+  /** ALL referred coaches ever (cumulative; statuses below are exclusive
+   *  buckets). Additive 2026-07-13 — `.optional()` so a NEW app build against
+   *  an older server degrades (mobile falls back to pending+rewarded). */
+  totalCount:       z.number().optional(),
   pendingCount:     z.number(),
   rewardedCount:    z.number(),
   rewardedThisYear: z.number(),

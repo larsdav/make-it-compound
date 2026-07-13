@@ -759,8 +759,10 @@ export const api = {
           weekLabel: string;
           startDate: string;
           endDate: string;
-          bills: Array<{ key: string; merchant: string; icon: string; cents: number }>;
-          income: Array<{ key: string; source: string; icon: string; cents: number }>;
+          /** logoUrl = Plaid Enrich merchant logo (render via MerchantAvatar
+           *  with `icon` as fallback). Optional — absent on older servers. */
+          bills: Array<{ key: string; merchant: string; icon: string; cents: number; logoUrl?: string | null }>;
+          income: Array<{ key: string; source: string; icon: string; cents: number; logoUrl?: string | null }>;
           plannedExpenses: Array<{ id: string; label: string; cents: number; occursOn: string }>;
           plannedIncome: Array<{ id: string; label: string; cents: number; occursOn: string }>;
           goalOutflowCents: number;

@@ -8,6 +8,7 @@ import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { PlannedEventSheet } from "@/components/PlannedEventSheet";
 import { Badge, Card, EmptyState, ErrorState } from "@/components/ui";
+import { MerchantAvatar } from "@/components/ui/MerchantAvatar";
 import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
@@ -165,9 +166,16 @@ export default function ForecastScreen() {
                     </Text>
                   </View>
                   {week.bills.length > 0 ? (
-                    <Text className="mt-2 font-sans text-xs text-muted-foreground" numberOfLines={2}>
-                      {week.bills.map((b) => `${b.icon} ${b.merchant} ${formatCurrency(b.cents, { compact: true })}`).join("  ·  ")}
-                    </Text>
+                    <View className="mt-2 flex-row flex-wrap items-center" style={{ columnGap: 12, rowGap: 4 }}>
+                      {week.bills.map((b) => (
+                        <View key={b.key} className="flex-row items-center" style={{ gap: 4 }}>
+                          <MerchantAvatar logoUrl={b.logoUrl} icon={b.icon} size={16} />
+                          <Text className="font-sans text-xs text-muted-foreground" numberOfLines={1}>
+                            {b.merchant} {formatCurrency(b.cents, { compact: true })}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
                   ) : null}
                   {narrative ? (
                     <View className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: colors.warningSurface }}>

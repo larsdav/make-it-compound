@@ -5,7 +5,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
-import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
+import { verifyAccessTokenFast, decodeAalClaim } from "@/lib/auth/jwt-fast";
+import { isMfaEnrolled } from "@/lib/auth/mfa-enrollment-cache";
 import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import type { CompoundEnv } from "@/lib/db/env";
 import { buildCsp, buildMarketingCsp, isMarketingCspPath } from "@/lib/csp";
@@ -413,10 +414,17 @@ export async function middleware(request: NextRequest) {
   // Both /auth/callback (PKCE) and /auth/confirm (token-hash) mint their own
   // session in the route handler; neither needs middleware to pre-verify.
   const isCallbackRoute = pathname === "/auth/callback" || pathname === "/auth/confirm";
+  // Verified factor list from the slow-path getUser() — the Auth server
+  // returns it on the user object for free, so the MFA gate below never needs
+  // a separate enrollment lookup on this path. Stays null on the fast path.
+  let slowUserFactors: Array<{ factor_type?: string; status?: string }> | null = null;
   if (!user && !isCallbackRoute) {
     const sb = ensureSupabase();
     const { data } = await sb.auth.getUser();
     user = data.user;
+    slowUserFactors =
+      (data.user as { factors?: Array<{ factor_type?: string; status?: string }> } | null)
+        ?.factors ?? null;
   }
 
   // Stash the verified user in a request header so server components can
@@ -581,19 +589,62 @@ export async function middleware(request: NextRequest) {
   // "don't FORCE enrollment in dev" convenience lives in lib/auth/post-login.ts,
   // which skips only the no-factor → enroll redirect.
   const isMfaRoute = pathname.startsWith("/auth/mfa");
-  if (!isMfaRoute) {
-    // Fast path: the JWT carries an `aal` claim. When it says aal2, the
-    // user already completed MFA — no Supabase round-trip needed. When it
-    // says aal1, we still need the slow path to know whether they have
-    // ENROLLED a factor (and thus need to upgrade).
-    if (!aalCurrentIsAal2) {
-      const sb = ensureSupabase();
-      const { data: aalData } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
-        const redirectUrl = request.nextUrl.clone();
-        redirectUrl.pathname = "/auth/mfa";
-        redirectUrl.searchParams.set("next", pathname);
-        return NextResponse.redirect(redirectUrl);
+  if (!isMfaRoute && user && !aalCurrentIsAal2) {
+    // The signed JWT carries the session's `aal` claim but NOT enrollment, so
+    // an aal1 caller needs an enrollment lookup to know whether to challenge.
+    // NEVER resolve enrollment via the SDK's getAuthenticatorAssuranceLevel()
+    // here: its no-JWT branch reads `session.user.factors` straight off the
+    // session COOKIE — client-editable with cookie possession (stripping the
+    // factors array would bypass this gate entirely), and its server-side
+    // user-proxy logged the "insecure getSession()" warning on every aal1
+    // request (the 2026-07-13 log flood).
+    if (fast) {
+      // Fast path: enrollment via the same KV-cached authoritative lookup the
+      // /api MFA gate uses (admin listFactors on miss, busted on every factor
+      // write — lib/auth/mfa-enrollment-cache.ts). Fail-OPEN on any error,
+      // mirroring that gate: identity is already verified, and an
+      // availability blip must never lock users out; the next request
+      // re-checks.
+      try {
+        const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+        const ctx = await getCloudflareContext({ async: true });
+        const kv = (ctx.env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+        if (kv && (await isMfaEnrolled(kv, user.id))) {
+          const redirectUrl = request.nextUrl.clone();
+          redirectUrl.pathname = "/auth/mfa";
+          redirectUrl.searchParams.set("next", pathname);
+          return NextResponse.redirect(redirectUrl);
+        }
+      } catch {
+        // getCloudflareContext not initialized (dev binding-init race) or the
+        // lookup threw — fail open, same as the REST gate.
+      }
+    } else {
+      // Slow path: getUser() above already returned the SERVER-verified user,
+      // whose `factors` list is authoritative — no extra lookup needed. The
+      // refresh that getUser() performed may have re-minted a token that is
+      // aal2 even though the stale pre-refresh JWT failed fast verification,
+      // so re-read the claim off the current access token (token string only
+      // — never `session.user`, which is what triggers the SDK warning).
+      const enrolled = (slowUserFactors ?? []).some(
+        (f) => f.factor_type === "totp" && f.status === "verified",
+      );
+      if (enrolled) {
+        let refreshedIsAal2 = false;
+        try {
+          const { data } = await ensureSupabase().auth.getSession();
+          const token = data.session?.access_token;
+          if (token) refreshedIsAal2 = decodeAalClaim(token) === "aal2";
+        } catch {
+          // Unknown level → treat as aal1. Worst case an actually-aal2 user
+          // gets one extra hop: /auth/mfa short-circuits them straight back.
+        }
+        if (!refreshedIsAal2) {
+          const redirectUrl = request.nextUrl.clone();
+          redirectUrl.pathname = "/auth/mfa";
+          redirectUrl.searchParams.set("next", pathname);
+          return NextResponse.redirect(redirectUrl);
+        }
       }
     }
   }

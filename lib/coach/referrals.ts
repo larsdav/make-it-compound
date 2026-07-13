@@ -39,9 +39,11 @@
  * the webhook remains the only writer of `coach_subscriptions` rows; a
  * discount is provider-side state. The provider holds ONE discount slot per
  * subscription and never overwrites an occupied one — a skipped/failed side
- * is recorded in `*_discount_applied`, the notification copy says the truth,
- * and a provider FAILURE alerts the admin (claim-first means nothing
- * retries). NOTE: the 100% discount applies to the
+ * is recorded in `*_discount_applied` plus a `*_discount_outcome` reason
+ * (0136), the notification copy says the truth, and a provider FAILURE
+ * alerts the admin (never auto-retried). A DEFERRABLE referrer side
+ * (no_paid_sub / existing_discount) is NOT forfeited — see
+ * applyDeferredCoachReferrerRewards. NOTE: the 100% discount applies to the
  * whole next invoice, which for a coach carrying sponsored-seat OVERAGE also
  * comps that month's overage quantity — documented + accepted for v1
  * (specs/subscriptions-and-billing.md §Referral program).
@@ -127,6 +129,9 @@ export async function recordPendingCoachReferral(
 
 export interface CoachReferralStats {
   code: string;
+  /** ALL referred coaches ever (pending + rewarded + capped) — cumulative,
+   *  so a conversion never makes a tile count drop (mirrors ReferralStats). */
+  totalCount: number;
   pendingCount: number;
   rewardedCount: number;
   /** Rewarded in the last rolling year — what counts against the cap. */
@@ -145,15 +150,17 @@ export async function getCoachReferralStats(
   const row = await env.DB_CORE
     .prepare(
       `SELECT
+         COUNT(*) AS total,
          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END)  AS pending,
          SUM(CASE WHEN status = 'rewarded' THEN 1 ELSE 0 END) AS rewarded,
          SUM(CASE WHEN status = 'rewarded' AND rewarded_at >= ? THEN 1 ELSE 0 END) AS rewarded_year
        FROM coach_referrals WHERE referrer_user_id = ?`,
     )
     .bind(yearAgo, coachId)
-    .first<{ pending: number | null; rewarded: number | null; rewarded_year: number | null }>();
+    .first<{ total: number | null; pending: number | null; rewarded: number | null; rewarded_year: number | null }>();
   return {
     code,
+    totalCount:       row?.total ?? 0,
     pendingCount:     row?.pending ?? 0,
     rewardedCount:    row?.rewarded ?? 0,
     rewardedThisYear: row?.rewarded_year ?? 0,
@@ -249,12 +256,21 @@ export async function grantCoachReferralRewardIfEligible(
     const refereeOutcome  = await applyTo("referee", refereeSub);
     const referrerOutcome = await applyTo("referrer", referrerSub);
 
+    // Persist WHY alongside the applied flags (0136) — the webhook's
+    // deferred-reward pass re-applies deferrable referrer sides later.
     await env.DB_CORE
       .prepare(
-        `UPDATE coach_referrals SET referee_discount_applied = ?, referrer_discount_applied = ?
+        `UPDATE coach_referrals SET referee_discount_applied = ?, referrer_discount_applied = ?,
+           referee_discount_outcome = ?, referrer_discount_outcome = ?
          WHERE id = ?`,
       )
-      .bind(refereeOutcome === "applied" ? 1 : 0, referrerOutcome === "applied" ? 1 : 0, referral.id)
+      .bind(
+        refereeOutcome === "applied" ? 1 : 0,
+        referrerOutcome === "applied" ? 1 : 0,
+        refereeOutcome,
+        referrerOutcome,
+        referral.id,
+      )
       .run();
 
     // Bell + push both sides (type `system` + subtype — same shape as the
@@ -265,10 +281,10 @@ export async function grantCoachReferralRewardIfEligible(
       referrerOutcome === "applied"
         ? "A coach you referred is now on a paid plan — your next month of Compound for Coaches is on us."
         : referrerOutcome === "existing_discount"
-          ? "A coach you referred is now on a paid plan! Your subscription already carries a discount, so this reward couldn't be stacked on top of it."
+          ? "A coach you referred is now on a paid plan! Your subscription already carries a discount, so your reward will be applied automatically once that one wraps up."
           : referrerOutcome === "provider_error"
             ? "A coach you referred is now on a paid plan! We hit a snag applying your free month — our team is on it."
-            : "A coach you referred is now on a paid plan! Your free month applies once you're on an active coach plan.";
+            : "A coach you referred is now on a paid plan! Your free month will be applied automatically once you're on an active coach plan.";
     await notify({
       userId:    referral.referrer_user_id,
       type:      "system",
@@ -314,6 +330,97 @@ export async function grantCoachReferralRewardIfEligible(
     log.info("coach_referral_rewarded", { referralId: referral.id, refereeOutcome, referrerOutcome });
   } catch (err) {
     log.error("grant_coach_referral_failed", { refereeCoachId, err });
+  }
+}
+
+/**
+ * Deferred referrer-reward application — the coach twin of
+ * lib/referrals.applyDeferredReferrerRewards (see its docblock for the full
+ * design: claim-first on a transient `deferred_claiming` outcome, one row per
+ * event, existing_discount re-queues silently, provider_error stamps + admin
+ * alert and never auto-retries, NULL pre-0136 outcomes never auto-retried).
+ * Called from the Paddle webhook's coach-subscription upsert whenever status
+ * lands `active`. Never throws.
+ */
+export async function applyDeferredCoachReferrerRewards(
+  env: CompoundEnv,
+  referrerCoachId: string,
+): Promise<void> {
+  try {
+    const row = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM coach_referrals
+         WHERE referrer_user_id = ? AND status = 'rewarded'
+           AND referrer_discount_applied = 0
+           AND referrer_discount_outcome IN ('no_paid_sub','existing_discount')
+         ORDER BY rewarded_at ASC LIMIT 1`,
+      )
+      .bind(referrerCoachId)
+      .first<{ id: string }>();
+    if (!row) return;
+
+    const sub = await loadPaidCoachSub(env, referrerCoachId);
+    if (!sub) return;
+
+    const claim = await env.DB_CORE
+      .prepare(
+        `UPDATE coach_referrals SET referrer_discount_outcome = 'deferred_claiming'
+         WHERE id = ? AND referrer_discount_applied = 0
+           AND referrer_discount_outcome IN ('no_paid_sub','existing_discount')`,
+      )
+      .bind(row.id)
+      .run();
+    if ((claim.meta?.changes ?? 0) === 0) return;
+
+    const setOutcome = (outcome: ReferralDiscountOutcome, applied: boolean) =>
+      env.DB_CORE
+        .prepare(
+          `UPDATE coach_referrals SET referrer_discount_applied = ?, referrer_discount_outcome = ?
+           WHERE id = ?`,
+        )
+        .bind(applied ? 1 : 0, outcome, row.id)
+        .run();
+
+    const { getBillingProvider } = await import("@/lib/billing");
+    const provider = getBillingProvider();
+    try {
+      // Coach plans are monthly-only — same shape as the grant.
+      const res = await provider.applyReferralDiscount(sub.ref, "monthly");
+      if (!res.applied) {
+        await setOutcome("existing_discount", false);
+        return;
+      }
+    } catch (err) {
+      log.error("coach_referral_deferred_discount_failed", { referralId: row.id, err });
+      await setOutcome("provider_error", false);
+      await notifyAdminOfReferralDiscountFailure(env, {
+        program: "coach", referralId: row.id, side: "referrer", subscriptionRef: sub.ref,
+      });
+      return;
+    }
+    await setOutcome("applied", true);
+
+    await notify({
+      userId:    referrerCoachId,
+      type:      "system",
+      title:     "Your coach referral reward is in 🎉",
+      body:      "The free month you earned for referring a coach has been applied — your next month of Compound for Coaches is on us.",
+      actionUrl: "/coach/settings?tab=refer",
+      metadata:  { subtype: "coach_referral_reward", referral_id: row.id },
+      dedupeId:  `coach-referral-reward-${row.id}-referrer-deferred`,
+    }, env).catch(() => null);
+
+    const { auditAction } = await import("@/lib/audit");
+    void auditAction({
+      userId:       referrerCoachId,
+      action:       "coach_referral.deferred_reward_applied",
+      resourceType: "coach_referral",
+      resourceId:   row.id,
+      success:      true,
+    });
+    log.info("coach_referral_deferred_reward_applied", { referralId: row.id });
+  } catch (err) {
+    log.error("apply_deferred_coach_referrer_rewards_failed", { referrerCoachId, err });
   }
 }
 

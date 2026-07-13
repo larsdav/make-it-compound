@@ -40,6 +40,7 @@ export async function GET() {
     const body = {
       code:             stats.code,
       url:              `${SITE_URL}/r/coach/${stats.code}`,
+      totalCount:       stats.totalCount,
       pendingCount:     stats.pendingCount,
       rewardedCount:    stats.rewardedCount,
       rewardedThisYear: stats.rewardedThisYear,

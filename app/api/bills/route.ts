@@ -62,6 +62,7 @@ export async function GET(): Promise<Response> {
         lastDate:         b.lastDate ?? null,
         anchorMonth:      b.anchorMonth ?? null,
         expectedCents:    b.expectedCents ?? null,
+        logoUrl:          b.logoUrl ?? null,
       })),
       income: income.map((i) => ({
         source:        i.source,
@@ -70,6 +71,7 @@ export async function GET(): Promise<Response> {
         typicalDay:    i.typicalDay,
         seenThisMonth: i.seenThisMonth,
         frequencyDays: i.frequencyDays ?? null,
+        logoUrl:       i.logoUrl ?? null,
       })),
       planAheadCoverage,
     } satisfies BillsResponse;

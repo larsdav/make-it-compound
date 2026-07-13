@@ -39,6 +39,10 @@ const REQUIRED_IN_BOTH = [
   // HubSpot chat widget — read at prerender time by the four marketing
   // mount pages via components/marketing/HubSpotChat.
   "NEXT_PUBLIC_HUBSPOT_PORTAL_ID",
+  // Sentry `environment` tag (lib/sentry-config.ts) — with only the
+  // wrangler.jsonc runtime var, the `?? "production"` fallback inlined into
+  // both bundles and dev events arrived in Sentry tagged "production".
+  "NEXT_PUBLIC_ENVIRONMENT",
 ] as const;
 
 // Turnstile is deliberately prod-only (dev builds disable the widget —
@@ -69,6 +73,18 @@ describe(".env.build.prod", () => {
 
   it("points NEXT_PUBLIC_SITE_URL at production", () => {
     expect(env.NEXT_PUBLIC_SITE_URL).toBe("https://makeitcompound.com");
+  });
+
+  it("tags Sentry events as production", () => {
+    expect(env.NEXT_PUBLIC_ENVIRONMENT).toBe("production");
+  });
+});
+
+describe(".env.build.dev", () => {
+  const env = parseEnvFile(".env.build.dev");
+
+  it("tags Sentry events as development", () => {
+    expect(env.NEXT_PUBLIC_ENVIRONMENT).toBe("development");
   });
 });
 

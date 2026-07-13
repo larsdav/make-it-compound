@@ -77,6 +77,7 @@ export default async function SubscriptionsPage() {
       merchant:         b.merchant,
       icon:             b.icon,
       color:            b.color,
+      logoUrl:          b.logoUrl ?? null,
       category:         b.category,
       avgCents:         b.typicalCents,
       monthlyFrequency: b.monthlyFrequency,
@@ -129,10 +130,10 @@ export default async function SubscriptionsPage() {
   const scope = await scopePromise;
   const txnSc = householdScopeSql(scope, "user_id");
 
-  interface CandTxn { date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null }
+  interface CandTxn { date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null; merchant_logo_url: string | null }
   const txnsRes = await ledgerForUser(user.id, env)
     .prepare(
-      `SELECT date, amount_cents, merchant_name, name, category_id
+      `SELECT date, amount_cents, merchant_name, name, category_id, merchant_logo_url
        FROM transactions
        WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
        ORDER BY date DESC LIMIT 3000`,
@@ -159,7 +160,7 @@ export default async function SubscriptionsPage() {
   // exclude already-listed merchants we have to normalize the bill
   // merchant too.
   const subscribedKeys = new Set(subscriptions.map((s) => normalizeMerchant(s.merchant)));
-  type Cand = { merchant: string; icon: string; color: string; lastCents: number; lastDate: string };
+  type Cand = { merchant: string; icon: string; color: string; logoUrl: string | null; lastCents: number; lastDate: string };
   const candMap = new Map<string, Cand>();
   for (const t of txnRows) {
     const raw = t.merchant_name || t.name || "";
@@ -172,13 +173,17 @@ export default async function SubscriptionsPage() {
         merchant:  key,
         icon:      cat?.icon  ?? "💳",
         color:     cat?.color ?? lightTokens.textDisabled,
+        // Keep any logo already seen for this merchant if the newer row lacks one.
+        logoUrl:   t.merchant_logo_url ?? existing?.logoUrl ?? null,
         lastCents: t.amount_cents,
         lastDate:  t.date,
       });
+    } else if (!existing.logoUrl && t.merchant_logo_url) {
+      existing.logoUrl = t.merchant_logo_url;
     }
   }
   const candidates = Array.from(candMap.values())
-    .map(({ merchant, icon, color, lastCents }) => ({ merchant, icon, color, lastCents }))
+    .map(({ merchant, icon, color, logoUrl, lastCents }) => ({ merchant, icon, color, logoUrl, lastCents }))
     .sort((a, b) => a.merchant.localeCompare(b.merchant));
 
   // ── Subscription creep: total recurring cost now vs ~3 months ago ──

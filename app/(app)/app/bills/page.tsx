@@ -9,6 +9,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { buildCashflowCalendar } from "@/lib/cashflow-calendar";
 import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
@@ -33,6 +34,9 @@ interface BillEntry {
   icon:            string;
   color:           string;
   category:        string;
+  /** Plaid Enrich merchant logo — rendered via MerchantAvatar with the
+   *  category emoji fallback, matching the transactions page. */
+  logoUrl:         string | null;
   cents:           number;
   paid:            boolean;
   /** True when the user has pinned an expected amount for this merchant
@@ -238,6 +242,7 @@ export default async function BillsPage() {
           icon:            b.icon,
           color:           b.color,
           category:        b.category,
+          logoUrl:         b.logoUrl ?? null,
           cents,
           paid,
           amountPinned:    b.expectedCents !== null,
@@ -517,10 +522,10 @@ export default async function BillsPage() {
                                 {dayBills.slice(0, 3).map((e) => (
                                   <span
                                     key={e.entryKey}
-                                    className={`text-[10px] sm:text-xs leading-none ${e.paid ? "opacity-40" : ""}`}
+                                    className={`leading-none ${e.paid ? "opacity-40" : ""}`}
                                     title={`${e.merchant} · ${fmtCents(e.cents)}${e.amountPinned ? " (set by you)" : ""}${e.amountOutOfBand ? " · ⚠ last charge off expected" : ""}${e.paid ? " (paid)" : ""}`}
                                   >
-                                    {e.icon}
+                                    <MerchantAvatar logoUrl={e.logoUrl} icon={e.icon} color={e.color} size="xs" />
                                   </span>
                                 ))}
                                 {dayBills.length > 3 && (
@@ -567,7 +572,7 @@ export default async function BillsPage() {
                                 e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-ink-50"
                               }`}>{e.day}</span>
                             </div>
-                            <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
+                            <MerchantAvatar logoUrl={e.logoUrl} icon={e.icon} color={e.color} />
                             <div className="flex-1 min-w-0">
                               <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-ink-50"}`}>
                                 {e.merchant}
@@ -625,7 +630,7 @@ export default async function BillsPage() {
                       <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-ink-750 flex items-center justify-center shrink-0">
                         <span className="text-xs font-bold text-gray-500 dark:text-ink-50/65 tabular-nums">{e.day}</span>
                       </div>
-                      <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
+                      <MerchantAvatar logoUrl={e.logoUrl} icon={e.icon} color={e.color} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{e.merchant}</p>
                         <p className="text-xs text-gray-500 dark:text-ink-50/65 truncate flex items-center gap-1.5">

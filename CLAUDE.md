@@ -334,12 +334,17 @@ in the linked spec.
   (`grantCoachReferralRewardIfEligible`, parallel `coach_referrals` table 0127, monthly-only
   100% discount — same spec section, same shared discount call). **Discount application is
   single-slot-aware (2026-07-10):** a Paddle sub holds ONE discount, so `applyReferralDiscount`
-  SKIPS (never overwrites) an occupied slot — rewards don't stack and a checkout promo is never
-  destroyed; a provider FAILURE fires an in-app admin alert
-  (`notifyAdminOfReferralDiscountFailure` — claim-first means nothing retries; repair manually
-  via `rewarded` rows with `*_discount_applied = 0`); the annual cap is enforced atomically
-  inside the claim UPDATE; notification copy branches per outcome (annual plans get "one
-  month's value off your next renewal", never "a free billing cycle"). **Webhook
+  SKIPS (never overwrites) an occupied slot — a checkout promo is never destroyed; a provider
+  FAILURE fires an in-app admin alert (`notifyAdminOfReferralDiscountFailure` — never
+  auto-retried; repair manually via `rewarded` rows with `*_discount_applied = 0`); the annual
+  cap is enforced atomically inside the claim UPDATE; notification copy branches per outcome
+  (annual plans get "one month's value off your next renewal", never "a free billing cycle").
+  **Deferred referrer rewards (2026-07-13, 0136):** a referrer side missed at grant
+  (`no_paid_sub`/`existing_discount`, persisted in `*_discount_outcome`) is QUEUED, not
+  forfeited — `applyDeferredReferrerRewards`/`applyDeferredCoachReferrerRewards` re-apply it
+  from the same webhook active-status hook (after the grant); `provider_error` and NULL
+  (pre-0136) outcomes are never auto-retried. Share-surface tiles lead with the cumulative
+  `totalCount` (additive/optional on REST), never bare `pendingCount` (it DROPS on conversion). **Webhook
   dedup is status-aware (2026-07-01):** a duplicate delivery only short-circuits as a true no-op
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct
@@ -428,7 +433,12 @@ in the linked spec.
   zero-cost hot path; fail-OPEN on lookup error. Bearer enrollment via
   `mfa_enrolled:<userId>` KV cache (`lib/auth/mfa-enrollment-cache.ts`) — bust it
   (`invalidateMfaEnrollment`) on EVERY factor write (enroll action, recovery redemption,
-  REST + web unenroll). Any new route serving a pre-challenge `aal1` caller passes
+  REST + web unenroll). **The WEB middleware MFA gate reads the same cache (2026-07-13):**
+  its fast path resolves enrollment via `isMfaEnrolled`, never via the SDK's
+  cookie-derived `session.user.factors` (client-editable = challenge bypass; also the
+  per-request "insecure getSession()" log flood) — so cache-busting protects both
+  surfaces. Remaining `getAuthenticatorAssuranceLevel()` UX call sites go through
+  `getAssuranceLevelQuiet` (`lib/auth/server.ts`). Any new route serving a pre-challenge `aal1` caller passes
   `getApiUser({allowAal1:true})` AND is added to the frozen allowlist in
   `__tests__/security/api-mfa-gate.test.ts`. Rollout via `MFA_API_ENFORCEMENT`
   (off→log→enforce). ([specs/auth-and-sessions.md](specs/auth-and-sessions.md))
@@ -772,6 +782,7 @@ VAPID_SUBJECT=                       # mailto: or URL subject for VAPID JWTs.
 
 # Monitoring
 NEXT_PUBLIC_SENTRY_DSN=              # Runtime Sentry DSN — the var the code actually reads (lib/sentry-config.ts, queue-consumer.ts). (The old name `SENTRY_DSN` is NOT read.)
+NEXT_PUBLIC_ENVIRONMENT=             # Sentry `environment` tag for the main worker + browser (lib/sentry-config.ts). BUILD-time inlined → must be in the committed .env.build.{prod,dev} files (production/development), not just wrangler.jsonc — runtime-only meant dev events arrived tagged "production" and the Sentry env dropdown showed only prod (fixed 2026-07-13; guarded by __tests__/build-env.test.ts). The consumer worker tags from its runtime ENVIRONMENT var instead (queue-consumer.ts).
 SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source-map upload in CI. Not a runtime worker var.
 ```
 

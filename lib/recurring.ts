@@ -209,6 +209,12 @@ export interface RecurringMerchant {
   icon:         string;
   color:        string;
   typicalCents: number;
+  /** Plaid Enrich merchant logo (transactions.merchant_logo_url) — most
+   *  recent non-null across the group's charges. Rendered via MerchantAvatar
+   *  with the category emoji as fallback, matching the transactions page.
+   *  Optional: absent on KV payloads written before this field existed and
+   *  on stream-appended rows (recurring_streams carries no logo). */
+  logoUrl?:     string | null;
   /** Normalized raw-merchant grouping key when the group was name-keyed
    *  (normalizeMerchant of the raw Plaid merchant_name). Used as a fallback
    *  when matching Plaid streams, whose merchant_name is the raw-side string —
@@ -292,6 +298,12 @@ export interface RecurringBill {
    *  'MATURE' (high confidence) | 'EARLY_DETECTION' (recently spotted) |
    *  'UNKNOWN'. Null when no Plaid stream matched — i.e. heuristic-only. */
   plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
+  /** Plaid Enrich merchant logo (transactions.merchant_logo_url) — most
+   *  recent non-null across the group's charges. Rendered via MerchantAvatar
+   *  with the category emoji as fallback, matching the transactions page.
+   *  Optional: absent on KV payloads written before this field existed and
+   *  null on stream-appended rows (recurring_streams carries no logo). */
+  logoUrl?: string | null;
   /** Normalized raw-merchant grouping key when the group was name-keyed
    *  (normalizeMerchant of the raw Plaid merchant_name); null when the group
    *  was entity-keyed. Fallback key for Plaid-stream matching: stream
@@ -596,7 +608,7 @@ export async function computeRecurring(
       // description jitter); name/merchant_name remain as the display
       // string and as the fallback grouping key for pre-Enrich rows.
       `SELECT date, name, merchant_name, merchant_name_normalized,
-              merchant_entity_id, amount_cents, category_id
+              merchant_entity_id, merchant_logo_url, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${excl.sql}
        ORDER BY date DESC LIMIT 1500`,
@@ -608,6 +620,7 @@ export async function computeRecurring(
       merchant_name: string | null;
       merchant_name_normalized: string | null;
       merchant_entity_id: string | null;
+      merchant_logo_url: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -636,7 +649,7 @@ export async function computeRecurring(
   // normalizedKey is stored alongside the (possibly entity-based) grouping
   // key so the variable-spend gate and override sets — both keyed on the
   // normalized merchant string — still work uniformly.
-  interface Agg { display: string; normalizedKey: string; nameCounts: Record<string, number>; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
+  interface Agg { display: string; normalizedKey: string; nameCounts: Record<string, number>; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[]; logoUrl: string | null }
   const merchantAgg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
     const key = groupKey(t);
@@ -645,8 +658,11 @@ export async function computeRecurring(
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
-    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
+    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [], logoUrl: null };
     const a = merchantAgg[key]!;
+    // Most recent non-null logo wins (scan is date-DESC), mirroring the
+    // analytics top-merchants aggregation.
+    if (!a.logoUrl && t.merchant_logo_url) a.logoUrl = t.merchant_logo_url;
     a.nameCounts[raw] = (a.nameCounts[raw] ?? 0) + 1;
     a.months.add(monthKey);
     a.amounts.push(t.amount_cents);
@@ -721,6 +737,7 @@ export async function computeRecurring(
       color:        data.color || "#A8B5AF",
       typicalCents: Math.round(data.totalCents / data.count),
       groupNameKey: key.startsWith("ent:") ? null : key,
+      logoUrl:      data.logoUrl,
     }))
     .sort((a, b) => b.typicalCents - a.typicalCents);
 
@@ -801,6 +818,7 @@ async function enrichUpcomingWithMatureStreams(
       icon:         "🔄",
       color:        "#A8B5AF",
       typicalCents: s.last_amount_cents > 0 ? s.last_amount_cents : s.average_amount_cents,
+      logoUrl:      null, // recurring_streams carries no logo
     });
   }
 
@@ -883,7 +901,7 @@ export async function computeAllRecurring(
       // merchant_entity_id is the canonical grouping key when Enrich has
       // classified the row; legacy rows fall back to normalized name.
       `SELECT date, name, merchant_name, merchant_name_normalized,
-              merchant_entity_id, amount_cents, category_id
+              merchant_entity_id, merchant_logo_url, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${ex2.sql}
        ORDER BY date DESC LIMIT 2000`,
@@ -895,6 +913,7 @@ export async function computeAllRecurring(
       merchant_name: string | null;
       merchant_name_normalized: string | null;
       merchant_entity_id: string | null;
+      merchant_logo_url: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -931,6 +950,7 @@ export async function computeAllRecurring(
     icon:          string;
     color:         string;
     category:      string;
+    logoUrl:       string | null;
   }
   const agg: Record<string, BillAgg> = {};
 
@@ -952,8 +972,11 @@ export async function computeAllRecurring(
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), days: [], amounts: [], monthAmounts: {}, lastDate: t.date, totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), days: [], amounts: [], monthAmounts: {}, lastDate: t.date, totalCents: 0, count: 0, icon: "", color: "", category: "Other", logoUrl: null };
     const a = agg[key]!;
+    // Most recent non-null logo wins (scan is date-DESC), mirroring the
+    // analytics top-merchants aggregation.
+    if (!a.logoUrl && t.merchant_logo_url) a.logoUrl = t.merchant_logo_url;
     a.nameCounts[raw] = (a.nameCounts[raw] ?? 0) + 1;
     a.months.add(mk);
     a.days.push(day);
@@ -1178,6 +1201,7 @@ export async function computeAllRecurring(
         merchantEntityId: key.startsWith("ent:") ? key.slice(4) : null,
         groupNameKey:     key.startsWith("ent:") ? null : key,
         plaidStatus:      null, // set by enrichBillsWithPlaidStreams when a stream matches
+        logoUrl:          data.logoUrl,
       } satisfies RecurringBill;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
@@ -1349,6 +1373,7 @@ async function enrichBillsWithPlaidStreams(
       amountOutOfBand:  false,
       merchantEntityId: stream.merchant_entity_id,
       plaidStatus:      stream.status,
+      logoUrl:          null, // recurring_streams carries no logo
     } satisfies RecurringBill);
     if (stream.merchant_entity_id) presentEntities.add(stream.merchant_entity_id);
     presentNames.add(displayKey);
@@ -1391,6 +1416,11 @@ export interface RecurringIncome {
   /** Plaid recurring-stream confidence when an inflow stream matched:
    *  'MATURE' | 'EARLY_DETECTION' | 'UNKNOWN'. Null when heuristic-only. */
   plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
+  /** Plaid Enrich merchant logo (transactions.merchant_logo_url) — most
+   *  recent non-null across the source's deposits. Optional: absent on KV
+   *  payloads written before this field existed; null on stream-appended
+   *  rows (recurring_streams carries no logo). */
+  logoUrl?: string | null;
 }
 
 interface IncomePayload { income: RecurringIncome[]; computedAt: string }
@@ -1447,7 +1477,7 @@ export async function computeRecurringIncome(
 
   const { results: txns } = await ledgerForUser(userId, env)
     .prepare(
-      `SELECT date, name, merchant_name, merchant_entity_id, amount_cents, category_id
+      `SELECT date, name, merchant_name, merchant_entity_id, merchant_logo_url, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents < 0${excl.sql}
        ORDER BY date DESC LIMIT 2000`,
@@ -1458,6 +1488,7 @@ export async function computeRecurringIncome(
       name: string;
       merchant_name: string | null;
       merchant_entity_id: string | null;
+      merchant_logo_url: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -1473,7 +1504,7 @@ export async function computeRecurringIncome(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  interface Agg { display: string; months: Set<string>; days: number[]; dates: string[]; totalAbs: number; count: number; icon: string; color: string; entityCounts: Map<string, number> }
+  interface Agg { display: string; months: Set<string>; days: number[]; dates: string[]; totalAbs: number; count: number; icon: string; color: string; entityCounts: Map<string, number>; logoUrl: string | null }
   const agg: Record<string, Agg> = {};
   // Most-recent deposit date per merchant across the WHOLE window (incl. the
   // current month, which is excluded from the aggregate) — used as the
@@ -1490,8 +1521,10 @@ export async function computeRecurringIncome(
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
-    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], dates: [], totalAbs: 0, count: 0, icon: "", color: "", entityCounts: new Map() };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], dates: [], totalAbs: 0, count: 0, icon: "", color: "", entityCounts: new Map(), logoUrl: null };
     const a = agg[key]!;
+    // Most recent non-null logo wins (scan is date-DESC).
+    if (!a.logoUrl && t.merchant_logo_url) a.logoUrl = t.merchant_logo_url;
     a.months.add(mk);
     a.days.push(day);
     a.dates.push(t.date);
@@ -1579,6 +1612,7 @@ export async function computeRecurringIncome(
         lastDate,
         merchantEntityId: dominantEntity,
         plaidStatus:      null,
+        logoUrl:          data.logoUrl,
       } satisfies RecurringIncome;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
@@ -1691,6 +1725,7 @@ async function enrichIncomeWithPlaidStreams(
       lastDate:         stream.last_date ?? "",
       merchantEntityId: stream.merchant_entity_id,
       plaidStatus:      stream.status,
+      logoUrl:          null, // recurring_streams carries no logo
     } satisfies RecurringIncome);
     if (stream.merchant_entity_id) presentEntities.add(stream.merchant_entity_id);
     presentNames.add(displayKey);
