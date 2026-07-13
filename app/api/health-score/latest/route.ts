@@ -13,7 +13,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
-import { fallbackNarrative, type ScoreComponents } from "@/lib/health-score";
+import { fallbackNarrative, parseStoredComponents } from "@/lib/health-score";
 import { generateHealthNarrative } from "@/lib/ai/health-narrative";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { getHouseholdScoreHistory } from "@/lib/health-score-read";
@@ -38,12 +38,15 @@ export async function GET() {
       delta:         null,
       narrative:     null,
       components:    null,
+      explanation:   null,
       scoreDate:     null,
     }, { maxAge: 60, staleWhileRevalidate: 600 });
   }
 
   const [latest, previous] = results;
-  const components: ScoreComponents = JSON.parse(latest!.components);
+  // One parser for the stored JSON (four sub-scores + optional `inputs`
+  // explanation — rows written before 2026-07-13 have no explanation).
+  const { components, explanation } = parseStoredComponents(latest!.components);
 
   // Lazy narrative: the weekly cron stores the score with narrative=NULL to
   // avoid generating a sentence for every scored user (most never open the
@@ -57,7 +60,7 @@ export async function GET() {
     // so the surface still renders.
     narrative = (await isAiOptedOut(latest!.userId, env))
       ? fallbackNarrative(latest!.score)
-      : await generateHealthNarrative(env, latest!.userId, latest!.score, components);
+      : await generateHealthNarrative(env, latest!.userId, latest!.score, components, explanation);
     // Best-effort write-back. Scope by (user_id, score_date) of the row we
     // read so a concurrent cron re-run can't clobber the wrong week. If the
     // write loses a race the worst case is a second cheap regeneration.
@@ -78,6 +81,7 @@ export async function GET() {
     delta:         previous ? latest!.score - previous.score : null,
     narrative,
     components,
+    explanation,
     scoreDate:     latest!.scoreDate,
   }, { maxAge: 600, staleWhileRevalidate: 21600 });
 }

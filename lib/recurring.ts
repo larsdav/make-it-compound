@@ -173,6 +173,25 @@ function streamDisplayName(s: PlaidRecurringStream): string {
 }
 
 /**
+ * Insert a stream into an index map, keeping the FRESHER stream (later
+ * last_date wins) when a key collides. Collisions are real: re-linking a
+ * bank issues a NEW Plaid Item with new stream ids while the merchant (and
+ * entity id) stays the same, so until cleanup runs a dead twin and the live
+ * stream coexist. Last-write-wins made the overlay amount an arbitrary
+ * function of SQL row order — the 2026-07-13 "YouTube shows the old rate"
+ * bug, where the heuristic bill matched the dead twin's stale last_amount
+ * while the live stream appended as a duplicate row.
+ */
+function indexStreamPreferFresher(
+  map: Map<string, PlaidRecurringStream>,
+  key: string,
+  s:   PlaidRecurringStream,
+): void {
+  const existing = map.get(key);
+  if (!existing || (s.last_date ?? "") > (existing.last_date ?? "")) map.set(key, s);
+}
+
+/**
  * Plaid PFC primaries that mean "this is a money transfer, not a bill or
  * income." The heuristic excludes transfers via transferExclusionClause; the
  * Plaid-stream "add missed" paths must do the same or transfers (brokerage
@@ -697,7 +716,7 @@ async function enrichUpcomingWithMatureStreams(
 
   const now = new Date();
   const streamByName = new Map<string, PlaidRecurringStream>();
-  for (const s of mature) streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+  for (const s of mature) indexStreamPreferFresher(streamByName, normalizeMerchant(streamDisplayName(s)), s);
 
   const present = new Set(upcoming.map((u) => normalizeMerchant(u.merchant)));
 
@@ -1101,7 +1120,7 @@ export async function computeAllRecurring(
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 
-  return enrichBillsWithPlaidStreams(heuristicBills, userId, env, overrides.staleSnoozedUntilByMerchant);
+  return enrichBillsWithPlaidStreams(heuristicBills, userId, env, overrides.staleSnoozedUntilByMerchant, overrides.excludeSet);
 }
 
 /**
@@ -1129,6 +1148,13 @@ async function enrichBillsWithPlaidStreams(
   // which otherwise re-flags a snoozed bill as stale here — acute for annual
   // subs Plaid wrongly considers ended between yearly charges.
   staleSnoozedUntilByMerchant: Map<string, string> = new Map(),
+  // User "not a subscription" exclusions (normalized merchant keys). An
+  // excluded merchant never makes it into `bills`, so its stream arrives
+  // here unmatched — without this guard the append loop re-adds it every
+  // time and "Not a Sub" appears to do nothing. Acute for streams whose
+  // PFC isn't TRANSFER_* (e.g. a credit-card payment classified as
+  // LOAN_PAYMENTS), which slip past the transfer guard below.
+  excludeSet: Set<string> = new Set(),
 ): Promise<RecurringBill[]> {
   const streams = await loadPlaidStreams(userId, env);
   if (streams.length === 0) return bills;
@@ -1145,8 +1171,8 @@ async function enrichBillsWithPlaidStreams(
   const streamByEntity = new Map<string, PlaidRecurringStream>();
   const streamByName   = new Map<string, PlaidRecurringStream>();
   for (const s of outflowStreams) {
-    if (s.merchant_entity_id) streamByEntity.set(s.merchant_entity_id, s);
-    streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+    if (s.merchant_entity_id) indexStreamPreferFresher(streamByEntity, s.merchant_entity_id, s);
+    indexStreamPreferFresher(streamByName, normalizeMerchant(streamDisplayName(s)), s);
   }
 
   // Track which streams we matched so we know what to add
@@ -1193,11 +1219,29 @@ async function enrichBillsWithPlaidStreams(
   // Add streams the heuristic missed (new subs, cross-bank patterns, etc.)
   const now = new Date();
   const { monthStart, monthEnd } = getMonthBoundaries();
-  for (const stream of outflowStreams) {
+  // Dedupe appended streams against rows already on the list (and against
+  // each other). A dead twin from a re-linked Item shares the entity id
+  // and/or display name with the live stream — the fresher-index above makes
+  // the live one win the bill match, and this guard stops the dead twin from
+  // appending the same subscription a second time at a stale amount.
+  const presentEntities = new Set(enriched.map((b) => b.merchantEntityId).filter(Boolean));
+  const presentNames    = new Set(enriched.map((b) => normalizeMerchant(b.merchant)));
+  // Fresher-first so when twins are BOTH unmatched, the live one appends and
+  // the dead one is the duplicate that gets skipped — not the other way round.
+  const appendCandidates = [...outflowStreams]
+    .sort((a, b) => (b.last_date ?? "").localeCompare(a.last_date ?? ""));
+  for (const stream of appendCandidates) {
     if (matchedStreamIds.has(stream.plaid_stream_id)) continue;
     if (stream.status !== "MATURE" && stream.status !== "EARLY_DETECTION") continue;
     // Transfers (brokerage MoneyLink, Venmo, bank-to-bank) aren't bills.
     if (isTransferStream(stream)) continue;
+    const displayKey = normalizeMerchant(streamDisplayName(stream));
+    // The user said "not a subscription" — the exclusion must beat the
+    // stream merge, same as it beats the heuristic.
+    if (excludeSet.has(displayKey)) continue;
+    // Already represented on the list — by entity id or by display name.
+    if (stream.merchant_entity_id && presentEntities.has(stream.merchant_entity_id)) continue;
+    if (presentNames.has(displayKey)) continue;
 
     const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
     const category = pfcToCategory(stream.pfc_primary);
@@ -1232,6 +1276,8 @@ async function enrichBillsWithPlaidStreams(
       merchantEntityId: stream.merchant_entity_id,
       plaidStatus:      stream.status,
     } satisfies RecurringBill);
+    if (stream.merchant_entity_id) presentEntities.add(stream.merchant_entity_id);
+    presentNames.add(displayKey);
   }
 
   return enriched.sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
@@ -1463,7 +1509,7 @@ export async function computeRecurringIncome(
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 
-  return enrichIncomeWithPlaidStreams(heuristicIncome, userId, env, monthStart, monthEnd);
+  return enrichIncomeWithPlaidStreams(heuristicIncome, userId, env, monthStart, monthEnd, overrides.excludeSet);
 }
 
 /**
@@ -1479,6 +1525,10 @@ async function enrichIncomeWithPlaidStreams(
   env:        CompoundEnv,
   monthStart: string,
   monthEnd:   string,
+  // Same "Not a Sub"-beats-the-stream-merge guard as the bills variant —
+  // an excluded source never enters `income`, so its stream is unmatched
+  // and the append loop below would re-add it every compute.
+  excludeSet: Set<string> = new Set(),
 ): Promise<RecurringIncome[]> {
   const streams = await loadPlaidStreams(userId, env);
   if (streams.length === 0) return income;
@@ -1490,8 +1540,8 @@ async function enrichIncomeWithPlaidStreams(
   const streamByEntity = new Map<string, PlaidRecurringStream>();
   const streamByName   = new Map<string, PlaidRecurringStream>();
   for (const s of inflowStreams) {
-    if (s.merchant_entity_id) streamByEntity.set(s.merchant_entity_id, s);
-    streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+    if (s.merchant_entity_id) indexStreamPreferFresher(streamByEntity, s.merchant_entity_id, s);
+    indexStreamPreferFresher(streamByName, normalizeMerchant(streamDisplayName(s)), s);
   }
 
   const matchedStreamIds = new Set<string>();
@@ -1526,7 +1576,14 @@ async function enrichIncomeWithPlaidStreams(
   });
 
   // Add Plaid-detected income the heuristic missed (new employer, etc.)
-  for (const stream of inflowStreams) {
+  // Same dedupe as the bills variant: a dead twin stream from a re-linked
+  // Item must not append the same income source a second time.
+  const presentEntities = new Set(enriched.map((i) => i.merchantEntityId).filter(Boolean));
+  const presentNames    = new Set(enriched.map((i) => normalizeMerchant(i.source)));
+  // Fresher-first — same twin-dedup ordering rule as the bills variant.
+  const appendCandidates = [...inflowStreams]
+    .sort((a, b) => (b.last_date ?? "").localeCompare(a.last_date ?? ""));
+  for (const stream of appendCandidates) {
     if (matchedStreamIds.has(stream.plaid_stream_id)) continue;
     if (stream.status !== "MATURE" && stream.status !== "EARLY_DETECTION") continue;
     // Transfers in (e.g. moving money from savings) aren't income.
@@ -1534,6 +1591,12 @@ async function enrichIncomeWithPlaidStreams(
     // Gap-stale = the deposit stopped arriving (old employer, ended benefit).
     // Expected-income math must not keep counting it.
     if (isStreamGapStale(stream, now)) continue;
+    const displayKey = normalizeMerchant(streamDisplayName(stream));
+    // User exclusion wins over the stream merge.
+    if (excludeSet.has(displayKey)) continue;
+    // Already represented — by entity id or display name.
+    if (stream.merchant_entity_id && presentEntities.has(stream.merchant_entity_id)) continue;
+    if (presentNames.has(displayKey)) continue;
 
     const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
     const seenThisMonth = !!stream.last_date
@@ -1555,6 +1618,8 @@ async function enrichIncomeWithPlaidStreams(
       merchantEntityId: stream.merchant_entity_id,
       plaidStatus:      stream.status,
     } satisfies RecurringIncome);
+    if (stream.merchant_entity_id) presentEntities.add(stream.merchant_entity_id);
+    presentNames.add(displayKey);
   }
 
   return enriched.sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);

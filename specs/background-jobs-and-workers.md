@@ -386,7 +386,14 @@ runs off the request path so user requests never block.
   re-deriving entitlement in SQL — the reaper centralizes `isEntitledToApp`
   (coach/household/sponsored-seat, some cross-DB).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
-  here). Every input to `scoreOneUser` MUST be household-scoped — in particular
+  here; a re-run that changes the score NULLs any persisted narrative). Money
+  factors grade the month's pace (`scoreWindowFor`: month-to-date, or the
+  previous full month on early-month Mondays), monthly figures prorated via
+  `prorateMonthlyCents`; engagement stays weekly; each row persists its
+  `ScoreExplanation` (incl. top-5 purchases) inside the `components` JSON
+  (basis + explanation contract:
+  [budgets-goals-debts.md](budgets-goals-debts.md) §Budget health score).
+  Every input to `scoreOneUser` MUST be household-scoped — in particular
   the transfer/reward exclusion is `cashflowExclusionClauseForUsers(scope.userIds)`,
   never the scored user's own `getTransferCategoryIds` (2026-07-10: the per-user
   list made one member's transfers count as the other's spend, splitting a

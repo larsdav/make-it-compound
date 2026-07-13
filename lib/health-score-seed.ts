@@ -12,7 +12,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import type { ScoreComponents } from "@/lib/health-score";
+import { parseStoredComponents, type ScoreComponents, type ScoreExplanation } from "@/lib/health-score";
 import { getHouseholdScoreHistory } from "@/lib/health-score-read";
 
 export interface HealthScorePayload {
@@ -21,6 +21,8 @@ export interface HealthScorePayload {
   delta:         number | null;
   narrative:     string | null;
   components:    ScoreComponents | null;
+  /** Dollar-level facts behind the score — null on rows written before 2026-07-13. */
+  explanation:   ScoreExplanation | null;
   scoreDate:     string | null;
 }
 
@@ -41,12 +43,14 @@ export async function getSeededHealthScore(
     // seeded card skips its mount fetch.
     if (!latest!.narrative) return null;
 
+    const { components, explanation } = parseStoredComponents(latest!.components);
     return {
       score:         latest!.score,
       previousScore: previous?.score ?? null,
       delta:         previous ? latest!.score - previous.score : null,
       narrative:     latest!.narrative,
-      components:    JSON.parse(latest!.components) as ScoreComponents,
+      components,
+      explanation,
       scoreDate:     latest!.scoreDate,
     };
   } catch {

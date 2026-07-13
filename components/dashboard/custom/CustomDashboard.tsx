@@ -21,7 +21,7 @@ import { recordRecentPick } from "@/lib/ui/category-sort";
 import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import Alert from "@/components/ui/Alert";
-import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
+import { MethodDashboardCard, MethodBadge, FeedFooter, collapseFeed } from "@/components/dashboard/MethodDashboardCard";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -91,6 +91,7 @@ export default function CustomDashboard() {
   // can't retry their way out of, so it gets the contact-your-coach state
   // instead of the transient-failure card. The server logs the integrity hit.
   const [setupMissing, setSetupMissing] = useState(false);
+  const [feedExpanded, setFeedExpanded] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
@@ -241,7 +242,7 @@ export default function CustomDashboard() {
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No spending yet this month.</p>
         ) : (
           <ul className="space-y-2">
-            {data.transactions.map((t) => {
+            {collapseFeed(data.transactions, feedExpanded).map((t) => {
               const bucket = t.bucketId ? bucketById.get(t.bucketId) : null;
               return (
                 <li key={t.id} className="flex items-center gap-3 text-sm">
@@ -280,6 +281,14 @@ export default function CustomDashboard() {
               );
             })}
           </ul>
+        )}
+        {data.transactions.length > 0 && (
+          <FeedFooter
+            total={data.transactions.length}
+            shownCount={collapseFeed(data.transactions, feedExpanded).length}
+            expanded={feedExpanded}
+            onToggle={() => setFeedExpanded((e) => !e)}
+          />
         )}
       </div>
 

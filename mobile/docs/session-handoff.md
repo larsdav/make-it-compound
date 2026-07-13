@@ -2318,3 +2318,27 @@ channel is created in registerForPushNotifications at next app start):
 - Notification settings screen: new "Milestones & Celebrations" toggle
   (`milestonesEnabled`, optional in the shared schema → older builds degrade
   gracefully, `?? true`).
+
+# Health-score explanation + month-pace basis (2026-07-13)
+
+The weekly health score's money factors now grade the MONTH'S PACE
+(month-to-date, or the previous full month on early-month Mondays — fixes the
+bill-cluster whiplash; spec: specs/budgets-goals-debts.md §Budget health
+score), and every new `budget_health_scores` row persists a `ScoreExplanation`
+(window bounds + basis, spent-vs-budget cents, savings-rate %, top-3
+categories AND top-5 purchases with real names). `GET /api/health-score/latest`
+returns it as an optional `explanation` field; the web dashboard modal renders
+per-factor dollar lines, "Biggest spending areas", and "Largest purchases"
+from it. Narratives are informational-only (no advice/hype; NARRATIVE_REJECT
+guard).
+
+Mobile impact — DEFERRED (view-only gap, no drift risk):
+- Mobile surfaces the score via `/api/progress` (HealthScoreCard preview +
+  the Progress screen), which carries score history only — mobile has no
+  breakdown/components UI today, so there is no existing mobile surface now
+  showing LESS than web; the gap is the new explanation modal itself.
+- Follow-up when picked up: fetch `/api/health-score/latest` (bearer works,
+  field is additive/optional) from the Progress screen and render the same
+  per-factor lines + top-categories list; mirror the `Explanation` type from
+  `lib/health-score.ts` `ScoreExplanation` (all new reads `.optional()` per
+  the aggregate-fields rule).

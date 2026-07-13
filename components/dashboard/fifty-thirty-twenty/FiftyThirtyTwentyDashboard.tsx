@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
-import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
+import { MethodDashboardCard, MethodBadge, FeedFooter, collapseFeed } from "@/components/dashboard/MethodDashboardCard";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySummaryResponse } from "@/schemas/api/responses";
 
 type Bucket = FiftyThirtyTwentyBucketWire;
@@ -156,6 +156,7 @@ export default function FiftyThirtyTwentyDashboard({
 
   // Inline category management (canEdit only) — clean-replace save.
   const [showCategories, setShowCategories] = useState(false);
+  const [feedExpanded, setFeedExpanded] = useState(false);
   const [categories, setCategories] = useState<CategoryDraft[]>(
     (initialCategories ?? [])
       .slice()
@@ -437,7 +438,7 @@ export default function FiftyThirtyTwentyDashboard({
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No spending yet this month.</p>
         ) : (
           <ul className="space-y-2">
-            {data.transactions.map((t) => (
+            {collapseFeed(data.transactions, feedExpanded).map((t) => (
               <li key={t.id} className="flex items-center gap-3 text-sm">
                 <span className="flex-1 min-w-0 truncate text-brand-black dark:text-ink-50">
                   {t.merchant}
@@ -465,6 +466,14 @@ export default function FiftyThirtyTwentyDashboard({
               </li>
             ))}
           </ul>
+        )}
+        {data.transactions.length > 0 && (
+          <FeedFooter
+            total={data.transactions.length}
+            shownCount={collapseFeed(data.transactions, feedExpanded).length}
+            expanded={feedExpanded}
+            onToggle={() => setFeedExpanded((e) => !e)}
+          />
         )}
       </div>
 

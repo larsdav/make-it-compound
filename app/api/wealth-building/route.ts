@@ -2,13 +2,14 @@
  * GET /api/wealth-building
  *
  * Mobile mirror of the web dashboard's WealthBuildingCard. Returns the
- * household's "money moved toward your future" over the last `months` ~months
- * — the saving + investing `flow_role` transfer rollup computed by
- * `getWealthBuildingTotals` (lib/wealth-building). The web renders this
+ * household's "money moved toward your future" over the last `months`
+ * CALENDAR months (current month-to-date + `months − 1` whole months, UTC
+ * boundaries) — the saving + investing `flow_role` transfer rollup computed
+ * by `getWealthBuildingTotals` (lib/wealth-building). The web renders this
  * server-side on the dashboard below-fold with months=1.
  *
  * Query:
- *   • months — window length, default 1, clamped to [1, 12].
+ *   • months — window length in calendar months, default 1, clamped to [1, 12].
  *
  * Display-only (no mutation). Auto-hide on the client when totalCents <= 0,
  * matching the web card.

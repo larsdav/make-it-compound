@@ -23,10 +23,11 @@ import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } fro
 import { WEALTH_BUILDING_ROLES } from "@/lib/categories/flow-role";
 import { CacheService } from "@/lib/db/cache-service";
 
-// 1h KV backstop. The result is a rolling `monthsBack×30`-day window, so it
-// drifts slowly day-to-day; the short TTL bounds that drift, and explicit busts
-// (invalidateWealthBuildingCaches, folded into invalidateRecurringCaches) give
-// immediacy after a recategorization into a saving/investing category.
+// 1h KV backstop. The window is calendar-month anchored (it only shifts at the
+// UTC month roll, baked into the key), so the TTL mainly bounds staleness of
+// month-to-date sums between explicit busts (invalidateWealthBuildingCaches,
+// folded into invalidateRecurringCaches) after a transaction write or a
+// recategorization into a saving/investing category.
 const CACHE_TTL_SECONDS = 60 * 60;
 const CACHE_PREFIX = "wealth:";
 
@@ -34,12 +35,25 @@ function scopeDiscriminator(scope: HouseholdReadScope): string {
   return scope.householdId ? `hh:${scope.householdId}` : scope.userIds[0]!;
 }
 
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
+function currentUtcMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+/**
+ * First day (UTC) of the calendar month `monthsBack - 1` months before the
+ * current one — so `monthsBack=1` is the current month-to-date and
+ * `monthsBack=3` covers the current month plus the two prior whole months.
+ * Matches the calendar-month convention of [[lib/savings/rate]].windowBounds
+ * and the budget page's month scoping (the card is labeled "This Month").
+ */
+function windowStartUtc(monthsBack: number): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (monthsBack - 1), 1))
+    .toISOString().slice(0, 10);
 }
 
 function wealthCacheKey(scope: HouseholdReadScope, monthsBack: number): string {
-  return `${CACHE_PREFIX}${scopeDiscriminator(scope)}:${monthsBack}:${todayUtc()}`;
+  return `${CACHE_PREFIX}${scopeDiscriminator(scope)}:${monthsBack}:${currentUtcMonth()}`;
 }
 
 export interface WealthBuildingTotals {
@@ -53,11 +67,14 @@ const EMPTY: WealthBuildingTotals = { savingCents: 0, investingCents: 0, totalCe
 
 /**
  * Sum the funding outflow into saving + investing categories over the last
- * `monthsBack` whole-ish months (a rolling `monthsBack × 30`-day window from
- * today), counting only the outflow leg (positive `amount_cents`) so a
- * fully-connected transfer whose both legs carry the category doesn't cancel
- * itself to 0 — the same definition as [[lib/savings/rate]].resolveGrossSavings,
- * so the two surfaces can't drift.
+ * `monthsBack` CALENDAR months — the current month-to-date plus the
+ * `monthsBack − 1` whole months before it (UTC month boundaries) — counting
+ * only the outflow leg (positive `amount_cents`) so a fully-connected transfer
+ * whose both legs carry the category doesn't cancel itself to 0 — the same
+ * definition as [[lib/savings/rate]].resolveGrossSavings, so the two surfaces
+ * can't drift. (Calendar months since 2026-07-13; the old rolling 30-day
+ * window let a June transfer show under the card's "This Month" label into
+ * mid-July, then vanish mid-month when it aged out.)
  *
  * Performance: one indexed scan. The category IDs are resolved first from the
  * `idx_categories_flow_role` partial index (≤ a handful of rows per household),
@@ -76,8 +93,9 @@ export async function getWealthBuildingTotals(
   // Read-through KV cache — both the dashboard render (months=1, household-
   // scoped) and the /api/wealth-building mirror hit this, so the two saving +
   // investing scans collapse to one KV read on the warm path. Keyed by scope +
-  // monthsBack + UTC day so the rolling window rolls daily; 1h TTL + explicit
-  // bust on transaction writes. Cache failures fall through to a live compute.
+  // monthsBack + UTC month so the window shifts at the month roll; 1h TTL +
+  // explicit bust on transaction writes. Cache failures fall through to a
+  // live compute.
   const cacheKey = wealthCacheKey(useScope, monthsBack);
   const cached = await env.KV_CACHE.get(cacheKey).catch(() => null);
   if (cached) {
@@ -109,8 +127,7 @@ export async function getWealthBuildingTotals(
   //    excluded), and we never depend on classifying the destination account —
   //    a saving funded FROM a savings-subtype account still counts. Matches
   //    [[lib/savings/rate]].resolveGrossSavings so the two surfaces can't drift.
-  const cutoff = new Date(Date.now() - monthsBack * 30 * 86_400_000)
-    .toISOString().slice(0, 10);
+  const cutoff = windowStartUtc(monthsBack);
   const txSc = householdScopeSql(useScope, "user_id");
   const idPh = [...roleById.keys()].map(() => "?").join(",");
   // Ledger seam — household-scoped read via the primary user's store (one shard today).
@@ -139,7 +156,7 @@ export async function getWealthBuildingTotals(
 
 /**
  * Drop every cached wealth-building total for the user's scope (all monthsBack
- * windows + days). Called from invalidateRecurringCaches() so transaction
+ * windows + months). Called from invalidateRecurringCaches() so transaction
  * writes refresh the card, and from the category flow_role update path so
  * tagging a category as saving/investing reflects immediately. Cheap —
  * bounded by KV list page size; at most a handful of keys per scope.

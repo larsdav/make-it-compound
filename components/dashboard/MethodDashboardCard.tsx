@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
+import Link from "next/link";
 import Card from "@/components/ui/Card";
 
 /**
@@ -35,5 +36,65 @@ export function MethodBadge({ children }: { children: ReactNode }) {
     <p className="text-[11px] font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-3">
       {children}
     </p>
+  );
+}
+
+/** Rows visible in a collapsed recent-transactions feed — matches the
+ *  skeleton convention (5 transaction rows) so the loading wireframe and
+ *  the loaded collapsed state agree. */
+export const FEED_COLLAPSED_ROWS = 5;
+
+/**
+ * Collapse a month feed to its first FEED_COLLAPSED_ROWS rows, preserving
+ * order. `pin` keeps a row visible past the fold even while collapsed —
+ * PYF pins flagged rows so a coach-review flag never hides behind the
+ * expander (flagging is the feed's one action; the transactions page has
+ * no flag affordance).
+ */
+export function collapseFeed<T>(rows: T[], expanded: boolean, pin?: (row: T) => boolean): T[] {
+  if (expanded || rows.length <= FEED_COLLAPSED_ROWS) return rows;
+  return rows.filter((row, i) => i < FEED_COLLAPSED_ROWS || (pin ? pin(row) : false));
+}
+
+/**
+ * Footer under a method dashboard's recent-transactions feed: the
+ * expand/collapse toggle (rendered only when rows are actually hidden or the
+ * feed is expanded) plus the escape hatch to the full ledger page. The count
+ * is the fetched feed (month-scoped, API-capped), not the whole ledger —
+ * /app/transactions is the real "all".
+ */
+export function FeedFooter({
+  total,
+  shownCount,
+  expanded,
+  onToggle,
+}: {
+  total: number;
+  shownCount: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const collapsible = expanded || shownCount < total;
+  return (
+    <div className="mt-3 flex items-center justify-between gap-3">
+      {collapsible ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors min-h-[32px]"
+        >
+          {expanded ? "Show less ▴" : `Show all this month (${total}) ▾`}
+        </button>
+      ) : (
+        <span />
+      )}
+      <Link
+        href="/app/transactions"
+        className="text-xs font-semibold text-brand-green dark:text-mint hover:underline min-h-[32px] inline-flex items-center"
+      >
+        View all transactions →
+      </Link>
+    </div>
   );
 }

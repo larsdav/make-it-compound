@@ -5,7 +5,10 @@
  * budget method is pay_yourself_first with a completed setup. The simplest
  * dashboard in the system, by design: one number that matters (available to
  * spend), the savings-transfer status, and a plain transaction feed with NO
- * category metadata — the simplicity is the method (CLAUDE.md rule).
+ * category metadata — the simplicity is the method (CLAUDE.md rule). The feed
+ * renders collapsed (FEED_COLLAPSED_ROWS, flagged rows pinned past the fold)
+ * behind a show-all expander so the dashboard never becomes a month-long
+ * scroll — /app/transactions is the full ledger.
  *
  * Transfer status copy is best-effort framing (CLAUDE.md rule): 'untrackable'
  * (no savings account connected) reads "status unknown", and 'not_detected'
@@ -31,7 +34,7 @@ import Button from "@/components/ui/Button";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
-import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
+import { MethodDashboardCard, MethodBadge, FeedFooter, collapseFeed } from "@/components/dashboard/MethodDashboardCard";
 import type { PayYourselfFirstSummaryResponse, PayYourselfFirstTargetTypeWire } from "@/schemas/api/responses";
 
 /** Progress fill vs available: green < 80%, amber 80–100%, coral over. */
@@ -57,6 +60,7 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
   const [failed, setFailed] = useState(false);
   const [flagging, setFlagging] = useState<string | null>(null);
   const [promptHidden, setPromptHidden] = useState(false);
+  const [feedExpanded, setFeedExpanded] = useState(false);
 
   // Inline savings-target editing (canEdit only).
   const [editingTarget, setEditingTarget] = useState(false);
@@ -190,6 +194,9 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
 
   const { availableToSpendCents: available, spentCents, remainingCents } = data;
   const pct = available > 0 ? Math.min(100, Math.round((spentCents / available) * 100)) : 0;
+  // Collapsed feed keeps flagged rows visible — flagging is the feed's one
+  // action and the transactions page has no flag affordance.
+  const feedRows = collapseFeed(data.transactions, feedExpanded, (t) => t.flagged);
 
   return (
     <MethodDashboardCard>
@@ -372,7 +379,7 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No spending yet this month.</p>
         ) : (
           <ul className="space-y-2">
-            {data.transactions.map((t) => (
+            {feedRows.map((t) => (
               <li key={t.id} className="flex items-center gap-3 text-sm">
                 <span className="flex-1 min-w-0 truncate text-brand-black dark:text-ink-50">
                   {t.merchant}
@@ -396,6 +403,14 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
               </li>
             ))}
           </ul>
+        )}
+        {data.transactions.length > 0 && (
+          <FeedFooter
+            total={data.transactions.length}
+            shownCount={feedRows.length}
+            expanded={feedExpanded}
+            onToggle={() => setFeedExpanded((e) => !e)}
+          />
         )}
       </div>
     </MethodDashboardCard>

@@ -58,6 +58,44 @@ describe("generateHealthNarrative", () => {
     expect(env.AI.run).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects hype output and serves the fallback (informational-only guard)", async () => {
+    // The 2026-07-13 report: a 47-score row's narrative opened "you crushed it".
+    env.AI.run.mockResolvedValueOnce({ response: "This week, you crushed it, staying engaged and on top of your finances." });
+    const text = await generateHealthNarrative(cenv, "user-1", 47, components);
+    expect(text).toBe(fallbackNarrative(47));
+  });
+
+  it("rejects advice output and serves the fallback", async () => {
+    env.AI.run.mockResolvedValueOnce({ response: "You spent $2,119 this month — why not try cutting back on dining out?" });
+    const text = await generateHealthNarrative(cenv, "user-1", 60, components);
+    expect(text).toBe(fallbackNarrative(60));
+  });
+
+  it("grounds the prompt in the persisted explanation facts when provided", async () => {
+    await generateHealthNarrative(cenv, "user-1", 47, components, {
+      v: 1,
+      windowDays: 12,
+      windowStart: "2026-07-01",
+      windowEnd: "2026-07-13",
+      basis: "month_to_date",
+      spentCents: 211_934,
+      budgetCents: 177_821,
+      takeHomeCents: 237_096,
+      pretaxCents: 0,
+      savingsRatePct: 4,
+      topCategories: [],
+      topTransactions: [{ date: "2026-07-08", label: "Fifth Third Bank Web Pay", amountCents: 57_032, categoryName: "Car Payment" }],
+      method: "pay_yourself_first",
+      loggedIn: true,
+      manualAction: true,
+    });
+    const prompt = (env.AI.run.mock.calls[0]![1] as { messages: Array<{ content: string }> }).messages[0]!.content;
+    expect(prompt).toContain("$2,119");
+    expect(prompt).toContain("Fifth Third Bank Web Pay");
+    expect(prompt).toContain("So far this month");
+    expect(prompt).toContain("No advice");
+  });
+
   it("serves the deterministic fallback WITHOUT any model call when the user opted out (AI-3)", async () => {
     mockIsAiOptedOut.mockResolvedValue(true);
     const text = await generateHealthNarrative(cenv, "user-1", 80, components);

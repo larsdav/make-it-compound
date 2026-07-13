@@ -116,8 +116,10 @@ describe("#5 weekly-score.ts budget query scopes to month", () => {
   it("budget JOIN query includes `AND b.month = ?`", () => {
     const src = readSource("src/workers/cron/weekly-score.ts");
     expect(src).toMatch(/AND b\.month = \?/);
-    // And the per-month variable is derived from scoreDate, not "today".
-    expect(src).toMatch(/scoreDate\.slice\(0,\s*7\)/);
+    // And the per-month variable follows the SCORING WINDOW's month
+    // (windowStart is always the 1st — the score month for MTD, the prior
+    // month for previous_month basis), not "today" and not all months.
+    expect(src).toMatch(/const budgetMonth = window\.windowStart/);
   });
 });
 

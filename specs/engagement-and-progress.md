@@ -89,7 +89,11 @@ experiment; Robinhood confetti settlement; category norms):
   against the spouse's same-week row. Pre-fix rows written before 2026-07-10
   can legitimately differ within a week (see the cron invariant below) —
   the dedupe is what keeps them presenting as one number. Guarded by
-  `__tests__/lib/health-score-read.test.ts`.
+  `__tests__/lib/health-score-read.test.ts`. Rows written since 2026-07-13
+  also persist the score's dollar-level `ScoreExplanation` inside the
+  `components` JSON (parse via `parseStoredComponents`, treat as nullable);
+  scoring basis + explanation contract:
+  [budgets-goals-debts.md](budgets-goals-debts.md) §Budget health score.
 - **Streak semantics** (lib/progress `computeRuns` — tested):
   - *Green weeks* = consecutive household score weeks ≥ 70 (via the shared
     resolver above — both members see the same streak). Missing weeks (no
@@ -104,7 +108,10 @@ experiment; Robinhood confetti settlement; category norms):
   - **v1 limitation:** months-under-budget derives from the classic
     `budgets` table only — envelope/zero-based/50-30-20/PYF/custom users see
     `available:false` and the page leans on the green-week streak.
-    Method-aware adherence is a follow-up, NOT a bug.
+    Method-aware adherence is a follow-up, NOT a bug. **When
+    `available:false`, BOTH clients hide the card entirely** (2026-07-13 —
+    web previously showed a "Set up category budgets" nudge, a dead-end
+    instruction for method users; PYF has no transaction categories at all).
 - **Dedupe ids that hash the user.** The net-worth milestone dedupe is
   `networth-<rungCents>-<userId>` (2026-07-09 fix): notifications.id is a
   GLOBAL PK, so an un-scoped deterministic id collides across users — the

@@ -340,6 +340,49 @@ score, and coach views.
   forward-looking nudge framed as an opportunity, never a criticism. Curve/band
   numbers are a behavioral contract — `__tests__/lib/health-score-scoring.test.ts`
   pins them; update both together.
+  - **Money factors grade the MONTH'S PACE, not the prior week (2026-07-13).**
+    Spending, savings, and category consistency sum spend over the scoring
+    window from `scoreWindowFor(scoreDate)`: month-to-date (the 1st →
+    scoreDate) normally, or the PREVIOUS FULL MONTH when the score Monday
+    lands in a month's first `MIN_MTD_DAYS` (7) days — too few days to grade
+    fairly, and "how did last month end up" is the natural question then.
+    Monthly figures (take-home, pretax, gross, budgets, method ceilings) are
+    prorated onto the window via `prorateMonthlyCents` (monthly × windowDays /
+    days-in-that-month; a previous-month window prorates to exactly ×1). The
+    `budgets` month filter and the PYF transfer-detection month follow the
+    WINDOW's month, not the score date's. Rationale: users watch "13 days
+    into July, am I on plan?"; the old single-week basis punished whichever
+    week the monthly bills clustered in (car payment + daycare + a medical
+    bill in one week read as an "85% overshoot") and whiplashed scores 30+
+    points week to week. Engagement stays weekly; cadence is unchanged (one
+    row per user per Monday); deltas across the month rollover compare
+    "last month's close" vs "new month's pace" (accepted).
+  - **Every score row persists its explanation (2026-07-13).** `scoreOneUser`
+    writes the raw facts (`ScoreExplanation`: window bounds + `basis`, spent
+    vs budget cents, take-home, pretax, real savings-rate %, top-3 categories
+    AND top-5 individual transactions (merchant/description, date, amount)
+    with REAL category names — resolved from `categories`, never
+    "Uncategorized" for merely unbudgeted ones — method slug, PYF transfer
+    status, engagement flags) as a nested `inputs` key inside the
+    `components` JSON column. Readers MUST parse via `parseStoredComponents`
+    (one splitter for the route + the server seed) and treat `explanation` as
+    nullable — rows written before 2026-07-13 have no `inputs`. The dashboard
+    modal renders per-factor plain-English dollar lines, "Biggest spending
+    areas", and "Largest purchases" from it (bare sub-scores remain the
+    fallback for old rows), and the lazy AI narrative grounds its sentence in
+    the same facts. A score surface must never show a sub-score number
+    without its explanation when one is stored — the opaque "5 / 25"
+    breakdown is what this exists to fix.
+  - **Narrative is INFORMATIONAL ONLY (2026-07-13).** The AI narrative and
+    the deterministic fallbacks state what happened — no advice, no nudges,
+    no imperatives, no hype superlatives, and the sentence must be consistent
+    with the score (the incident: a 47-score row's persisted narrative opened
+    "you crushed it" and appended a spending tip). Enforced two ways:
+    `NARRATIVE_REJECT` in [lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts)
+    rejects advice/hype wording post-generation (→ fallback), and
+    `scoreOneUser`'s upsert NULLs a persisted narrative whenever a re-run
+    changes the score, so a stale sentence never describes a number the row
+    no longer holds. Guarded by `__tests__/lib/ai/health-narrative.test.ts`.
 
 ## Implemented by
 

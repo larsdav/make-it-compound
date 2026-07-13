@@ -10,6 +10,7 @@ import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { Badge, BottomSheet, Card, SkeletonRow, useToast } from "../ui";
 import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
+import { FeedFooter, collapseFeed } from "./FeedFooter";
 import { colors, customRampColors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -26,6 +27,7 @@ export function CustomSection() {
   const toast = useToast();
   const [reassignTxnId, setReassignTxnId] = useState<string | null>(null);
   const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
+  const [feedExpanded, setFeedExpanded] = useState(false);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.customSummary,
@@ -150,7 +152,7 @@ export function CustomSection() {
             <Text className="mb-1 font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Recent spending
             </Text>
-            {data.transactions.slice(0, 6).map((t) => {
+            {collapseFeed(data.transactions, feedExpanded).map((t) => {
               const bucket = t.bucketId ? bucketById.get(t.bucketId) : undefined;
               return (
                 <Pressable
@@ -183,6 +185,12 @@ export function CustomSection() {
                 </Pressable>
               );
             })}
+            <FeedFooter
+              total={data.transactions.length}
+              shownCount={collapseFeed(data.transactions, feedExpanded).length}
+              expanded={feedExpanded}
+              onToggle={() => setFeedExpanded((e) => !e)}
+            />
           </View>
         ) : null}
       </Card>

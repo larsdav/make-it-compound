@@ -10,6 +10,7 @@ import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { ActionSheet, Badge, Button, Card, CurrencyInput, SkeletonRow, useToast } from "../ui";
+import { FeedFooter, collapseFeed } from "./FeedFooter";
 import { colors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -48,6 +49,7 @@ export function PayYourselfFirstSection({ canEdit = false }: { canEdit?: boolean
   const router = useRouter();
   const [flagTxnId, setFlagTxnId] = useState<string | null>(null);
   const [promptHidden, setPromptHidden] = useState(false);
+  const [feedExpanded, setFeedExpanded] = useState(false);
 
   // Inline savings-target editing (canEdit only).
   const [editingTarget, setEditingTarget] = useState(false);
@@ -356,7 +358,9 @@ export function PayYourselfFirstSection({ canEdit = false }: { canEdit?: boolean
             <Text className="mb-1 font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Recent spending
             </Text>
-            {data.transactions.slice(0, 6).map((t) => (
+            {/* Collapsed feed pins flagged rows — flagging is the feed's one
+                action; the transactions screen has no flag affordance. */}
+            {collapseFeed(data.transactions, feedExpanded, (t) => t.flagged).map((t) => (
               <Pressable
                 key={t.id}
                 accessibilityRole="button"
@@ -378,6 +382,12 @@ export function PayYourselfFirstSection({ canEdit = false }: { canEdit?: boolean
                 {t.flagged ? <Badge label="⚑ Flagged" variant="warning" /> : null}
               </Pressable>
             ))}
+            <FeedFooter
+              total={data.transactions.length}
+              shownCount={collapseFeed(data.transactions, feedExpanded, (t) => t.flagged).length}
+              expanded={feedExpanded}
+              onToggle={() => setFeedExpanded((e) => !e)}
+            />
           </Card>
         </View>
       ) : null}

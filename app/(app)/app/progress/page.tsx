@@ -55,9 +55,15 @@ export default async function ProgressPage() {
 
       <ScoreCard data={data} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Months-under-budget derives from classic `budgets` rows only, so it's
+          unavailable for method users (PYF has no categories at all) — hide the
+          card entirely, like mobile, rather than nudge toward a setup their
+          method doesn't have. */}
+      <div className={`grid grid-cols-1 gap-4 ${data.monthsUnderBudget.available ? "sm:grid-cols-2" : ""}`}>
         <GreenWeeksCard greenWeeks={data.greenWeeks} />
-        <MonthsUnderBudgetCard monthsUnderBudget={data.monthsUnderBudget} />
+        {data.monthsUnderBudget.available && (
+          <MonthsUnderBudgetCard monthsUnderBudget={data.monthsUnderBudget} />
+        )}
       </div>
 
       <BadgeShelf badges={data.badges} />
@@ -164,48 +170,40 @@ function MonthsUnderBudgetCard({ monthsUnderBudget }: { monthsUnderBudget: Progr
       <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
         Months under budget
       </p>
-      {!monthsUnderBudget.available ? (
-        <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-          Set up category budgets to start tracking this. Your weeks-in-the-green streak has you covered until then.
-        </p>
-      ) : (
-        <>
-          <p className="text-3xl font-bold text-brand-black dark:text-ink-50">
-            {monthsUnderBudget.current}{" "}
-            <span className="text-base font-medium text-gray-400 dark:text-ink-50/50">
-              month{monthsUnderBudget.current === 1 ? "" : "s"}
-            </span>
-          </p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1.5 mb-3">
-            Best: {monthsUnderBudget.best} month{monthsUnderBudget.best === 1 ? "" : "s"}
-          </p>
-          <p className="sr-only">
-            {monthsUnderBudget.months.filter((m) => m.onBudget === true).length} of{" "}
-            {monthsUnderBudget.months.length} months on budget, oldest to newest.
-          </p>
-          <div className="grid grid-cols-12 gap-1" aria-hidden="true">
-            {monthsUnderBudget.months.map((m) => {
-              const label = formatMonthLabel(m.month);
-              const title =
-                m.onBudget === null
-                  ? `${label} — no budget that month`
-                  : m.onBudget
-                    ? `${label} — on budget`
-                    : `${label} — over budget`;
-              const cellClass =
-                m.onBudget === null
-                  ? "bg-stone-100 dark:bg-ink-700 opacity-40"
-                  : m.onBudget
-                    ? "bg-brand-green dark:bg-pine-deep"
-                    : "border-2 border-brand-gold dark:border-brand-gold-light bg-transparent";
-              return <div key={m.month} className={`aspect-square rounded-sm ${cellClass}`} title={title} />;
-            })}
-          </div>
-          <p className="text-[11px] leading-snug text-gray-400 dark:text-ink-50/50 mt-2">
-            An over month breaks the streak — your best run is always saved.
-          </p>
-        </>
-      )}
+      <p className="text-3xl font-bold text-brand-black dark:text-ink-50">
+        {monthsUnderBudget.current}{" "}
+        <span className="text-base font-medium text-gray-400 dark:text-ink-50/50">
+          month{monthsUnderBudget.current === 1 ? "" : "s"}
+        </span>
+      </p>
+      <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1.5 mb-3">
+        Best: {monthsUnderBudget.best} month{monthsUnderBudget.best === 1 ? "" : "s"}
+      </p>
+      <p className="sr-only">
+        {monthsUnderBudget.months.filter((m) => m.onBudget === true).length} of{" "}
+        {monthsUnderBudget.months.length} months on budget, oldest to newest.
+      </p>
+      <div className="grid grid-cols-12 gap-1" aria-hidden="true">
+        {monthsUnderBudget.months.map((m) => {
+          const label = formatMonthLabel(m.month);
+          const title =
+            m.onBudget === null
+              ? `${label} — no budget that month`
+              : m.onBudget
+                ? `${label} — on budget`
+                : `${label} — over budget`;
+          const cellClass =
+            m.onBudget === null
+              ? "bg-stone-100 dark:bg-ink-700 opacity-40"
+              : m.onBudget
+                ? "bg-brand-green dark:bg-pine-deep"
+                : "border-2 border-brand-gold dark:border-brand-gold-light bg-transparent";
+          return <div key={m.month} className={`aspect-square rounded-sm ${cellClass}`} title={title} />;
+        })}
+      </div>
+      <p className="text-[11px] leading-snug text-gray-400 dark:text-ink-50/50 mt-2">
+        An over month breaks the streak — your best run is always saved.
+      </p>
     </Card>
   );
 }

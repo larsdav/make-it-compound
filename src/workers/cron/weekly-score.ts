@@ -2,9 +2,11 @@
  * Weekly Budget Health Score cron — runs Mondays at 06:00 UTC.
  *
  * For each user with a completed onboarding AND an active or trialing
- * subscription, compute a 0–100 health score for the prior week and
- * write a row to `budget_health_scores`. The dashboard
- * <BudgetHealthScore /> component reads the latest row per user.
+ * subscription, compute a 0–100 health score and write a row to
+ * `budget_health_scores`. The money factors grade a trailing 28-day window
+ * (see lib/health-score.ts basis note); engagement stays weekly; the cadence
+ * is still one row per Monday. The dashboard <BudgetHealthScore /> component
+ * reads the latest row per user.
  *
  * Idempotent via `UNIQUE (user_id, score_date)` — re-running the same
  * Monday is a no-op.
@@ -14,6 +16,9 @@ import type { D1Database, Ai, KVNamespace } from "@cloudflare/workers-types";
 import {
   computeHealthScore,
   mondayOfWeek,
+  scoreWindowFor,
+  prorateMonthlyCents,
+  type ScoreExplanation,
 } from "@/lib/health-score";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
@@ -89,9 +94,14 @@ export async function scoreOneUser(
   // if they save nothing — same basis as the analytics "real savings rate" card.
   const pretax = await loadHouseholdPretax(userId, cfEnv);
 
-  // Spend in the prior 7-day window (UTC).
+  // Money factors grade the month's PACE — month-to-date spend vs. the
+  // monthly plan prorated to days elapsed (previous full month on early-month
+  // Mondays) — see the basis note in lib/health-score.ts. Every monthly
+  // figure (take-home, pretax, gross, budgets) is prorated onto the same
+  // window via prorateMonthlyCents.
   const weekStart = new Date(scoreDate + "T00:00:00Z");
-  const weekStartIso = new Date(weekStart.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const window = scoreWindowFor(scoreDate);
+  const windowTakeHomeCents = prorateMonthlyCents(monthlyTakeHomeCents, window);
 
   // `excluded_from_rate = 0` drops user-marked one-offs (migration 0067) from
   // BOTH the savings factor and the budget-adherence factor of the health score
@@ -104,11 +114,11 @@ export async function scoreOneUser(
        FROM transactions
        WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0 AND excluded_from_rate = 0${xSc.sql}`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
+    .bind(...txnSc.binds, window.windowStart, window.windowEnd, ...xSc.binds)
     .first<{ total_cents: number }>();
   const spentCents = spendRow?.total_cents ?? 0;
 
-  // Weekly-pro-rated budget total + per-category top 3.
+  // Window-prorated budget total + per-category top 3.
   // The JOIN on `categories` pulls a second `user_id` / `household_id` into
   // scope, so the un-aliased columns inside sharedResourceWhere's clause
   // would be ambiguous (D1_ERROR: ambiguous column name: user_id, fired on
@@ -118,11 +128,12 @@ export async function scoreOneUser(
   const budgetWhereSql = householdId
     ? "(b.household_id = ? OR (b.household_id IS NULL AND b.user_id = ?))"
     : "b.user_id = ?";
-  // Filter budgets to the month of scoreDate. Without this we'd sum every
-  // historical month a user has ever budgeted, blowing up the "monthly
-  // budgeted" figure by N months and making the score unreliable after
-  // month 1.
-  const budgetMonth = `${scoreDate.slice(0, 7)}-01`;
+  // Filter budgets to the WINDOW's month (windowStart is always the 1st —
+  // the score month for MTD, the prior month for previous_month). Without
+  // this we'd sum every historical month a user has ever budgeted, blowing
+  // up the "monthly budgeted" figure by N months and making the score
+  // unreliable after month 1.
+  const budgetMonth = window.windowStart;
   const budgetsRes = await env.DB_CORE
     .prepare(
       `SELECT b.category_id, SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
@@ -133,7 +144,7 @@ export async function scoreOneUser(
     .bind(...budgetScope.binds, budgetMonth)
     .all<{ category_id: string; amount_cents: number; name: string | null }>();
   const monthlyBudgeted = (budgetsRes.results ?? []).reduce((s, r) => s + r.amount_cents, 0);
-  const budgetedCents = Math.round(monthlyBudgeted / 4);
+  const budgetedCents = prorateMonthlyCents(monthlyBudgeted, window);
 
   const catSpendRes = await ledgerForUser(userId, env)
     .prepare(
@@ -144,18 +155,57 @@ export async function scoreOneUser(
        ORDER BY spent_cents DESC
        LIMIT 3`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
+    .bind(...txnSc.binds, window.windowStart, window.windowEnd, ...xSc.binds)
     .all<{ category_id: string | null; spent_cents: number }>();
+
+  // The largest individual purchases in the window — the "what was spent
+  // where" detail the explanation surfaces (same exclusions as the graded
+  // spend, incl. user-marked one-offs, so the list explains the number that
+  // was actually scored).
+  const topTxnRes = await ledgerForUser(userId, env)
+    .prepare(
+      `SELECT date, COALESCE(merchant_name, name) AS label, amount_cents, category_id
+       FROM transactions
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0 AND excluded_from_rate = 0${xSc.sql}
+       ORDER BY amount_cents DESC
+       LIMIT 5`,
+    )
+    .bind(...txnSc.binds, window.windowStart, window.windowEnd, ...xSc.binds)
+    .all<{ date: string; label: string | null; amount_cents: number; category_id: string | null }>();
 
   const budgetByCat = new Map<string, { amount: number; name: string | null }>();
   for (const b of budgetsRes.results ?? []) {
-    budgetByCat.set(b.category_id, { amount: Math.round(b.amount_cents / 4), name: b.name });
+    budgetByCat.set(b.category_id, { amount: prorateMonthlyCents(b.amount_cents, window), name: b.name });
   }
+
+  // Resolve real names for categories the budgets JOIN didn't cover (top
+  // categories AND top transactions) — without this every unbudgeted (or
+  // method-managed) category rendered as "Uncategorized" in the breakdown,
+  // which is exactly the opacity the persisted explanation exists to fix.
+  const unnamedIds = [
+    ...new Set(
+      [
+        ...(catSpendRes.results ?? []).map((r) => r.category_id),
+        ...(topTxnRes.results ?? []).map((r) => r.category_id),
+      ].filter((id): id is string => !!id && !budgetByCat.get(id)?.name),
+    ),
+  ];
+  const namesById = new Map<string, string>();
+  if (unnamedIds.length > 0) {
+    const ph = unnamedIds.map(() => "?").join(",");
+    const { results: nameRows } = await env.DB_CORE
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
+      .bind(...unnamedIds)
+      .all<{ id: string; name: string }>();
+    for (const r of nameRows ?? []) namesById.set(r.id, r.name);
+  }
+  const categoryName = (id: string | null): string | null =>
+    id ? budgetByCat.get(id)?.name ?? namesById.get(id) ?? null : null;
 
   const topCategories = (catSpendRes.results ?? []).map((r) => {
     const meta = r.category_id ? budgetByCat.get(r.category_id) : undefined;
     return {
-      name:     meta?.name ?? "Uncategorized",
+      name:     categoryName(r.category_id) ?? "Uncategorized",
       spent:    r.spent_cents,
       budgeted: meta?.amount ?? 0,
     };
@@ -164,27 +214,32 @@ export async function scoreOneUser(
   // Method-aware scoring: the legacy `budgets` table is only populated for the
   // three-bucket / Plan-Ahead method, so `budgetedCents` above is 0 for
   // zero-based / envelope / 50-30-20 / PYF users — grading them against a $0
-  // budget. Replace it with the method's own monthly ceiling (weekly = /4)
-  // resolved from method_data. Plan Ahead keeps the budgets-table figure it
-  // already computed (it's the method that owns that table). PYF additionally
-  // swaps the category sub-score for the savings-transfer signal (best-effort).
-  // Best-effort throughout: a resolution failure keeps the legacy inputs.
-  let methodWeeklyBudgetCents: number | null = null;
+  // budget. Replace it with the method's own monthly ceiling (window-
+  // normalized) resolved from method_data. Plan Ahead keeps the budgets-table
+  // figure it already computed (it's the method that owns that table). PYF
+  // additionally swaps the category sub-score for the savings-transfer signal
+  // (best-effort). Best-effort throughout: a resolution failure keeps the
+  // legacy inputs.
+  let methodWindowBudgetCents: number | null = null;
+  let methodSlug: string | null = null;
   let pyfInput: { transferStatus: "detected" | "not_detected" | "untrackable" } | undefined;
   try {
     const methodCtx = await getMethodPageContext(cfEnv, userId);
     const method = framedMethod(methodCtx);
+    methodSlug = method;
     if (methodCtx.setup) {
       const mb = methodBudget(methodCtx.setup);
       if (mb.known && method !== "plan_ahead") {
-        methodWeeklyBudgetCents = Math.round(mb.budgetedCents / 4);
+        methodWindowBudgetCents = prorateMonthlyCents(mb.budgetedCents, window);
       }
       if (method === "pay_yourself_first") {
+        // Detect in the WINDOW's month (windowStart is always the 1st), so a
+        // previous_month-basis score checks the month it's actually grading.
         const detection = (
           await detectSavingsTransferForUsers(
             [methodCtx.budgetOwnerId],
             cfEnv,
-            `${scoreDate.slice(0, 7)}-01`,
+            window.windowStart,
             new Map([[methodCtx.budgetOwnerId, methodCtx.setup.payYourselfFirstData.savings_target_cents]]),
           )
         ).get(methodCtx.budgetOwnerId);
@@ -209,32 +264,72 @@ export async function scoreOneUser(
   const loggedIn = !!auditRow;
   const manualAction = !!auditRow && !auditRow.action.startsWith("auth.");
 
-  const { score, components } = computeHealthScore({
-    monthlyTakeHomeCents,
+  const windowBudgetCents = methodWindowBudgetCents ?? budgetedCents;
+  const windowPretax401k  = prorateMonthlyCents(pretax.four01kCents, window);
+  const windowPretaxMatch = prorateMonthlyCents(pretax.matchCents, window);
+  const windowPretaxHsa   = prorateMonthlyCents(pretax.hsaCents, window);
+
+  const { score, components, savingsRatePct } = computeHealthScore({
+    takeHomeCents: windowTakeHomeCents,
     spentCents,
-    budgetedCents: methodWeeklyBudgetCents ?? budgetedCents,
+    budgetedCents: windowBudgetCents,
     topCategories,
     loggedIn,
     manualAction,
     payYourselfFirst: pyfInput,
-    pretax401kCents:  pretax.four01kCents,
-    pretaxMatchCents: pretax.matchCents,
-    pretaxHsaCents:   pretax.hsaCents,
-    grossIncomeCents: pretax.grossIncomeCents || null,
+    pretax401kCents:  windowPretax401k,
+    pretaxMatchCents: windowPretaxMatch,
+    pretaxHsaCents:   windowPretaxHsa,
+    grossIncomeCents: pretax.grossIncomeCents ? prorateMonthlyCents(pretax.grossIncomeCents, window) : null,
   });
+
+  // The raw facts behind the number, persisted next to the sub-scores so the
+  // dashboard can explain the score in dollars (lib/health-score
+  // ScoreExplanation). Rows written before this shipped simply lack `inputs`
+  // — readers treat it as optional.
+  const explanation: ScoreExplanation = {
+    v: 1,
+    windowDays:  window.windowDays,
+    windowStart: window.windowStart,
+    windowEnd:   window.windowEnd,
+    basis:       window.basis,
+    spentCents,
+    budgetCents:   windowBudgetCents,
+    takeHomeCents: windowTakeHomeCents,
+    pretaxCents:   windowPretax401k + windowPretaxMatch + windowPretaxHsa,
+    savingsRatePct,
+    topCategories: topCategories.map((c) => ({
+      name: c.name, spentCents: c.spent, budgetedCents: c.budgeted,
+    })),
+    topTransactions: (topTxnRes.results ?? []).map((t) => ({
+      date:         t.date,
+      label:        t.label ?? "Transaction",
+      amountCents:  t.amount_cents,
+      categoryName: categoryName(t.category_id),
+    })),
+    method: methodSlug,
+    ...(pyfInput ? { pyfTransferStatus: pyfInput.transferStatus } : {}),
+    loggedIn,
+    manualAction,
+  };
 
   // Narrative is generated lazily on first dashboard read
   // (/api/health-score/latest → lib/ai/health-narrative.ts), NOT here — most
   // scored users never open the dashboard in a given week, so generating a
   // sentence for all of them eagerly was the bulk of this cron's AI cost.
   // Store NULL; the read path fills it in and persists it back on first view.
-  // On conflict we deliberately do NOT overwrite an existing narrative so a
-  // re-run (or the on-demand /compute path) doesn't discard one already shown.
+  // On conflict a narrative is kept ONLY while the score is unchanged — a
+  // re-run that lands a different number nulls it so the next view
+  // regenerates against the new score. A persisted sentence must never
+  // describe a score the row no longer holds (the 2026-07-13 "score 47,
+  // narrative says you crushed it" report).
   await env.DB_CORE
     .prepare(
       `INSERT INTO budget_health_scores (id, user_id, score, score_date, components, narrative)
        VALUES (?, ?, ?, ?, ?, NULL)
        ON CONFLICT (user_id, score_date) DO UPDATE SET
+         narrative  = CASE WHEN budget_health_scores.score = excluded.score
+                           THEN budget_health_scores.narrative ELSE NULL END,
          score      = excluded.score,
          components = excluded.components`,
     )
@@ -243,7 +338,7 @@ export async function scoreOneUser(
       userId,
       score,
       scoreDate,
-      JSON.stringify(components),
+      JSON.stringify({ ...components, inputs: explanation }),
     )
     .run();
 

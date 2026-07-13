@@ -313,6 +313,35 @@ entitlement-lapsed users.
     them with `stale: true` (subscriptions-page "possibly cancelled" review;
     bill reminders + forecast already drop `stale`). All three paths share the
     one helper — don't fork the gap math.
+  - **User `exclude` overrides beat the stream merge (2026-07-13).** All three
+    enrich variants' "add streams the heuristic missed" append loops MUST skip
+    a stream whose normalized display name is in the user's
+    `recurring_overrides` excludeSet, not just the heuristic filter. An
+    excluded merchant never enters the heuristic list, so its stream arrives
+    at the merge unmatched — without the guard the append loop re-adds it
+    every compute and the subscriptions page's "Not a Sub" appears to do
+    nothing (the 2026-07-13 bug: a `CHASE CREDIT CRD EPAY` credit-card-payment
+    stream, PFC `LOAN_PAYMENTS` so the TRANSFER_* guard didn't catch it,
+    could not be dismissed). Regression:
+    `__tests__/lib/recurring-exclude-stream.test.ts`. Relatedly, the
+    transfer-stream skip (`isTransferStream`) covers only PFC
+    `TRANSFER_IN`/`TRANSFER_OUT` — Plaid files many transfer-like flows
+    (credit-card payments, brokerage sweeps) under other PFCs, so the user
+    exclusion is the backstop for those.
+  - **Twin-stream dedupe: fresher wins, one row per merchant (2026-07-13).**
+    Re-linking a bank issues a NEW Item with new stream ids while the merchant
+    (and `merchant_entity_id`) stays the same, so a dead twin and the live
+    stream coexist until `deleteRecurringStreamsForAccounts` cleans up (the
+    2026-07-06 incident predated that helper — 23 orphaned rows hand-purged
+    from prod 2026-07-13). The merge defends in depth: (1) the
+    `streamByEntity`/`streamByName` index maps keep the FRESHER stream on key
+    collision (`indexStreamPreferFresher`, later `last_date` wins — plain
+    last-write-wins made the overlaid bill amount an arbitrary function of SQL
+    row order: the "YouTube shows the old rate" bug), and (2) the bills +
+    income append loops iterate fresher-first and SKIP a stream already
+    represented on the list by entity id or normalized display name (the live
+    twin appended while the dead twin duplicated the row at a stale amount).
+    Regression: `__tests__/lib/recurring-duplicate-streams.test.ts`.
   - **Gated by `PLAID_RECURRING_ENABLED` (2026-06-24). PROD=true, dev=false.**
     The gate is the first thing `syncRecurringStreams` checks, so when off the
     recurring product is never initialized (no `/transactions/recurring/get`

@@ -561,6 +561,20 @@ drains.
   render its `PlanAheadBucketBand` plan band from the setup row directly
   (mobile mirror: the `MethodSection` plan_ahead case; the classic envelope
   view stays alongside it as the method's day-to-day surface).
+- **Dashboard transaction feeds render collapsed (2026-07-13).** The three
+  feed-bearing method dashboards (50/30/20, custom, PYF — web AND mobile)
+  show the 5 most recent rows (`FEED_COLLAPSED_ROWS`, matching the skeleton
+  convention) behind a "Show all this month (N)" expander, with a "View all
+  transactions" link to the full ledger page — never the whole month feed
+  inline (the summary APIs cap at 25/month; the dashboard is not the ledger).
+  Shared helpers: `collapseFeed`/`FeedFooter` in
+  `components/dashboard/MethodDashboardCard.tsx` (web) and
+  `mobile/components/method-dashboard/FeedFooter.tsx` (mirror). PYF pins
+  flagged rows past the fold while collapsed — flagging is the feed's one
+  per-transaction action and the transactions page has no flag affordance,
+  so a coach-review flag must never hide behind the expander. Per-row
+  dismiss is deliberately NOT offered (it would be meaningless state — the
+  feed is month spend, which feeds the method numbers).
 - **Three-bucket color palette is method-specific.** Teal = fixed bills,
   amber = day-to-day, coral/rose = sinking funds — Plan Ahead only. The
   zero-based views use semantic status colors (emerald under / amber 80–100%
@@ -2374,8 +2388,11 @@ Beyond pages, the system-generated surfaces are method-aware too:
   other methods keep per-category anomaly alerts. (Was a method-blind gap
   until 2026-06-22.)
 - **Health score** ([lib/health-score.ts](../lib/health-score.ts) +
-  weekly-score cron). The weekly `budgetedCents` ceiling comes from the
-  method's own monthly figure / 4 (`methodBudget` →
+  weekly-score cron). The `budgetedCents` ceiling comes from the method's own
+  monthly figure, prorated via `prorateMonthlyCents` onto the month-pace
+  scoring window (2026-07-13 — was /4 weekly; basis contract:
+  [budgets-goals-debts.md](budgets-goals-debts.md) §Budget health score)
+  (`methodBudget` →
   [lib/budget-methods/headline-budget.ts](../lib/budget-methods/headline-budget.ts)),
   NOT the legacy `budgets` table — that table is empty for every method
   except Plan Ahead, so zero-based / envelope / 50-30-20 / PYF users were

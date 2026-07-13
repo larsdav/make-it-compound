@@ -24,13 +24,98 @@ interface Components {
   engagement:          number;
 }
 
+/** Mirror of ScoreExplanation (lib/health-score) — the persisted facts behind
+ *  the number. Null for score rows written before 2026-07-13. */
+interface Explanation {
+  windowDays:     number;
+  windowStart:    string;
+  windowEnd:      string;
+  basis:          "month_to_date" | "previous_month";
+  spentCents:     number;
+  budgetCents:    number;
+  takeHomeCents:  number;
+  pretaxCents:    number;
+  savingsRatePct: number | null;
+  topCategories:  Array<{ name: string; spentCents: number; budgetedCents: number }>;
+  topTransactions: Array<{ date: string; label: string; amountCents: number; categoryName: string | null }>;
+  method:         string | null;
+  pyfTransferStatus?: "detected" | "not_detected" | "untrackable";
+  loggedIn:       boolean;
+  manualAction:   boolean;
+}
+
 interface Payload {
   score:         number | null;
   previousScore: number | null;
   delta:         number | null;
   narrative:     string | null;
   components:    Components | null;
+  explanation?:  Explanation | null;
   scoreDate:     string | null;
+}
+
+function dollars(cents: number): string {
+  return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+}
+
+function windowLabel(e: Explanation): string {
+  const fmt = (iso: string) =>
+    new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // windowEnd is exclusive — the last covered day is the day before.
+  const lastDay = new Date(new Date(e.windowEnd + "T00:00:00Z").getTime() - 86_400_000)
+    .toISOString().slice(0, 10);
+  if (e.basis === "previous_month") {
+    const month = new Date(e.windowStart + "T00:00:00Z")
+      .toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+    return `${month} (last month)`;
+  }
+  return `This month so far · ${fmt(e.windowStart)} – ${fmt(lastDay)}`;
+}
+
+function txnDate(iso: string): string {
+  return new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** One plain-English line per factor, derived from the persisted facts. */
+function factorDetails(e: Explanation): Record<keyof Components, string> {
+  const period = e.basis === "month_to_date" ? "so far this month" : "last month";
+  const budgetWord = e.method === "pay_yourself_first" ? "spending room" : "budget";
+  const spending = e.budgetCents > 0
+    ? (() => {
+        const pct = Math.round(((e.spentCents - e.budgetCents) / e.budgetCents) * 100);
+        if (pct <= 10) return `${dollars(e.spentCents)} spent of your ${dollars(e.budgetCents)} ${budgetWord} ${period} — on plan`;
+        return `${dollars(e.spentCents)} spent vs your ${dollars(e.budgetCents)} ${budgetWord} ${period} (${pct}% over)`;
+      })()
+    : `No ${budgetWord} set for this period — scored neutral`;
+
+  const savings = e.savingsRatePct === null
+    ? "Income unknown — scored neutral"
+    : e.savingsRatePct <= 0
+      ? `Spending used up your full income ${period}${e.pretaxCents > 0 ? " (pre-tax saving kept this above zero)" : ""}`
+      : `You kept ${e.savingsRatePct}% of income ${period} — 20%+ earns full marks`;
+
+  let category: string;
+  if (e.pyfTransferStatus) {
+    category = e.pyfTransferStatus === "detected"
+      ? "Your savings transfer landed this month — full marks"
+      : "Savings transfer not spotted yet — scored neutral, never a penalty";
+  } else {
+    const judged = e.topCategories.filter((c) => c.budgetedCents > 0);
+    if (judged.length === 0) {
+      category = "No budgeted categories in your top spending — scored neutral";
+    } else {
+      const under = judged.filter((c) => c.spentCents <= c.budgetedCents).length;
+      category = `${under} of your top ${judged.length} budgeted ${judged.length === 1 ? "category" : "categories"} stayed under budget`;
+    }
+  }
+
+  const engagement = e.manualAction
+    ? "You logged in and made updates this week — full marks"
+    : e.loggedIn
+      ? "You logged in this week"
+      : "No visits this week — checking in earns these points";
+
+  return { spendingVsBudget: spending, savingsRate: savings, categoryConsistency: category, engagement };
 }
 
 function colorForScore(score: number): string {
@@ -88,7 +173,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
     return <EmptyStateWithCompute onComputed={() => window.location.reload()} />;
   }
 
-  const { score, delta, narrative, components } = data;
+  const { score, delta, narrative, components, explanation } = data;
   const color = colorForScore(score);
   const arcPct = (score / 100) * 360;
 
@@ -162,6 +247,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
           delta={delta}
           narrative={narrative}
           components={components}
+          explanation={explanation ?? null}
           onClose={() => setExpanded(false)}
         />
       )}
@@ -170,13 +256,14 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 }
 
 interface ModalProps {
-  score:      number;
-  color:      string;
-  arcPct:     number;
-  delta:      number | null;
-  narrative:  string | null;
-  components: Components | null;
-  onClose:    () => void;
+  score:       number;
+  color:       string;
+  arcPct:      number;
+  delta:       number | null;
+  narrative:   string | null;
+  components:  Components | null;
+  explanation: Explanation | null;
+  onClose:     () => void;
 }
 
 /**
@@ -185,7 +272,7 @@ interface ModalProps {
  * Escape both close; body scroll locks while open. Mobile-first sizing:
  * full-bleed margins, scroll-y if narrative is long, large tap targets.
  */
-function HealthScoreModal({ score, color, arcPct, delta, narrative, components, onClose }: ModalProps) {
+function HealthScoreModal({ score, color, arcPct, delta, narrative, components, explanation, onClose }: ModalProps) {
   const trapRef = useFocusTrap(true, onClose);
 
   useEffect(() => {
@@ -249,20 +336,85 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
 
           {components && (
             <>
-              <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-3">Breakdown</h3>
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-2">
-                {[
-                  { label: "Spending vs. Budget",   value: components.spendingVsBudget },
-                  { label: "Savings Rate",          value: components.savingsRate },
-                  { label: "Category Consistency",  value: components.categoryConsistency },
-                  { label: "Engagement",            value: components.engagement },
-                ].map((row) => (
-                  <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-white/8 last:border-0 sm:border-0">
-                    <dt className="text-xs text-gray-500 dark:text-ink-50/65">{row.label}</dt>
-                    <dd className="text-sm font-semibold text-brand-black dark:text-ink-50">{row.value} / 25</dd>
-                  </div>
-                ))}
+              <div className="flex items-baseline justify-between mb-3">
+                <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider">Breakdown</h3>
+                {explanation && (
+                  <span className="text-[11px] text-gray-400 dark:text-ink-50/50">
+                    {windowLabel(explanation)}
+                  </span>
+                )}
+              </div>
+              <dl className="space-y-3 mb-2">
+                {(() => {
+                  const details = explanation ? factorDetails(explanation) : null;
+                  return ([
+                    { key: "spendingVsBudget"    as const, label: "Spending vs. Budget" },
+                    { key: "savingsRate"         as const, label: "Savings Rate" },
+                    { key: "categoryConsistency" as const, label: explanation?.pyfTransferStatus ? "Savings Transfer" : "Category Consistency" },
+                    { key: "engagement"          as const, label: "Engagement" },
+                  ]).map((row) => (
+                    <div key={row.key} className="py-1.5 border-b border-stone-100 dark:border-white/8 last:border-0">
+                      <div className="flex items-center justify-between">
+                        <dt className="text-xs font-medium text-gray-600 dark:text-ink-50/80">{row.label}</dt>
+                        <dd className="text-sm font-semibold text-brand-black dark:text-ink-50">{components[row.key]} / 25</dd>
+                      </div>
+                      {details && (
+                        <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5 pr-8">{details[row.key]}</p>
+                      )}
+                    </div>
+                  ));
+                })()}
               </dl>
+
+              {explanation && explanation.topCategories.length > 0 && (
+                <>
+                  <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mt-5 mb-2">
+                    Biggest spending areas
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {explanation.topCategories.map((c) => (
+                      <li key={c.name} className="flex items-center justify-between text-xs">
+                        <span className="text-gray-600 dark:text-ink-50/80 truncate pr-3">{c.name}</span>
+                        <span className="font-semibold text-brand-black dark:text-ink-50 shrink-0">
+                          {dollars(c.spentCents)}
+                          {c.budgetedCents > 0 && (
+                            <span className="font-normal text-gray-400 dark:text-ink-50/50"> of {dollars(c.budgetedCents)}</span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+
+              {explanation && explanation.topTransactions.length > 0 && (
+                <>
+                  <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mt-5 mb-2">
+                    Largest purchases
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {explanation.topTransactions.map((t, i) => (
+                      <li key={`${t.date}-${t.label}-${i}`} className="flex items-center justify-between text-xs gap-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="text-gray-600 dark:text-ink-50/80 block truncate">{t.label}</span>
+                          <span className="text-[11px] text-gray-400 dark:text-ink-50/50">
+                            {txnDate(t.date)}{t.categoryName ? ` · ${t.categoryName}` : ""}
+                          </span>
+                        </span>
+                        <span className="font-semibold text-brand-black dark:text-ink-50 shrink-0">
+                          {dollars(t.amountCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Link
+                    href="/app/transactions"
+                    className="inline-block mt-3 text-xs font-semibold text-brand-green dark:text-brand-gold-light underline underline-offset-2 opacity-80 hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-current rounded transition-opacity"
+                  >
+                    See all transactions →
+                  </Link>
+                </>
+              )}
             </>
           )}
         </div>

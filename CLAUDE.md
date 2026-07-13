@@ -599,8 +599,20 @@ in the linked spec.
   `budget_health_scores` query (user-scoped vs household-scoped reads showed two
   different numbers, dashboard 47 vs Progress 79); `scoreOneUser` scopes its
   transfer/reward exclusion household-wide (`cashflowExclusionClauseForUsers`) and
-  busts every member's Progress cache after writing.
-  ([specs/engagement-and-progress.md](specs/engagement-and-progress.md))
+  busts every member's Progress cache after writing. **Basis + explanation +
+  informational narrative (2026-07-13):** money factors grade the MONTH'S PACE
+  (`scoreWindowFor` — month-to-date, previous full month on early-month
+  Mondays; monthly figures prorated via `prorateMonthlyCents`, never /4 weekly,
+  which whiplashed 30+ pts on bill-cluster weeks); every new row persists its
+  `ScoreExplanation` (real dollars, top categories AND top-5 purchases) inside
+  the `components` JSON — readers parse via `parseStoredComponents`, treat it
+  as nullable, and never render a bare sub-score when an explanation is
+  stored. Narratives are INFORMATIONAL ONLY — no advice/nudges/hype
+  (`NARRATIVE_REJECT` guard → deterministic fallback; the "score 47, narrative
+  says you crushed it" incident), and `scoreOneUser` NULLs a persisted
+  narrative when a re-run changes the score.
+  ([specs/engagement-and-progress.md](specs/engagement-and-progress.md) +
+  [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md) §Budget health score)
 - **Budget-threshold alerts must match the budget page's envelope math**
   (`amount_cents + rollover_cents`, same exclusions + refund-netting;
   [lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts) from `incrementalSync` vs

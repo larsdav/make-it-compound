@@ -64,6 +64,29 @@ describe("getWealthBuildingTotals", () => {
     expect(r).toEqual({ savingCents: 0, investingCents: 12_345, totalCents: 12_345 });
   });
 
+  describe("calendar-month window", () => {
+    // The card is labeled "This Month" — the cutoff must be the first of the
+    // current UTC calendar month, NOT a rolling 30-day lookback (the pre-
+    // 2026-07-13 behavior, which showed mid-June transfers into mid-July).
+    const ledgerBind = (env.DB_LEDGER as unknown as { _stmt: { bind: jest.Mock } })._stmt.bind;
+
+    afterEach(() => jest.useRealTimers());
+
+    test("monthsBack=1 cuts off at the first of the current UTC month", async () => {
+      jest.useFakeTimers({ now: new Date("2026-07-13T12:00:00Z") });
+      prime([{ id: "cat-save", flow_role: "saving" }], []);
+      await getWealthBuildingTotals("user-1", 1, env);
+      expect(ledgerBind.mock.calls.at(-1)).toContain("2026-07-01");
+    });
+
+    test("monthsBack=3 spans the current month plus two whole prior months, across a year boundary", async () => {
+      jest.useFakeTimers({ now: new Date("2026-01-05T12:00:00Z") });
+      prime([{ id: "cat-save", flow_role: "saving" }], []);
+      await getWealthBuildingTotals("user-1", 3, env);
+      expect(ledgerBind.mock.calls.at(-1)).toContain("2025-11-01");
+    });
+  });
+
   test("the ledger sum counts only the funding outflow leg (amount_cents > 0)", async () => {
     // Both legs of a fully-connected transfer tagged with the same category must
     // not cancel: the destination inflow leg is excluded at the SQL level, so the

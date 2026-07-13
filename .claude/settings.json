@@ -93,10 +93,19 @@
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0 Safari/537.36\" https://dev.makeitcompound.com/)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0 Safari/537.36\" https://makeitcompound.com/)",
       "Bash(grep -n \"Gated by \\\\`isEntitledToApp\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/coach-platform.md)",
-      "Bash(grep -n \"ops_counters\\\\|D1 \\\\`ops_counters\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/ai-features.md)"
+      "Bash(grep -n \"ops_counters\\\\|D1 \\\\`ops_counters\\\\`\" /run/media/merlinsstaff/F/make-it-compound/specs/ai-features.md)",
+      "Bash(tee /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/cf556481-a21c-4bf2-a18c-7f68f09ca313/scratchpad/dev-deploy-2.log)",
+      "Bash(tee /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/cf556481-a21c-4bf2-a18c-7f68f09ca313/scratchpad/prod-deploy-2.log)",
+      "Bash(curl -s -o /dev/null -w \"prod: %{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0 Safari/537.36\" https://makeitcompound.com/)",
+      "Bash(rm -rf .open-next .next *.tsbuildinfo && npm run deploy:dev 2>&1 | tail -25)",
+      "Bash(rm -rf .open-next .next *.tsbuildinfo && npm run deploy 2>&1 | tail -15)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound status --short -- 'app/\\(main\\)/c/**' '__tests__/app/coach-landing-revalidate.test.ts')",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound log --oneline -2 -- 'app/\\(main\\)/c/[slug]/page.tsx')",
+      "Bash(python3 -c ' *)"
     ],
     "additionalDirectories": [
-      "C:\\Users\\micro\\.claude"
+      "C:\\Users\\micro\\.claude",
+      "/run/media/merlinsstaff/F/make-it-compound"
     ]
   }
 }

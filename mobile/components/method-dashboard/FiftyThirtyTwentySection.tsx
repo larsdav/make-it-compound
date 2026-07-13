@@ -10,6 +10,7 @@ import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { ActionSheet, Badge, Card, ProgressArc, SkeletonRow, useToast } from "../ui";
 import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
+import { FeedFooter, collapseFeed } from "./FeedFooter";
 import { colors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -37,6 +38,7 @@ export function FiftyThirtyTwentySection() {
   const toast = useToast();
   const [reassignTxnId, setReassignTxnId] = useState<string | null>(null);
   const [drill, setDrill] = useState<{ id: FiftyThirtyTwentyBucketWire; name: string; spent: number } | null>(null);
+  const [feedExpanded, setFeedExpanded] = useState(false);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.fiftyThirtyTwentySummary,
@@ -136,7 +138,7 @@ export function FiftyThirtyTwentySection() {
             <Text className="mb-1 font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Recent spending
             </Text>
-            {data.transactions.slice(0, 6).map((t) => (
+            {collapseFeed(data.transactions, feedExpanded).map((t) => (
               <Pressable
                 key={t.id}
                 accessibilityRole="button"
@@ -166,6 +168,12 @@ export function FiftyThirtyTwentySection() {
                 )}
               </Pressable>
             ))}
+            <FeedFooter
+              total={data.transactions.length}
+              shownCount={collapseFeed(data.transactions, feedExpanded).length}
+              expanded={feedExpanded}
+              onToggle={() => setFeedExpanded((e) => !e)}
+            />
           </View>
         ) : null}
       </Card>
