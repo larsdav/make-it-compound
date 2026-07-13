@@ -7,6 +7,7 @@ import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover,
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
 import type { FlowRole } from "@/lib/categories/flow-role";
 import { groupBudgetRows } from "@/lib/budget/grouping";
+import type { MonthPace } from "@/lib/budget/month-pace";
 import { fmtCents as fmt } from "@/lib/format";
 import AddBudgetRow from "./AddBudgetRow";
 import InlineAmount from "./InlineAmount";
@@ -47,6 +48,10 @@ interface Props {
   incomeByCat: Record<string, number>;
   totalBudgeted: number;
   totalSpent: number;
+  /** Month-pace framing for the overall bar (computed server-side from the
+   *  same totals — lib/budget/month-pace). Null when viewing a past month,
+   *  where pace is meaningless. */
+  pace: MonthPace | null;
   month: string; // "2025-05"
   monthStart: string; // "2025-05-01"
   /** Deep-link target: when an overspend alert links to `?cover=<categoryId>`,
@@ -62,7 +67,7 @@ interface Props {
   compactIncomeCard?: boolean;
 }
 
-export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart, coverCategoryId, compactIncomeCard = false }: Props) {
+export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, pace, month, monthStart, coverCategoryId, compactIncomeCard = false }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -289,7 +294,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         );
       })()}
 
-      {/* 2. Overall remaining bar */}
+      {/* 2. Overall remaining bar — pace-framed for the live month: a tick
+          marks where "today" sits in the month, and the caption says whether
+          spending is ahead of or behind the plan prorated to today (same
+          arithmetic as the dashboard hero's meter). The fill color keeps its
+          existing semantic (rose only when the whole budget is blown). */}
       <Card bordered className="px-6 py-4">
         <div className="flex justify-between text-xs text-gray-500 dark:text-ink-50/65 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
@@ -298,7 +307,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           </span>
         </div>
         <div
-          className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-2.5"
+          className="relative w-full bg-stone-100 dark:bg-ink-750 rounded-full h-2.5"
           role="progressbar"
           aria-label="Overall budget usage"
           aria-valuemin={0}
@@ -310,7 +319,29 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             className={`h-2.5 rounded-full ${totalSpent > totalBudgeted ? "bg-rose-500" : "bg-brand-green"}`}
             style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
           />
+          {pace && (
+            <div
+              className="absolute -inset-y-0.5 w-0.5 rounded bg-gray-500/70 dark:bg-ink-50/50"
+              style={{ left: `${pace.monthElapsedPct}%` }}
+              title={`Day ${pace.daysElapsed} of ${pace.daysInMonth}`}
+            />
+          )}
         </div>
+        {pace && pace.paceDeltaCents !== null && (
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2 tabular-nums">
+            Day {pace.daysElapsed} of {pace.daysInMonth} ·{" "}
+            {pace.paceDeltaCents === 0 ? (
+              <span className="font-semibold text-brand-green dark:text-emerald-400">on pace</span>
+            ) : (
+              <span className={`font-semibold ${pace.paceDeltaCents > 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-green dark:text-emerald-400"}`}>
+                {fmt(Math.abs(pace.paceDeltaCents))} {pace.paceDeltaCents > 0 ? "over" : "under"} pace
+              </span>
+            )}
+            {(pace.remainingCents ?? 0) > 0 && (
+              <> · ≈ {fmt(pace.perDayToStayOnPlanCents ?? 0)}/day stays on plan</>
+            )}
+          </p>
+        )}
       </Card>
 
       {/* 3. Add category to budget */}

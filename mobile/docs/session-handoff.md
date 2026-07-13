@@ -2364,3 +2364,15 @@ Mobile impact:
   computeSafeToSpend with an overlaid plan or add a monthPace block to the
   dashboard route when building this. Don't derive the plan from raw
   monthly_income_cents (income-overlay rule, specs/budget-methods.md).
+
+# Pace/comparison framing on budget + analytics (2026-07-13, display-only)
+
+Web additions (spec: specs/budgets-goals-debts.md §Dashboard hero explains
+its numbers → "Extended to the other money headers"): the budget page's
+overall bar now carries a today tick + "over/under pace · $/day stays on
+plan" caption (live month only), and the analytics header shows "{Month} so
+far: $X · ▲N% vs $Y by day D of {prev month}" (same-day-clamped comparison).
+Display-only, no REST contract change. Mobile follow-up candidates when the
+dashboard month-pace work (above) is picked up: budget screen overall bar +
+insights screen header line — same pure helpers (month-pace math is in
+lib/budget/month-pace.ts; mirror to packages/shared if mobile needs it).

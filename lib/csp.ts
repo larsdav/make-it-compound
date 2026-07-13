@@ -195,10 +195,13 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       "https://assets.makeitcompound.com",
       "https://dev-assets.makeitcompound.com",
       // HubSpot chat widget assets — agent avatars, attachments, tracking
-      // pixels (usercontent CDNs vary by hublet/account age).
+      // pixels (usercontent CDNs vary by hublet/account age). hsforms.com:
+      // the loader's collected-forms module fires a counters.gif there
+      // (caught live by /api/csp-report on 2026-07-13).
       "https://*.hubspot.com",
       "https://*.hubspotusercontent-na2.net",
       "https://*.hubusercontent.com",
+      "https://*.hsforms.com",
       "https://static.hsappstatic.net",
     ],
     // static.hsappstatic.net: HubSpot chat-launcher fonts injected into the
@@ -244,6 +247,7 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       "wss://*.usemessages.com",
       "https://*.hs-banner.com",
       "https://*.hscollectedforms.net",
+      "https://*.hsforms.com",
     ],
     "frame-src": [
       "https://challenges.cloudflare.com",

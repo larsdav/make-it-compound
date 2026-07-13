@@ -361,8 +361,12 @@ export default function DashboardScreen() {
                 <Text className="font-sans text-base font-bold text-foreground">
                   {Math.round(pctUsed)}%
                 </Text>
+                {/* The number is percent USED (calcPercentUsed), so the label
+                    must say "spent" — labeling it "available" read as "72%
+                    available" when 72% was gone (2026-07-13 report). The
+                    caption below names the denominator (available/budgeted). */}
                 <Text className="font-sans text-[10px] text-muted-foreground">
-                  {pyfArc ? "available" : "budget"}
+                  spent
                 </Text>
               </ProgressArc>
             </View>

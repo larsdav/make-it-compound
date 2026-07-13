@@ -17,6 +17,7 @@ import { loadCategoryTargets, computeTargetProgress } from "@/lib/category-targe
 import { getRecurringForUser } from "@/lib/recurring";
 import { getPlannedEvents } from "@/lib/forecast";
 import { computeUpcomingReserved } from "@/lib/budget/upcoming-reserved";
+import { computeMonthPace } from "@/lib/budget/month-pace";
 import { dbGetPaySchedule, type PayScheduleRow } from "@/lib/mutations";
 import PayPeriodCard from "./PayPeriodCard";
 import HelpHint from "@/components/ui/HelpHint";
@@ -412,6 +413,21 @@ export default async function BudgetPage({
     0,
   );
   const totalSpent    = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
+
+  // Month-pace framing for the overall remaining bar (live month only —
+  // pace is meaningless for a month that already ended). Same arithmetic as
+  // the dashboard hero's meter (lib/budget/month-pace.ts) so the two
+  // surfaces can't disagree; totalBudgeted here includes rollover, matching
+  // the envelope contract the bar already displays.
+  const monthPace = viewingCurrentMonth
+    ? computeMonthPace({
+        spentCents:  totalSpent,
+        planCents:   totalBudgeted,
+        planNoun:    "budgeted",
+        daysElapsed: realNow.getDate(),
+        daysInMonth: new Date(realNow.getFullYear(), realNow.getMonth() + 1, 0).getDate(),
+      })
+    : null;
   const totalIncome   = Object.values(incomeByCat).reduce((s, v) => s + v, 0);
 
   // Expected income = the sum of the user's income-category budgets (the
@@ -529,6 +545,7 @@ export default async function BudgetPage({
         incomeByCat={incomeByCat}
         totalBudgeted={totalBudgeted}
         totalSpent={totalSpent}
+        pace={monthPace}
         month={activeMonth}
         monthStart={monthStart}
         coverCategoryId={cover}

@@ -412,6 +412,16 @@ score, and coach views.
     `pyfSavingsTargetCents`) so the mobile mirror
     (`safeToSpendBreakdown` on `GET /api/mobile/dashboard`, optional) shares
     them without re-deriving.
+  - **Extended to the other money headers (2026-07-13):** the budget page's
+    overall remaining bar gains a today tick + a pace caption for the LIVE
+    month only (`pace` prop computed server-side in budget/page.tsx from the
+    same rollover-inclusive totals the bar shows; null for past months — the
+    bar's fill color keeps its usage semantic, rose only when the whole
+    budget is blown), and the analytics header shows the honest mid-month
+    comparison — "{Month} so far: $X spent · ▲N% vs $Y by day D of {last
+    month}" — spend through the SAME day of each month (clamped to shorter
+    months), never a raw full-month total against a partial month. Both are
+    display-only (no REST contract).
 
 ## Implemented by
 

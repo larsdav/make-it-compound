@@ -20,6 +20,7 @@ import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CashflowSankey from "@/components/app/CashflowSankey";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { fmtCents as fmtc } from "@/lib/format";
 import Card from "@/components/ui/Card";
 import MethodLensCard from "@/components/analytics/MethodLensCard";
 import { computeMethodLens } from "@/lib/budget-methods/analytics-lens";
@@ -91,6 +92,7 @@ export default async function AnalyticsPage({
   const sc4 = householdScopeSql(scope, "user_id");
   const sc6 = householdScopeSql(scope, "user_id");
   const sc7 = householdScopeSql(scope, "user_id");
+  const sc8 = householdScopeSql(scope, "user_id");
 
   // ── Top-merchant period bounds ─────────────────────────────────
   // Window driven by ?merchants=month|90d|year (default month). Prior
@@ -131,7 +133,16 @@ export default async function AnalyticsPage({
   // now so it resolves in parallel instead of serially at the tail.
   const methodLensPromise = computeMethodLens(env, userId).catch(() => null);
 
-  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
+  // Same-point-last-month bounds for the header comparison: last month's
+  // spend through the SAME day-of-month as today (clamped to the shorter
+  // month's length) — a raw full-month total is misleading mid-month.
+  const samePointPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const daysInPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+  const samePointPrevEnd = `${samePointPrev.getFullYear()}-${pad(samePointPrev.getMonth() + 1)}-${pad(Math.min(now.getDate(), daysInPrevMonth))}`;
+  const samePointPrevStart = `${samePointPrev.getFullYear()}-${pad(samePointPrev.getMonth() + 1)}-01`;
+  const prevMonthName = samePointPrev.toLocaleDateString("en-US", { month: "long" });
+
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, cachedCategories, merchantRowsRes, merchantPrevRes, samePointPrevRes] = await Promise.all([
     ledgerForUser(userId, env)
       .prepare(
         `SELECT substr(date,1,7) AS month,
@@ -210,6 +221,14 @@ export default async function AnalyticsPage({
       )
       .bind(...sc7.binds, merchantPrevStart, merchantPrevEnd, ...xSc.binds)
       .all<{ group_key: string; display: string; cents: number }>(),
+    // Header comparison: spend through the same day of LAST month.
+    ledgerForUser(userId, env)
+      .prepare(
+        `SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM transactions
+         WHERE ${sc8.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
+      )
+      .bind(...sc8.binds, samePointPrevStart, samePointPrevEnd, ...xSc.binds)
+      .first<{ cents: number }>(),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];
@@ -425,6 +444,16 @@ export default async function AnalyticsPage({
   // analytics.
   const methodLens = await methodLensPromise;
 
+  // ── Same-point-last-month header line — the honest mid-month comparison
+  //    (this month so far vs. last month THROUGH THE SAME DAY). Informational
+  //    only; hidden when last month has no comparable spend. ──
+  const mtdSpendCents = cashFlowRows.find((r) => r.month === months[months.length - 1]!.value)?.expense ?? 0;
+  const samePointPrevCents = samePointPrevRes?.cents ?? 0;
+  const samePointDeltaPct = samePointPrevCents > 0
+    ? Math.round(((mtdSpendCents - samePointPrevCents) / samePointPrevCents) * 100)
+    : null;
+  const currentMonthName = now.toLocaleDateString("en-US", { month: "long" });
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader
@@ -432,6 +461,21 @@ export default async function AnalyticsPage({
         title="Spending Insights"
         action={<MonthlyReportButton />}
       />
+
+      {samePointDeltaPct !== null && (
+        <Card bordered className="px-5 py-3">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 tabular-nums">
+            <span className="font-semibold text-brand-black dark:text-ink-50">
+              {currentMonthName} so far: {fmtc(mtdSpendCents)} spent
+            </span>{" "}
+            ·{" "}
+            <span className={`font-semibold ${samePointDeltaPct > 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-green dark:text-emerald-400"}`}>
+              {samePointDeltaPct > 0 ? "▲" : "▼"} {Math.abs(samePointDeltaPct)}%
+            </span>{" "}
+            vs {fmtc(samePointPrevCents)} by day {now.getDate()} of {prevMonthName}
+          </p>
+        </Card>
+      )}
 
       {/* ── Overview ───────────────────────────────────────────────────
           Labeled sections (2026-07-10 UI audit): 8+ undifferentiated cards

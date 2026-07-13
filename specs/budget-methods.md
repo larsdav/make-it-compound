@@ -2405,7 +2405,10 @@ Beyond pages, the system-generated surfaces are method-aware too:
 - **Safe-to-spend is the method's number for PYF.** The web dashboard hero,
   `GET /api/mobile/dashboard` (`safeToSpendSource:
   "pay_yourself_first"` optional wire flag → "Available to spend" label +
-  "% of available" arc), and the monthly report's `safeToSpendCents` all
+  arc graded against available-to-spend — its center label reads "N% spent",
+  matching the percent-USED number; never "available", which read as "72%
+  available" when 72% was gone, the 2026-07-13 report), and the monthly
+  report's `safeToSpendCents` all
   substitute available-to-spend (− month spend where it's a remaining
   figure) so a PYF user never sees two competing "what can I spend"
   numbers. Non-PYF behavior unchanged.

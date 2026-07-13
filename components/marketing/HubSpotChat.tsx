@@ -28,13 +28,21 @@ import Script from "next/script";
  */
 const HUBSPOT_HUBLET = "na2";
 
+// Cache-buster on the loader URL. HubSpot's CDN cached the PRE-publish
+// loader (no conversations-embed → no chat bubble) with a multi-hour edge
+// TTL on the canonical URL; an unseen query string misses that cache and
+// pulls the current manifest from origin. Bump the value if a future
+// HubSpot-side change (new chatflow/module) needs to propagate faster than
+// their cache expires.
+const LOADER_VERSION = "20260713";
+
 export default function HubSpotChat() {
   const portalId = process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID;
   if (!portalId) return null;
   return (
     <Script
       id="hs-script-loader"
-      src={`https://js-${HUBSPOT_HUBLET}.hs-scripts.com/${portalId}.js`}
+      src={`https://js-${HUBSPOT_HUBLET}.hs-scripts.com/${portalId}.js?v=${LOADER_VERSION}`}
       strategy="lazyOnload"
     />
   );
