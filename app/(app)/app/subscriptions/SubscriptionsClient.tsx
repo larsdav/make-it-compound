@@ -556,17 +556,6 @@ export default function SubscriptionsClient({
                 planUncoveredSet === null || sub.stale
                   ? null
                   : planUncoveredSet.has(sub.merchant) ? "uncovered" : "covered";
-              const showStrip =
-                sub.stale ||
-                (!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays) ||
-                isManual ||
-                sub.frequencyMonths > 1 ||
-                !!sub.frequencyDays ||
-                (!!sub.priceChange && !sub.stale) ||
-                sub.expectedCents !== null ||
-                (sub.amountOutOfBand && !sub.stale) ||
-                sub.plaidStatus !== null ||
-                planChip !== null;
               return (
                 <div key={sub.merchant} className="px-3 sm:px-5 py-3">
                   {/* Top row: icon + name + amount — always single line */}
@@ -603,8 +592,13 @@ export default function SubscriptionsClient({
                     </div>
                   </div>
 
-                  {/* Bottom row: badges + controls — only rendered when there's something to show */}
-                  {showStrip && <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                  {/* Bottom row: badges + controls. Always rendered — the
+                      controls (frequency, Edit $, Not a Sub) must stay
+                      reachable even on a badge-less row. Gating this strip on
+                      "has a badge" left plain monthly already-charged rows
+                      with NO way to be excluded (the 2026-07-13 "can't click
+                      Not a Sub" bug). */}
+                  <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                     {/* Status badges */}
                     {sub.stale && (
                       <>
@@ -724,7 +718,7 @@ export default function SubscriptionsClient({
                     >
                       {isBusy ? "…" : isManual ? "Undo" : "Not a Sub"}
                     </button>
-                  </div>}
+                  </div>
                   {editingAmount === sub.merchant && (
                     <AmountEditor
                       sub={sub}

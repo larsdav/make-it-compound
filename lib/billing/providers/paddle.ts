@@ -539,11 +539,15 @@ export class PaddleBillingProvider implements BillingProvider {
     return { refundedCents };
   }
 
-  // Referral give-a-month reward (growth WS-9): mint a one-time,
-  // non-recurring percentage discount (100% = the whole next monthly cycle
-  // free; annual gets the prorated 1/12 — the D2 decision) and attach it
-  // effective from the next billing period. Not checkout-enabled — it can
-  // only ever be attached server-side here.
+  // Referral give-a-month reward (growth WS-9): mint a percentage discount
+  // (100% = the whole next monthly cycle free; annual gets the prorated 1/12
+  // — the D2 decision) and attach it effective from the next billing period.
+  // Not checkout-enabled — it can only ever be attached server-side here.
+  // Paddle REJECTS non-recurring discounts on subscriptions
+  // (`subscription_one_off_discount_not_valid`, sandbox-verified 2026-07-13),
+  // so "one-time" is expressed as recur:true capped at ONE billing period via
+  // maximum_recurring_intervals — Paddle drops it from the sub after that
+  // period, freeing the single discount slot.
   async applyReferralDiscount(
     subscriptionRef: string,
     plan: "monthly" | "annual",
@@ -568,7 +572,8 @@ export class PaddleBillingProvider implements BillingProvider {
         description:          `Referral reward — give-a-month (${plan})`,
         type:                 "percentage",
         amount:               plan === "monthly" ? "100" : "8.33",
-        recur:                false,
+        recur:                true,
+        maximum_recurring_intervals: 1,
         enabled_for_checkout: false,
       }),
     });

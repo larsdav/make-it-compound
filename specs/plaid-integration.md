@@ -342,6 +342,26 @@ entitlement-lapsed users.
     represented on the list by entity id or normalized display name (the live
     twin appended while the dead twin duplicated the row at a stale amount).
     Regression: `__tests__/lib/recurring-duplicate-streams.test.ts`.
+  - **Display name = MOST FREQUENT raw name in the group; stream match falls
+    back to the raw-name group key (2026-07-13).** A bill group's display used
+    to be the newest prior-month row's name, so a single Plaid-Enrich mislabel
+    on the latest charge renamed the whole group (one CenterPoint charge
+    enriched as the wrong brand "Cps Energy") — flipping the override key AND
+    breaking the display-name stream match, so the correctly-named stream
+    APPENDED a second row for the same bill at a different amount. Both
+    aggregators (`computeAllRecurring`, `computeRecurring`) now pick the most
+    frequent raw name per group (`pickDisplayName`, ties → most recent) and
+    carry the normalized raw-merchant grouping key as `groupNameKey`
+    (internal-only — never mapped onto a REST response); stream overlay
+    matching and the append-dedup `present` sets try the display name first,
+    then `groupNameKey` — covering both the one-row-mislabel case and
+    systematic brand-vs-raw divergence ("Microsoft" display vs "MSFT*XBOX"
+    stream name). UI corollary: the subscriptions-page controls strip
+    (frequency / Edit $ / "Not a Sub") is ALWAYS rendered per row — gating it
+    on "has a badge to show" left plain monthly already-charged rows with no
+    way to be excluded (mobile was never affected: every row opens
+    `RecurringOverrideSheet` on tap). Regression:
+    `__tests__/lib/recurring-display-name.test.ts`.
   - **Gated by `PLAID_RECURRING_ENABLED` (2026-06-24). PROD=true, dev=false.**
     The gate is the first thing `syncRecurringStreams` checks, so when off the
     recurring product is never initialized (no `/transactions/recurring/get`

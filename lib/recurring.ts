@@ -209,6 +209,13 @@ export interface RecurringMerchant {
   icon:         string;
   color:        string;
   typicalCents: number;
+  /** Normalized raw-merchant grouping key when the group was name-keyed
+   *  (normalizeMerchant of the raw Plaid merchant_name). Used as a fallback
+   *  when matching Plaid streams, whose merchant_name is the raw-side string —
+   *  Enrich's brand display (`merchant`) can diverge from it (the 2026-07-13
+   *  "CPS Energy" duplicate-row bug). Optional: absent on stored payloads
+   *  written before this field existed. */
+  groupNameKey?: string | null;
 }
 
 /** Detected month-over-month price hike on a recurring charge. */
@@ -285,6 +292,15 @@ export interface RecurringBill {
    *  'MATURE' (high confidence) | 'EARLY_DETECTION' (recently spotted) |
    *  'UNKNOWN'. Null when no Plaid stream matched — i.e. heuristic-only. */
   plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
+  /** Normalized raw-merchant grouping key when the group was name-keyed
+   *  (normalizeMerchant of the raw Plaid merchant_name); null when the group
+   *  was entity-keyed. Fallback key for Plaid-stream matching: stream
+   *  merchant_name is the raw-side string, so when Enrich's brand display
+   *  (`merchant`) diverges from it, matching by display alone fails and the
+   *  stream appends a duplicate row (the 2026-07-13 "CPS Energy" bug).
+   *  Optional: absent on KV payloads written before this field existed.
+   *  Internal to lib/recurring matching — not part of any REST response. */
+  groupNameKey?: string | null;
 }
 
 /** Days in a calendar month (averaged) — days→monthly cadence conversion. */
@@ -518,6 +534,25 @@ export async function getRecurringMerchantBadges(
 }
 
 /**
+ * Pick a merchant group's display name as the MOST FREQUENT raw name seen
+ * across its transactions (ties → most recently seen, since aggregation
+ * scans date-DESC and Object.entries preserves insertion order). "Newest
+ * row wins" was the old rule, which let a single Plaid-Enrich mislabel on
+ * the latest charge rename the whole group — flipping the override key and
+ * breaking name-based stream dedup (the 2026-07-13 "CPS Energy" duplicate:
+ * one CenterPoint charge enriched as the wrong brand became the row name,
+ * so the correctly-named Plaid stream appended a second row).
+ */
+function pickDisplayName(nameCounts: Record<string, number>): string {
+  let best = "";
+  let bestCount = 0;
+  for (const [name, count] of Object.entries(nameCounts)) {
+    if (count > bestCount) { best = name; bestCount = count; }
+  }
+  return best;
+}
+
+/**
  * Pure compute path — exported so a future cron can pre-warm the cache
  * for active users instead of letting the first dashboard load pay the
  * cost.
@@ -601,26 +636,18 @@ export async function computeRecurring(
   // normalizedKey is stored alongside the (possibly entity-based) grouping
   // key so the variable-spend gate and override sets — both keyed on the
   // normalized merchant string — still work uniformly.
-  interface Agg { display: string; normalizedKey: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
+  interface Agg { display: string; normalizedKey: string; nameCounts: Record<string, number>; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
   const merchantAgg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
     const key = groupKey(t);
     if (!key) continue;
     const raw = t.merchant_name_normalized || t.merchant_name || t.name;
-    // Key overrides off the SAME string we expose as `display` (bill.merchant),
-    // because that's what the subscriptions UI sends back when writing an
-    // override (exclude/frequency/expected/snooze). Deriving the key from the
-    // raw `merchant_name` instead diverges whenever Enrich's brand name
-    // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
-    // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
-    // one key and looked up under another, so it silently never applies
-    // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
-    const normalized = normalizeMerchant(raw) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
-    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, normalizedKey: normalized, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
+    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
     const a = merchantAgg[key]!;
+    a.nameCounts[raw] = (a.nameCounts[raw] ?? 0) + 1;
     a.months.add(monthKey);
     a.amounts.push(t.amount_cents);
     a.totalCents += t.amount_cents;
@@ -630,6 +657,21 @@ export async function computeRecurring(
       if (!a.icon)  a.icon  = meta.icon;
       if (!a.color) a.color = meta.color;
     }
+  }
+
+  // Finalize each group's display as the most frequent raw name (see
+  // pickDisplayName — a single Enrich mislabel must not rename the group).
+  // normalizedKey follows display: overrides key off the SAME string the UI
+  // exposes as `merchant` and sends back when writing an override
+  // (exclude/frequency/expected/snooze). Deriving the key from the raw
+  // `merchant_name` instead diverges whenever Enrich's brand name
+  // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
+  // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
+  // one key and looked up under another, so it silently never applies
+  // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
+  for (const a of Object.values(merchantAgg)) {
+    a.display = pickDisplayName(a.nameCounts) || a.display;
+    a.normalizedKey = normalizeMerchant(a.display) || a.display.toUpperCase();
   }
 
   // Merchants already seen this month — those aren't "upcoming".
@@ -673,11 +715,12 @@ export async function computeRecurring(
     .filter(([key]) => !auto.some(([k]) => k === key));
 
   const heuristicUpcoming = [...auto, ...forceIncluded]
-    .map(([, data]) => ({
+    .map(([key, data]) => ({
       merchant:     data.display,
       icon:         data.icon  || "🔄",
       color:        data.color || "#A8B5AF",
       typicalCents: Math.round(data.totalCents / data.count),
+      groupNameKey: key.startsWith("ent:") ? null : key,
     }))
     .sort((a, b) => b.typicalCents - a.typicalCents);
 
@@ -718,14 +761,24 @@ async function enrichUpcomingWithMatureStreams(
   const streamByName = new Map<string, PlaidRecurringStream>();
   for (const s of mature) indexStreamPreferFresher(streamByName, normalizeMerchant(streamDisplayName(s)), s);
 
-  const present = new Set(upcoming.map((u) => normalizeMerchant(u.merchant)));
+  // Both the display name AND the raw-name grouping key count as "present" —
+  // stream merchant_name is the raw-side string, so when Enrich's brand
+  // display diverges from it the display-only match fails and the same bill
+  // appends twice (the 2026-07-13 "CPS Energy" duplicate).
+  const present = new Set<string>();
+  for (const u of upcoming) {
+    present.add(normalizeMerchant(u.merchant));
+    if (u.groupNameKey) present.add(u.groupNameKey);
+  }
 
   // Overlay last_amount on heuristic entries that Plaid also tracks. A
   // gap-stale stream's last_amount is old news (the ledger heuristic says the
   // bill still recurs — e.g. the charge moved to another card) — keep the
-  // heuristic average instead.
+  // heuristic average instead. Match by display name, falling back to the
+  // raw-name grouping key (same divergence case as `present` above).
   const overlaid = upcoming.map((u) => {
-    const s = streamByName.get(normalizeMerchant(u.merchant));
+    const s = streamByName.get(normalizeMerchant(u.merchant))
+      ?? (u.groupNameKey ? streamByName.get(u.groupNameKey) : undefined);
     if (!s || s.last_amount_cents <= 0 || isStreamGapStale(s, now)) return u;
     return { ...u, typicalCents: s.last_amount_cents };
   });
@@ -867,6 +920,7 @@ export async function computeAllRecurring(
   interface BillAgg {
     display:       string;
     normalizedKey: string;
+    nameCounts:    Record<string, number>;
     months:        Set<string>;
     days:          number[];
     amounts:       number[];
@@ -893,22 +947,14 @@ export async function computeAllRecurring(
     const key = billGroupKey(t);
     if (!key) continue;
     const raw = t.merchant_name_normalized || t.merchant_name || t.name;
-    // Key overrides off the SAME string we expose as `display` (bill.merchant),
-    // because that's what the subscriptions UI sends back when writing an
-    // override (exclude/frequency/expected/snooze). Deriving the key from the
-    // raw `merchant_name` instead diverges whenever Enrich's brand name
-    // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
-    // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
-    // one key and looked up under another, so it silently never applies
-    // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
-    const normalized = normalizeMerchant(raw) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { display: raw, normalizedKey: normalized, months: new Set(), days: [], amounts: [], monthAmounts: {}, lastDate: t.date, totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, normalizedKey: "", nameCounts: {}, months: new Set(), days: [], amounts: [], monthAmounts: {}, lastDate: t.date, totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
     const a = agg[key]!;
+    a.nameCounts[raw] = (a.nameCounts[raw] ?? 0) + 1;
     a.months.add(mk);
     a.days.push(day);
     a.amounts.push(t.amount_cents);
@@ -923,6 +969,21 @@ export async function computeAllRecurring(
       if (!a.color)    a.color    = meta.color;
       if (!a.category || a.category === "Other") a.category = meta.name;
     }
+  }
+
+  // Finalize each group's display as the most frequent raw name (see
+  // pickDisplayName — a single Enrich mislabel must not rename the group).
+  // Key overrides off the SAME string we expose as `display` (bill.merchant),
+  // because that's what the subscriptions UI sends back when writing an
+  // override (exclude/frequency/expected/snooze). Deriving the key from the
+  // raw `merchant_name` instead diverges whenever Enrich's brand name
+  // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
+  // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
+  // one key and looked up under another, so it silently never applies
+  // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
+  for (const a of Object.values(agg)) {
+    a.display = pickDisplayName(a.nameCounts) || a.display;
+    a.normalizedKey = normalizeMerchant(a.display) || a.display.toUpperCase();
   }
 
   // Count (not just presence) of charges in the current month, keyed the same
@@ -1113,8 +1174,9 @@ export async function computeAllRecurring(
         tolerancePct,
         amountOutOfBand,
         // Group key is `ent:<entityId>` when entity-grouped, else a normalized
-        // merchant string. Surface the entity id for stream matching.
+        // merchant string. Surface both forms for stream matching.
         merchantEntityId: key.startsWith("ent:") ? key.slice(4) : null,
+        groupNameKey:     key.startsWith("ent:") ? null : key,
         plaidStatus:      null, // set by enrichBillsWithPlaidStreams when a stream matches
       } satisfies RecurringBill;
     })
@@ -1183,7 +1245,13 @@ async function enrichBillsWithPlaidStreams(
       const byEnt = streamByEntity.get(bill.merchantEntityId);
       if (byEnt) return byEnt;
     }
-    return streamByName.get(normalizeMerchant(bill.merchant));
+    // Display name first, then the raw-name grouping key — stream
+    // merchant_name is the raw-side string, so when Enrich's brand display
+    // diverges from it (or one mislabeled row skews the display) the
+    // display-only lookup misses and the stream would append a duplicate
+    // row instead of overlaying (the 2026-07-13 "CPS Energy" bug).
+    return streamByName.get(normalizeMerchant(bill.merchant))
+      ?? (bill.groupNameKey ? streamByName.get(bill.groupNameKey) : undefined);
   }
 
   const enriched: RecurringBill[] = bills.map((bill) => {
@@ -1225,7 +1293,13 @@ async function enrichBillsWithPlaidStreams(
   // the live one win the bill match, and this guard stops the dead twin from
   // appending the same subscription a second time at a stale amount.
   const presentEntities = new Set(enriched.map((b) => b.merchantEntityId).filter(Boolean));
-  const presentNames    = new Set(enriched.map((b) => normalizeMerchant(b.merchant)));
+  // Display name AND raw-name grouping key both count as "present" — same
+  // divergence guard as findStream above.
+  const presentNames = new Set<string>();
+  for (const b of enriched) {
+    presentNames.add(normalizeMerchant(b.merchant));
+    if (b.groupNameKey) presentNames.add(b.groupNameKey);
+  }
   // Fresher-first so when twins are BOTH unmatched, the live one appends and
   // the dead one is the duplicate that gets skipped — not the other way round.
   const appendCandidates = [...outflowStreams]

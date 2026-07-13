@@ -133,7 +133,8 @@
       "Bash(curl -sD - -o /dev/null -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/?v=__TRACKED_VAR__)",
       "Bash(curl -sD - --resolve js-na2.hs-scripts.com:443:104.16.138.209 \"https://js-na2.hs-scripts.com/246746364.js\" -o /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/eddf3ae0-b35c-4ed1-977a-f4dc5b3e238e/scratchpad/loader-now.js)",
       "Bash(curl -s --resolve js-na2.hs-scripts.com:443:104.16.138.209 \"https://js-na2.hs-scripts.com/246746364.js?v=20260713\")",
-      "Bash(curl -s -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' 'https://makeitcompound.com/_next/static/chunks/app/\\(main\\)/page-33d732bea57d690c.js')"
+      "Bash(curl -s -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' 'https://makeitcompound.com/_next/static/chunks/app/\\(main\\)/page-33d732bea57d690c.js')",
+      "Bash(pkill -f \"wrangler tail\")"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

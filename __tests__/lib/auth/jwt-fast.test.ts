@@ -33,8 +33,29 @@ jest.mock("jose", () => ({
 
 // ── Token helpers ─────────────────────────────────────────────────────────────
 
-const NOW_S = Math.floor(Date.now() / 1000);
+// Frozen clock. NOW_S used to be Date.now() at module LOAD, while jwt-fast's
+// near-expiry check reads Date.now() at VERIFY time — in a full-suite run
+// enough wall-clock seconds elapsed between the two that the "exactly 30s
+// remaining" boundary token decayed to 29s and flipped the assertion (passed
+// in isolation, flaked under load). Fake timers pin both sides to the same
+// instant so the boundary is exact and deterministic.
+const FIXED_NOW_MS = Date.parse("2026-07-13T12:00:00Z");
+const NOW_S = Math.floor(FIXED_NOW_MS / 1000);
 const HS256_SECRET = "test-hs256-secret-at-least-32-chars-long!!";
+
+beforeAll(() => {
+  jest.useFakeTimers({
+    now: FIXED_NOW_MS,
+    // Keep the async machinery real — dynamic import() and awaited promises
+    // must still resolve without manual timer advancement.
+    doNotFake: [
+      "setTimeout", "setInterval", "setImmediate",
+      "clearTimeout", "clearInterval", "clearImmediate",
+      "nextTick", "queueMicrotask", "performance",
+    ],
+  });
+});
+afterAll(() => jest.useRealTimers());
 
 function b64url(input: string | Buffer): string {
   const buf = typeof input === "string" ? Buffer.from(input) : input;

@@ -677,9 +677,14 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   start; the local card-free trial produces no Paddle events). Idempotent:
   the row is CLAIMED `pending → rewarded` first (concurrent deliveries lose
   on `meta.changes = 0`), then discounts apply via
-  **`provider.applyReferralDiscount(ref, plan)`** — a one-time,
-  non-recurring Paddle percentage discount (100% monthly / 8.33% annual)
-  attached `effective_from: next_billing_period`. Provider-side state only —
+  **`provider.applyReferralDiscount(ref, plan)`** — a Paddle percentage
+  discount (100% monthly / 8.33% annual) attached `effective_from:
+  next_billing_period`. Paddle REJECTS non-recurring discounts on
+  subscriptions (`subscription_one_off_discount_not_valid` — the 2026-07-13
+  sandbox test failed on exactly this), so the discount is minted `recur:
+  true` capped at ONE billing period via `maximum_recurring_intervals: 1`
+  (Paddle drops it from the sub after that period, freeing the single
+  discount slot). Provider-side state only —
   the webhook remains the sole writer of `subscriptions` rows. The referee
   side always applies (they hold the live sub that just paid); the referrer
   side applies only if they have an active paid Paddle sub at grant time
@@ -778,8 +783,10 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   recording, honest copy branching, and the admin alert on provider failure
   all mirror the consumer arm** (see §Referral program above — same
   `notifyAdminOfReferralDiscountFailure`, `program: "coach"`).
-  **Sandbox-test the discount call on a coach sub
-  before relying on it in prod** (same caveat as the consumer discount).
+  The discount call is the SAME `applyReferralDiscount` the consumer arm
+  uses (sandbox-verified 2026-07-13 — see §Referral program for the
+  recur-capped-at-one-period shape Paddle requires); a coach-sub-specific
+  sandbox run has not been done but exercises no coach-specific code.
   KNOWN OVER-GRANT (accepted v1): the 100% discount applies to the whole
   next invoice, so a coach carrying sponsored-seat OVERAGE also gets that
   month's overage quantity comped.

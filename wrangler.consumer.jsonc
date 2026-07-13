@@ -444,9 +444,9 @@
         // Dev — cheapest tier. Bump when actively debugging. Destinations
         // wired to the same Sentry endpoints as prod for dev-side visibility.
         "enabled": true,
-        "head_sampling_rate": 0.1,
+        "head_sampling_rate": 1.0,
         "logs":   { "enabled": true, "invocation_logs": false, "destinations": ["sentry-logs"] },
-        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01, "destinations": ["sentry-traces"] }
+        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 1.0, "destinations": ["sentry-traces"] }
       },
       "vars": {
         "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",

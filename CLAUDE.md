@@ -323,12 +323,16 @@ in the linked spec.
   dropped + Sentry-alerted by BOTH sub handlers, never misfiled into either table. **Referral
   rewards (2026-07-07, growth WS-9)** are granted BY the webhook when a referred consumer sub
   turns paid-`active` (`grantReferralRewardIfEligible` — claim-first idempotent) and applied as
-  provider-side one-time discounts via `provider.applyReferralDiscount`; the webhook stays the
-  sole `subscriptions` writer. Sandbox-test the discount call before relying on it in prod
+  provider-side single-cycle discounts via `provider.applyReferralDiscount`; the webhook stays the
+  sole `subscriptions` writer. **Sandbox-verified 2026-07-13** — the original `recur: false`
+  payload was REJECTED by Paddle (`subscription_one_off_discount_not_valid`: only recurring
+  discounts attach to subs); the reward is now minted `recur: true` +
+  `maximum_recurring_intervals: 1` (one cycle, then Paddle drops it — payload pinned by
+  `__tests__/lib/billing/referral-discount.test.ts`)
   ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Referral program).
   The coach-refers-coach arm (2026-07-09) mirrors this exactly for `coach_subscriptions`
   (`grantCoachReferralRewardIfEligible`, parallel `coach_referrals` table 0127, monthly-only
-  100% discount — same spec section, same sandbox-test caveat). **Discount application is
+  100% discount — same spec section, same shared discount call). **Discount application is
   single-slot-aware (2026-07-10):** a Paddle sub holds ONE discount, so `applyReferralDiscount`
   SKIPS (never overwrites) an occupied slot — rewards don't stack and a checkout promo is never
   destroyed; a provider FAILURE fires an in-app admin alert

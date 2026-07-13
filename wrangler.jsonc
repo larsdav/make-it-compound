@@ -518,9 +518,9 @@
 				// when actively debugging a dev-only repro. Destinations wired
 				// to the same Sentry endpoints as prod for dev-side visibility.
 				"enabled": true,
-				"head_sampling_rate": 0.1,
+				"head_sampling_rate": 1.0,
 				"logs": { "enabled": true, "invocation_logs": false, "destinations": ["sentry-logs"] },
-				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01, "destinations": ["sentry-traces"] }
+				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 1.0, "destinations": ["sentry-traces"] }
 			},
 			"limits": { "cpu_ms": 15000 },
 			// Smart placement is unnecessary in dev (no production latency

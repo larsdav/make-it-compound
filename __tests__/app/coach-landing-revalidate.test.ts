@@ -10,11 +10,15 @@
  * marketingCache s-maxage=300 edge policy this route already carries in
  * next.config.ts.
  *
- * Deliberately NO generateStaticParams: coach slugs live in D1, which isn't
- * reachable at build time (unlike Sanity's HTTP API), so this dynamic
- * segment has no known params to prerender with — dynamicParams defaults to
- * true, so every slug renders on demand at first request (in the Worker,
- * where D1 works) and ISR caches that result for the window below.
+ * generateStaticParams is declared but returns a CONSTANT [] — coach slugs
+ * live in D1, which isn't reachable at build time (unlike Sanity's HTTP
+ * API), so nothing is prerendered and the build never touches D1. The empty
+ * export is load-bearing anyway: it's what opts a dynamic segment into
+ * route-level ISR at all (without it the route stays fully dynamic and
+ * `revalidate` never applies — verified in the build's route table:
+ * ƒ without it, ● with it). dynamicParams defaults to true, so every slug
+ * renders on demand at first request (in the Worker, where D1 works) and
+ * ISR caches that result for the window below.
  */
 
 jest.mock("@/lib/coach/slug", () => ({ getPublicCoachBySlug: jest.fn() }));
@@ -29,7 +33,10 @@ describe("public /c/[slug] coach landing page caching", () => {
     expect(CoachLandingPage.revalidate).toBe(300);
   });
 
-  it("does not declare generateStaticParams — D1 coach slugs aren't known at build time", () => {
-    expect((CoachLandingPage as { generateStaticParams?: unknown }).generateStaticParams).toBeUndefined();
+  it("declares generateStaticParams returning a constant [] — the ISR opt-in that never touches D1 at build", () => {
+    const gsp = (CoachLandingPage as { generateStaticParams?: () => unknown }).generateStaticParams;
+    expect(typeof gsp).toBe("function");
+    // Constant empty list: nothing prerendered, no build-time D1 access.
+    expect(gsp!()).toEqual([]);
   });
 });
