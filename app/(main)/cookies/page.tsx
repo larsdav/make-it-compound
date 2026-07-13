@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     "How Make It Compound uses cookies and similar technologies on its website.",
 };
 
-const LAST_UPDATED = "July 7, 2026";
+const LAST_UPDATED = "July 13, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 const cookieRows = [
@@ -57,6 +57,19 @@ const cookieRows = [
     provider: "Cloudflare",
     purpose: "Affinity session identifier for load-balanced traffic",
     duration: "Session",
+  },
+  {
+    name: "hubspotutk / __hstc / __hssc / __hssrc",
+    provider: "HubSpot",
+    purpose:
+      "Set by the live-chat widget on our homepage, pricing, contact, and for-coaches pages — identifies the visitor so a chat conversation can continue across pages and visits, plus basic visit analytics for chat routing",
+    duration: "Up to 6 months (session for __hssrc)",
+  },
+  {
+    name: "messagesUtk",
+    provider: "HubSpot",
+    purpose: "Remembers your chat conversation so the thread persists if you leave and come back",
+    duration: "6 months",
   },
   {
     name: "__Host-launch_darkly",

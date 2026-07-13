@@ -7,6 +7,7 @@ import Accordion from "@/components/ui/Accordion";
 import { COACH_TIERS, PRICE_MONTHLY_USD } from "@/app/(main)/_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import { SITE_URL } from "@/lib/constants";
+import HubSpotChat from "@/components/marketing/HubSpotChat";
 
 export const metadata: Metadata = {
   title: "Financial Coaching Software",
@@ -53,6 +54,7 @@ const FAQ = [
 export default function ForCoachesPage() {
   return (
     <main className="text-brand-black">
+      <HubSpotChat />
 
       {/* ── Hero ──────────────────────────────────────────────────────────── */}
       <section className="bg-brand-cream overflow-hidden relative">

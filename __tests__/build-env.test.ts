@@ -36,6 +36,9 @@ const REQUIRED_IN_BOTH = [
   "PADDLE_CLIENT_TOKEN",
   "NEXT_PUBLIC_SANITY_PROJECT_ID",
   "NEXT_PUBLIC_SANITY_DATASET",
+  // HubSpot chat widget — read at prerender time by the four marketing
+  // mount pages via components/marketing/HubSpotChat.
+  "NEXT_PUBLIC_HUBSPOT_PORTAL_ID",
 ] as const;
 
 // Turnstile is deliberately prod-only (dev builds disable the widget —
@@ -79,6 +82,15 @@ describe("build env matches wrangler.jsonc Sanity vars", () => {
     );
     expect(wranglerIds.length).toBeGreaterThan(0);
     const buildId = parseEnvFile(".env.build.prod").NEXT_PUBLIC_SANITY_PROJECT_ID;
+    for (const id of wranglerIds) expect(id).toBe(buildId);
+  });
+
+  it("wrangler and .env.build agree on the HubSpot portal id", () => {
+    const wranglerIds = [...raw.matchAll(/"NEXT_PUBLIC_HUBSPOT_PORTAL_ID":\s*"([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    expect(wranglerIds.length).toBeGreaterThan(0);
+    const buildId = parseEnvFile(".env.build.prod").NEXT_PUBLIC_HUBSPOT_PORTAL_ID;
     for (const id of wranglerIds) expect(id).toBe(buildId);
   });
 });

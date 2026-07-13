@@ -43,6 +43,10 @@ import {
   type BudgetSetupRow,
 } from "@/lib/budget-methods/setup";
 import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
+import { methodBudget } from "@/lib/budget-methods/headline-budget";
+import { computeMonthPace, type MonthPace } from "@/lib/budget/month-pace";
+import { MonthPaceMeter } from "@/components/app/MonthPaceMeter";
+import { SafeToSpendBreakdown, type SafeToSpendParts } from "@/components/app/SafeToSpendBreakdown";
 import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
 import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -438,7 +442,6 @@ export default async function AppDashboard({
   const totalBudgeted = budgetRows
     .filter((b) => !catMap.get(b.category_id)?.is_income)
     .reduce((s, b) => s + b.amount_cents, 0);
-  const budgetOver = totalSpent > totalBudgeted;
 
   // ── Safe-to-Spend (hero stat strip) ──
   const upcomingBillsTotal = upcomingRecurring.reduce((s, r) => s + (r.typicalCents ?? 0), 0);
@@ -476,6 +479,37 @@ export default async function AppDashboard({
   const daysElapsed = now.getDate();
   const daysLeft    = Math.max(1, daysInMonth - daysElapsed + 1);
   const safePerDay  = Math.round(safeToSpend / daysLeft);
+
+  // ── Month pace (hero spending cell) — spend vs the plan prorated to today,
+  //    method-aware via methodBudget (available-to-spend for PYF, assigned
+  //    income for zero-based, …), falling back to the legacy budgets-table
+  //    total for classic users. Same framing the health score grades, so the
+  //    two surfaces tell one story. ──
+  const mb = methodBudget(budgetSetupRow);
+  const monthPace = computeMonthPace({
+    spentCents:  totalSpent,
+    planCents:   mb.known ? mb.budgetedCents : totalBudgeted,
+    planNoun:    mb.known ? mb.noun : "budgeted",
+    daysElapsed,
+    daysInMonth,
+  });
+
+  // ── Safe-to-spend breakdown (tap-to-see-the-math popover) ──
+  const safeToSpendParts: SafeToSpendParts = pyfHero
+    ? {
+        kind:               "pyf",
+        incomeCents:        budgetSetupRow?.monthlyIncomeCents ?? 0,
+        savingsTargetCents: pyfHeroData!.savings_target_cents,
+        availableCents:     pyfHeroData!.available_to_spend_cents,
+        spentCents:         totalSpent,
+      }
+    : {
+        kind:               "default",
+        incomeCents:        totalIncome,
+        spentCents:         totalSpent,
+        upcomingBillsCents: upcomingBillsTotal,
+        earmarkedCents:     earmarked.totalMonthlyCents,
+      };
 
   // ── Net-worth month-over-month delta ──
   const latestSnap = snapshots[0] ?? null;
@@ -548,9 +582,9 @@ export default async function AppDashboard({
         daysLeft={daysLeft}
         totalIncome={totalIncome}
         totalSpent={totalSpent}
-        totalBudgeted={totalBudgeted}
-        budgetOver={budgetOver}
         monthLabel={monthLabel}
+        pace={monthPace}
+        stsParts={safeToSpendParts}
       />
 
       {/* ── Household-invite redemption failure (Gap 7) — redemption runs
@@ -787,9 +821,9 @@ function DashboardStatStrip({
   daysLeft,
   totalIncome,
   totalSpent,
-  totalBudgeted,
-  budgetOver,
   monthLabel,
+  pace,
+  stsParts,
 }: {
   netWorth: number;
   netWorthMoMDelta: number | null;
@@ -804,9 +838,11 @@ function DashboardStatStrip({
   daysLeft: number;
   totalIncome: number;
   totalSpent: number;
-  totalBudgeted: number;
-  budgetOver: boolean;
   monthLabel: string;
+  /** Month-pace framing for the spending cell (method-aware plan). */
+  pace: MonthPace;
+  /** Line items behind the safe-to-spend figure (breakdown popover). */
+  stsParts: SafeToSpendParts;
 }) {
   return (
     <div className="bg-brand-green-light dark:bg-ink-800 rounded-2xl border border-brand-green/15 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-green/10 dark:divide-white/8">
@@ -844,13 +880,7 @@ function DashboardStatStrip({
               {pyfHero
                 ? safeToSpend >= 0 ? "Available to Spend" : "Past Your Available"
                 : safeToSpend >= 0 ? "Safe to Spend" : "Over Your Plan"}
-              <span
-                className="ml-1.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-current/20 text-[9px] font-bold cursor-help align-middle"
-                title={pyfHero
-                  ? "Your Pay Yourself First number: monthly income minus your savings target, minus what you've spent so far this month. Savings come out first — this is the rest."
-                  : "Estimate based on this month's detected income minus budgeted categories and spending so far. Depends on accurate account sync and correct transaction categorization. Not a guarantee of available funds."}
-                aria-label={pyfHero ? "How Available to Spend is calculated" : "How Safe to Spend is calculated"}
-              >?</span>
+              <SafeToSpendBreakdown parts={stsParts} totalCents={safeToSpend} monthLabel={monthLabel} />
             </p>
             <p className={`text-2xl sm:text-3xl font-bold tabular-nums ${
               safeToSpend >= 0 ? "text-brand-black dark:text-ink-50" : "text-rose-700 dark:text-rose-300"
@@ -874,17 +904,20 @@ function DashboardStatStrip({
         )}
       </div>
 
-      {/* This month's spending */}
+      {/* This month's spending — pace-framed: spend vs the plan prorated to
+          today (MonthPaceMeter), so "how is the month going?" is answered at
+          a glance for every method. Falls back to the plain total when no
+          plan exists. */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65 mb-1">{monthLabel} Spending</p>
-        <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmt(totalSpent)}</p>
-        <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 tabular-nums">
-          {pyfHero
-            ? "Savings came out first — the rest is yours"
-            : totalBudgeted > 0
-              ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
-              : "No budget set"}
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65 mb-1">
+          {monthLabel} Spending · Day {pace.daysElapsed} of {pace.daysInMonth}
         </p>
+        <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmt(totalSpent)}</p>
+        {pace.planCents > 0 ? (
+          <MonthPaceMeter pace={pace} />
+        ) : (
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">No budget set</p>
+        )}
       </div>
     </div>
   );

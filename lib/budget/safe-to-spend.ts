@@ -50,6 +50,13 @@ export interface SafeToSpend {
   daysLeft:          number;
   /** Raw budget_method of the owner's active setup, or null (for analytics reuse). */
   budgetMethod:      string | null;
+  /** Breakdown line items (2026-07-13) — returned so the mobile dashboard can
+   *  mirror the web hero's tap-to-see-the-math popover without re-deriving. */
+  upcomingBillsCents:    number;
+  earmarkedMonthlyCents: number;
+  /** Set only when the PYF override produced the figure. */
+  pyfAvailableCents:     number | null;
+  pyfSavingsTargetCents: number | null;
 }
 
 export interface SafeToSpendInputs {
@@ -170,12 +177,16 @@ export async function computeSafeToSpend(
     .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>()
     .catch(() => null);
 
+  let pyfAvailableCents:     number | null = null;
+  let pyfSavingsTargetCents: number | null = null;
   if (setupRow?.budget_method === "pay_yourself_first" && setupRow.completed_at) {
     const { parsePayYourselfFirstMethodData } = await import("@/lib/budget-methods/setup");
     const pyf = parsePayYourselfFirstMethodData(setupRow.method_data);
     if (pyf.available_to_spend_cents > 0) {
-      safeToSpendCents  = pyf.available_to_spend_cents - totalSpentCents;
-      safeToSpendSource = "pay_yourself_first";
+      safeToSpendCents      = pyf.available_to_spend_cents - totalSpentCents;
+      safeToSpendSource     = "pay_yourself_first";
+      pyfAvailableCents     = pyf.available_to_spend_cents;
+      pyfSavingsTargetCents = pyf.savings_target_cents;
     }
   }
 
@@ -196,5 +207,9 @@ export async function computeSafeToSpend(
     totalSpentCents,
     daysLeft,
     budgetMethod: setupRow?.budget_method ?? null,
+    upcomingBillsCents:    upcomingBillsTotal,
+    earmarkedMonthlyCents: earmarked.totalMonthlyCents,
+    pyfAvailableCents,
+    pyfSavingsTargetCents,
   };
 }

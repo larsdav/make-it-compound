@@ -18,6 +18,7 @@ import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import { signupsEnabled } from "@/lib/signups";
 import { PaddleScript } from "@/components/billing/PaddleScript";
 import PaddleRetainScripts from "@/components/billing/PaddleRetainScripts";
+import HubSpotChat from "@/components/marketing/HubSpotChat";
 import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
@@ -56,6 +57,7 @@ export default async function Home() {
           window.Paddle global these set (no double load). */}
       <PaddleRetainScripts />
       <PaddleScript token={paddleToken} environment={paddleEnv} />
+      <HubSpotChat />
       <HeroSection />
       <SocialProofBar />
       <ProblemSection />

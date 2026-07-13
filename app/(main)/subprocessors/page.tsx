@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     "The third-party service providers (sub-processors) Make It Compound uses to operate Compound, what each processes, and where.",
 };
 
-const LAST_UPDATED = "July 1, 2026";
+const LAST_UPDATED = "July 13, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 interface Subprocessor {
@@ -72,6 +72,13 @@ const subprocessors: Subprocessor[] = [
     href: "https://sentry.io/legal/privacy/",
     purpose: "Application error and performance monitoring (server and worker).",
     data: "Error/diagnostic events, which may include a user identifier, IP address, and request context. Sensitive fields are scrubbed before transmission.",
+    location: "United States",
+  },
+  {
+    name: "HubSpot, Inc.",
+    href: "https://legal.hubspot.com/privacy-policy",
+    purpose: "Live-chat widget on the public marketing site (homepage, pricing, contact, for-coaches pages).",
+    data: "Chat messages you send, name/email if you provide them in chat, visitor cookie identifiers and page-visit context. No app or financial data — the widget does not run inside the product.",
     location: "United States",
   },
   {

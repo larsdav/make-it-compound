@@ -101,7 +101,18 @@
       "Bash(rm -rf .open-next .next *.tsbuildinfo && npm run deploy 2>&1 | tail -15)",
       "Bash(git -C /run/media/merlinsstaff/F/make-it-compound status --short -- 'app/\\(main\\)/c/**' '__tests__/app/coach-landing-revalidate.test.ts')",
       "Bash(git -C /run/media/merlinsstaff/F/make-it-compound log --oneline -2 -- 'app/\\(main\\)/c/[slug]/page.tsx')",
-      "Bash(python3 -c ' *)"
+      "Bash(python3 -c ' *)",
+      "Skill(dataviz)",
+      "Skill(dataviz:*)",
+      "Bash(curl -sI https://makeitcompound.com/)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://makeitcompound.com/pricing)",
+      "Bash(curl -s -o /dev/null -w 'home:%{http_code} ' -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/)",
+      "Bash(curl -s -o /dev/null -w 'pricing:%{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/pricing)",
+      "Bash(curl -sD - -o /dev/null -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/)",
+      "Bash(curl -s -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/)",
+      "Bash(curl -s -A 'Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/ -o home.html)",
+      "Bash(curl -s -o /dev/null -w \"loader:%{http_code} size:%{size_download}\\\\n\" \"https://js-na2.hs-scripts.com/246746364.js\")",
+      "Bash(curl -s \"https://js-na2.hs-scripts.com/246746364.js\")"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

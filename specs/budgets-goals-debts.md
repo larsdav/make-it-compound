@@ -373,16 +373,45 @@ score, and coach views.
     the same facts. A score surface must never show a sub-score number
     without its explanation when one is stored — the opaque "5 / 25"
     breakdown is what this exists to fix.
-  - **Narrative is INFORMATIONAL ONLY (2026-07-13).** The AI narrative and
-    the deterministic fallbacks state what happened — no advice, no nudges,
-    no imperatives, no hype superlatives, and the sentence must be consistent
-    with the score (the incident: a 47-score row's persisted narrative opened
-    "you crushed it" and appended a spending tip). Enforced two ways:
-    `NARRATIVE_REJECT` in [lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts)
-    rejects advice/hype wording post-generation (→ fallback), and
-    `scoreOneUser`'s upsert NULLs a persisted narrative whenever a re-run
-    changes the score, so a stale sentence never describes a number the row
-    no longer holds. Guarded by `__tests__/lib/ai/health-narrative.test.ts`.
+  - **Narrative is INFORMATIONAL ONLY and FACTS-GROUNDED ONLY (2026-07-13).**
+    The AI narrative and the deterministic fallbacks state what happened — no
+    advice, no nudges, no imperatives, no hype superlatives, and the sentence
+    must be consistent with the score (the incident: a 47-score row's
+    persisted narrative opened "you crushed it" and appended a spending tip).
+    A row WITHOUT a persisted explanation gets the deterministic fallback
+    with NO model call — a facts-free prompt made the model invent dollar
+    figures ("$1,200 engagement savings" / "$1,500 shortfall", same-day
+    report); with facts, the prompt forbids figures not present in them.
+    Enforced three ways: the no-facts short-circuit + `NARRATIVE_REJECT` in
+    [lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts) (rejects
+    advice/hype wording post-generation → fallback), and `scoreOneUser`'s
+    upsert NULLs a persisted narrative whenever a re-run changes the score,
+    so a stale sentence never describes a number the row no longer holds.
+    Guarded by `__tests__/lib/ai/health-narrative.test.ts`.
+- **Dashboard hero explains its numbers (2026-07-13).** Two companions to the
+  health-score explanation rule, same philosophy (informational, real dollars,
+  no digging):
+  - **Month-pace meter** — the hero's spending cell frames month-to-date spend
+    against the monthly plan prorated to today (`computeMonthPace`,
+    [lib/budget/month-pace.ts](../lib/budget/month-pace.ts) — pure, tested;
+    rendered by `MonthPaceMeter`). The plan is METHOD-AWARE via `methodBudget`
+    (available-to-spend for PYF, assigned income for zero-based, funded total
+    for envelope, …) with the legacy `budgets`-table total as the classic
+    fallback — before this, method users saw "No budget set"/a slogan. Copy is
+    arithmetic only ("$X over pace for day N", "≈ $Y/day stays on plan") — the
+    same month-pace basis the health score grades, so the two surfaces can
+    never tell different stories. The meter is aria-hidden decoration; every
+    figure is in text.
+  - **Safe-to-spend breakdown** — the hero "?" is a tap-to-open popover
+    (`SafeToSpendBreakdown`) listing the actual line items (income − spent −
+    upcoming bills − goal earmarks; PYF: income − savings target = spending
+    room − spent), replacing the hover-only `title` tooltip that described the
+    formula without the user's dollars. `computeSafeToSpend`
+    ([lib/budget/safe-to-spend.ts](../lib/budget/safe-to-spend.ts)) returns the
+    parts (`upcomingBillsCents`/`earmarkedMonthlyCents`/`pyfAvailableCents`/
+    `pyfSavingsTargetCents`) so the mobile mirror
+    (`safeToSpendBreakdown` on `GET /api/mobile/dashboard`, optional) shares
+    them without re-deriving.
 
 ## Implemented by
 

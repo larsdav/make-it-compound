@@ -288,6 +288,11 @@
 		"DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",	
 		"NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
 		"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
+		// HubSpot Conversations chat widget (na2 hublet) — marketing pages only
+		// (components/marketing/HubSpotChat). Public value; also mirrored in
+		// .env.build.prod because NEXT_PUBLIC_* inlines at BUILD time on the
+		// statically-prerendered marketing pages. Empty = widget off.
+		"NEXT_PUBLIC_HUBSPOT_PORTAL_ID": "246746364",
 		"RESEND_TOPIC_NEWSLETTER_ID": "886f4ce2-6d85-443b-8388-9dcde8831bc2",
 		"RESEND_TOPIC_PRODUCT_UPDATES_ID": "1a601098-1467-4593-829c-1e17c3edda59",
 		"ENVIRONMENT": "production",
@@ -548,6 +553,10 @@
 				// out of dev pages so auth callbacks can't redirect there.
 				"NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
 				"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
+				// Same HubSpot portal as prod — dev is behind Cloudflare Access
+				// (founder-only), so this exists to verify the widget + CSP on a
+				// deployed dev build before prod. Set "" to silence dev chats.
+				"NEXT_PUBLIC_HUBSPOT_PORTAL_ID": "246746364",
 				"RESEND_TOPIC_NEWSLETTER_ID": "886f4ce2-6d85-443b-8388-9dcde8831bc2",
 				"RESEND_TOPIC_PRODUCT_UPDATES_ID": "1a601098-1467-4593-829c-1e17c3edda59",
 				"PLAID_COST_PER_ACCOUNT": "0.30",

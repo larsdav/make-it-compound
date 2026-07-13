@@ -16,6 +16,7 @@ import {
   COACH_TIERS,
 } from "@/app/(main)/_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import HubSpotChat from "@/components/marketing/HubSpotChat";
 
 export const metadata: Metadata = {
   title: "Pricing — Individuals & Coaches",
@@ -147,6 +148,7 @@ const FAQ = [
 export default function PricingPage() {
   return (
     <main className="bg-brand-cream min-h-screen">
+      <HubSpotChat />
       {/* ── Hero ──────────────────────────────────────────── */}
       <PageHero
         eyebrow="Coach Plans"

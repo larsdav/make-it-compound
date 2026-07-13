@@ -157,6 +157,19 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       // booking scheduler alternative to Calendly. See components/coach/
       // SchedulerEmbed.tsx. Nonced under strict-dynamic; host is the fallback.
       "https://app.cal.com",
+      // HubSpot Conversations chat widget (components/marketing/HubSpotChat,
+      // marketing zone only). The hs-scripts loader pulls a chain of
+      // secondary scripts from these families (hublet-prefixed, e.g.
+      // js-na2.*) — wildcards keep the list hublet-proof. The marketing CSP
+      // has no strict-dynamic, so these hosts are load-bearing there, not
+      // just an older-browser fallback.
+      "https://*.hs-scripts.com",
+      "https://*.hs-analytics.net",
+      "https://*.hs-banner.com",
+      "https://*.hsadspixel.net",
+      "https://*.hscollectedforms.net",
+      "https://*.usemessages.com",
+      "https://static.hsappstatic.net",
     ],
     // Tailwind + Next critical CSS + Paddle.js injected overlay styles.
     "style-src": ["'self'", "'unsafe-inline'", "https://*.paddle.com"],
@@ -181,8 +194,16 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       // or dev-assets.makeitcompound.com (dev).
       "https://assets.makeitcompound.com",
       "https://dev-assets.makeitcompound.com",
+      // HubSpot chat widget assets — agent avatars, attachments, tracking
+      // pixels (usercontent CDNs vary by hublet/account age).
+      "https://*.hubspot.com",
+      "https://*.hubspotusercontent-na2.net",
+      "https://*.hubusercontent.com",
+      "https://static.hsappstatic.net",
     ],
-    "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
+    // static.hsappstatic.net: HubSpot chat-launcher fonts injected into the
+    // host page (the chat window itself is an iframe with its own CSP).
+    "font-src": ["'self'", "data:", "https://fonts.gstatic.com", "https://static.hsappstatic.net"],
     "connect-src": [
       "'self'",
       supabaseHttp,
@@ -214,6 +235,15 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       // cross-origin redirect and the soft navigation fails silently rather
       // than bouncing to the Access login. Mirror of the manifest-src entry.
       "https://makeitcompound.cloudflareaccess.com",
+      // HubSpot chat — widget config/analytics beacons (api/track/forms
+      // *.hubspot.com, *.hubapi.com) + the Conversations realtime channel
+      // (usemessages.com, wss for live-chat delivery).
+      "https://*.hubspot.com",
+      "https://*.hubapi.com",
+      "https://*.usemessages.com",
+      "wss://*.usemessages.com",
+      "https://*.hs-banner.com",
+      "https://*.hscollectedforms.net",
     ],
     "frame-src": [
       "https://challenges.cloudflare.com",
@@ -225,6 +255,8 @@ function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: bo
       "https://app.cal.com",
       // Paddle checkout overlay iframe (buy.paddle.com / sandbox-buy.paddle.com).
       "https://*.paddle.com",
+      // HubSpot chat window renders inside an app*.hubspot.com iframe.
+      "https://*.hubspot.com",
     ],
     "frame-ancestors": ["'none'"],
     // Service worker (/sw.js). Workers are checked against worker-src first;

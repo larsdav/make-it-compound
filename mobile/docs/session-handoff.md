@@ -2342,3 +2342,25 @@ Mobile impact — DEFERRED (view-only gap, no drift risk):
   per-factor lines + top-categories list; mirror the `Explanation` type from
   `lib/health-score.ts` `ScoreExplanation` (all new reads `.optional()` per
   the aggregate-fields rule).
+
+# Dashboard month-pace + safe-to-spend breakdown (2026-07-13)
+
+Web dashboard hero now (a) frames the spending cell as MONTH PACE (spend vs
+plan prorated to today, method-aware via methodBudget — meter + "$X over/under
+pace" + "$/day stays on plan"; pure math in lib/budget/month-pace.ts) and
+(b) replaced the hover-only safe-to-spend "?" tooltip with a tap-to-open
+dollar breakdown (income − spent − upcoming bills − earmarks; PYF variant).
+Spec: specs/budgets-goals-debts.md §Dashboard hero explains its numbers.
+
+Mobile impact:
+- `GET /api/mobile/dashboard` now returns OPTIONAL `safeToSpendBreakdown`
+  (shared schema `mobileDashboardResponseSchema`) — additive, older builds
+  unaffected.
+- DEFERRED mobile UI follow-up: render the breakdown behind the SafeToSpend
+  card (data already in the payload), and add the month-pace meter to the
+  mobile dashboard. NOTE: mobile month-pace needs the METHOD-AWARE plan;
+  the web resolves it from the income-overlaid budget_setup row
+  (methodBudget), which computeSafeToSpend does not expose — either extend
+  computeSafeToSpend with an overlaid plan or add a monthPace block to the
+  dashboard route when building this. Don't derive the plan from raw
+  monthly_income_cents (income-overlay rule, specs/budget-methods.md).

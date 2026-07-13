@@ -24,6 +24,7 @@ the public page
 | **Sentry** | Error monitoring | Diagnostic events (may include user id, IP; scrubbed) | Medium | SOC 2 Type II, ISO 27001 | Yes |
 | **RentCast** | AVM (property valuation) | Property street address (opt-in only) | Low | (self-serve; posture reviewed) | Yes / ToS |
 | **Sanity** | Marketing CMS | Published marketing content only | Low | SOC 2 | Yes |
+| **HubSpot** | Live-chat widget (marketing site only — never inside the app) | Chat messages, visitor-supplied name/email, visitor cookie ids, page-visit context | Low | SOC 2 Type II, ISO 27001 | Yes (HubSpot DPA) |
 
 ## 2. Selection & onboarding requirements (A.5.19–A.5.21)
 
@@ -55,3 +56,4 @@ days (tracked as R-14 in [03](03-risk-assessment-and-treatment.md)).
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 1.0 | 2026-07-01 | D. Larsen | Initial issue — Sentry + RentCast now registered. |
+| 1.1 | 2026-07-13 | D. Larsen | Added HubSpot (marketing-site live-chat widget). |

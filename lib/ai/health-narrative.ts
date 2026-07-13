@@ -8,16 +8,18 @@
  * on first read of `/api/health-score/latest` (see that route) and persisted
  * back to the row, so the AI call only fires for users who actually look.
  *
- * INFORMATIONAL ONLY (2026-07-13): the sentence states what happened —
- * grounded in the row's persisted ScoreExplanation (real dollars, biggest
- * purchases) when present — and must contain no advice, no nudges, and no
- * hype. The previous celebrate-a-strength prompt made a 3b model write "you
+ * INFORMATIONAL ONLY + FACTS-GROUNDED ONLY (2026-07-13): the sentence states
+ * what happened, grounded in the row's persisted ScoreExplanation (real
+ * dollars, biggest purchases) — rows WITHOUT an explanation get the
+ * deterministic fallback with no model call at all (a facts-free prompt made
+ * the model invent dollar figures) — and must contain no advice, no nudges,
+ * and no hype. The previous celebrate-a-strength prompt made a 3b model write "you
  * crushed it" over a score of 47 and append unsolicited spending tips; a
  * post-generation guard now rejects advice/hype wording and serves the
  * deterministic fallback instead. Falls back likewise on any AI failure.
  */
 
-import { narrativeBand, fallbackNarrative, type ScoreComponents, type ScoreExplanation } from "@/lib/health-score";
+import { narrativeBand, fallbackNarrative, type ScoreExplanation } from "@/lib/health-score";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
@@ -35,20 +37,6 @@ const MODEL = "@cf/meta/llama-3.2-3b-instruct";
  *  superlatives are rejected regardless of band (a small model drifts into
  *  both). Exported for tests. */
 export const NARRATIVE_REJECT = /\b(try|consider|aim to|should|why not|cut(ting)? back|shave|crushed|amazing|incredible|awesome|perfect|nailed it|killing it|keep it up|keep it rolling|proud(er)?)\b/i;
-
-/** Neutral factor names for the no-facts prompt path (old rows). */
-function componentSummary(c: ScoreComponents): string {
-  const names: Record<keyof ScoreComponents, string> = {
-    spendingVsBudget:    "spending vs. plan",
-    savingsRate:         "savings rate",
-    categoryConsistency: "category consistency",
-    engagement:          "engagement",
-  };
-  const entries = Object.entries(c) as Array<[keyof ScoreComponents, number]>;
-  const best  = entries.reduce((a, b) => (b[1] > a[1] ? b : a));
-  const worst = entries.reduce((a, b) => (b[1] < a[1] ? b : a));
-  return `Strongest factor: ${names[best[0]]} (${best[1]}/25); weakest: ${names[worst[0]]} (${worst[1]}/25).`;
-}
 
 function dollars(cents: number): string {
   return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
@@ -85,23 +73,26 @@ export async function generateHealthNarrative(
   env: CompoundEnv,
   userId: string,
   score: number,
-  components: ScoreComponents,
   explanation?: ScoreExplanation | null,
 ): Promise<string> {
+  // FACTS-GROUNDED ONLY (2026-07-13): a score row without a persisted
+  // explanation (pre-explanation rows) gets the deterministic band sentence,
+  // never a model call — prompted to "include figures in dollars" with no
+  // dollar facts available, the model INVENTED "$1,200 engagement savings"
+  // and a "$1,500 shortfall" for a real user. No facts → no generation.
+  if (!explanation) return fallbackNarrative(score);
   if (await isAiOptedOut(userId, env)) {
     return fallbackNarrative(score);
   }
   const band = narrativeBand(score);
-  const period = explanation
-    ? (explanation.basis === "month_to_date" ? "so far this month" : "last month")
-    : "this period";
-  const grounding = explanation ? factsFor(explanation) : componentSummary(components);
+  const period = explanation.basis === "month_to_date" ? "so far this month" : "last month";
+  const grounding = factsFor(explanation);
   const prompt =
     `Write ONE plain-English sentence for a personal-finance dashboard summarizing the user's budget health ${period}. ` +
     `STRICTLY INFORMATIONAL: state what happened, in the second person ("you"/"your"). ` +
     `No advice, no suggestions, no imperatives, no praise or hype words, no exclamation marks — just the facts, plainly and kindly. ` +
     `The sentence must be consistent with the overall score: ${score}/100 (${band}). ` +
-    `Facts: ${grounding} Include the one or two most important figures in round dollars.`;
+    `Facts: ${grounding} Include the one or two most important figures, using ONLY numbers that appear in the facts above — never invent or estimate a figure.`;
 
   try {
     // Global AI-budget guard — serves the deterministic fallback without a

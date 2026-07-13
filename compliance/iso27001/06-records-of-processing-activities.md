@@ -44,7 +44,7 @@ which never reaches our systems.
 Must stay in sync with the public page
 ([app/(main)/subprocessors/page.tsx](../../app/(main)/subprocessors/page.tsx))
 and the supplier register ([07](07-supplier-security-register.md)). As of
-2026-07-01:
+2026-07-13:
 
 | Sub-processor | Data processed | Location |
 |---|---|---|
@@ -56,6 +56,7 @@ and the supplier register ([07](07-supplier-security-register.md)). As of
 | Sanity | Published marketing content only (no customer financial data) | US / EU |
 | **Sentry** | Error/diagnostic events (may include user id, IP, request context; sensitive fields scrubbed) | US |
 | **RentCast** | Property street address (only for opt-in home valuation) | US |
+| **HubSpot** | Marketing-site live-chat: chat messages, visitor-supplied name/email, visitor cookie ids, page-visit context (no app/financial data — the widget never loads inside the product) | US |
 
 > **2026-07-01 correction:** Sentry and RentCast were added to both this RoPA
 > and the public sub-processor page; they had been active processors omitted
@@ -72,3 +73,4 @@ and the supplier register ([07](07-supplier-security-register.md)). As of
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 1.0 | 2026-07-01 | D. Larsen | Initial issue — RoPA + sub-processor list corrected (Sentry, RentCast). |
+| 1.1 | 2026-07-13 | D. Larsen | Added HubSpot (marketing-site live-chat widget). |

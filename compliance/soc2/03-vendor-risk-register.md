@@ -104,7 +104,7 @@ Column key — **Flow:** `→` Compound sends to vendor · `←` vendor sends to
 | **Compliance posture** | PCI DSS Level 1 (as MoR handling card data), SOC 2, GDPR. Trust/privacy: <https://www.paddle.com/legal/privacy> and <https://www.paddle.com/legal>. **PCI DSS + SOC 2 per published legal/trust pages — verify current SOC 2 Type II report at review time.** |
 | **DPA** | In place (Paddle DPA; MoR relationship also carries seller-of-record tax obligations). |
 | **Sub-processors** | Paddle uses payment-network + fraud sub-processors; list in its legal hub. |
-| **Offboarding / termination** | Subscriptions cancellable via API; Paddle retains invoices per tax-law retention (legal basis, RoPA §2). Since 2026-07-01 this retention is also a first-class `retained` entry (with rationale) in the user-data registry ([lib/lifecycle/user-data-registry.ts](../../lib/lifecycle/user-data-registry.ts)), so account deletion documents rather than silently skips it — deletion cancels live subscriptions and erases Compound's D1-side billing refs; erasure of Paddle's own copy goes through Paddle under its DPA. On termination, customer/subscription data exportable; Compound's own `subscriptions` table is the operational copy. **Note: Paddle provider is built but UNVERIFIED against a live account** — prod cutover gated ([docs/billing-provider-paddle-findings.md](../../docs/billing-provider-paddle-findings.md)). |
+| **Offboarding / termination** | Subscriptions cancellable via API; Paddle retains invoices per tax-law retention (legal basis, RoPA §2). Since 2026-07-01 this retention is also a first-class `retained` entry (with rationale) in the user-data registry ([lib/lifecycle/user-data-registry.ts](../../lib/lifecycle/user-data-registry.ts)), so account deletion documents rather than silently skips it — deletion cancels live subscriptions and erases Compound's D1-side billing refs; erasure of Paddle's own copy goes through Paddle under its DPA. On termination, customer/subscription data exportable; Compound's own `subscriptions` table is the operational copy. The Paddle provider is **live and verified in production** (2026-07-07; historical cutover findings: [docs/billing-provider-paddle-findings.md](../../docs/billing-provider-paddle-findings.md)). |
 | **Last reviewed** | 2026-07-01 |
 
 ### 2.5 Resend (Plus Five Five, Inc.)
@@ -197,6 +197,19 @@ Column key — **Flow:** `→` Compound sends to vendor · `←` vendor sends to
 | **Sub-processors** | Published in Calendly's trust center. |
 | **Offboarding / termination** | Data lives in Calendly's own tenant, not Compound's; remove the embed + `NEXT_PUBLIC_CALENDLY_URL`. Superseded if the native Google Calendar integration ever ships (not built — §3). |
 | **Last reviewed** | 2026-07-01 |
+
+### 2.12 HubSpot, Inc.
+| Field | Detail |
+|---|---|
+| **Service** | Live-chat widget (HubSpot Conversations) on the public **marketing site only** — homepage, `/pricing`, `/contact`, `/for-coaches` (`components/marketing/HubSpotChat.tsx`, portal on the na2 hublet). Deliberately **never mounted inside the authenticated app** — chat inside `/app` would link app identities to HubSpot contacts and require a fresh privacy review. |
+| **Data accessed** | Chat messages a visitor sends, name/email **if the visitor volunteers them in chat**, visitor cookie identifiers (`hubspotutk`, `messagesUtk`, analytics cookies — disclosed in the Cookie Policy), and page-visit context on the mounted pages. Collection is client-side into HubSpot's own tenant; **no app or financial data flows to HubSpot** and Compound's backend relays nothing. |
+| **Flow** | → (visitor → HubSpot directly via the embedded widget; Compound only embeds the loader script) |
+| **Sensitivity tier** | **Confidential-PII** (visitor-volunteered contact details + chat content). Low criticality — no Compound-held customer data is shared. |
+| **Compliance posture** | SOC 2 Type II, ISO 27001 per HubSpot's trust page: <https://trust.hubspot.com/>. **Asserted from published trust page — obtain the current report during the annual review (G-10 pattern).** |
+| **DPA** | HubSpot DPA (<https://legal.hubspot.com/dpa>) — incorporated into its customer terms. |
+| **Sub-processors** | Published in HubSpot's trust center / legal hub. |
+| **Offboarding / termination** | Chat data lives in HubSpot's tenant, not Compound's. To remove: unset `NEXT_PUBLIC_HUBSPOT_PORTAL_ID` (widget renders nothing) and delete the CSP host entries; export/delete conversations via HubSpot before account closure. |
+| **Last reviewed** | 2026-07-13 |
 
 ---
 

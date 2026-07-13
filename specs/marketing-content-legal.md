@@ -176,6 +176,32 @@ surfaced it for branded queries while prod was absent).
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.
 
+## Live-chat widget (HubSpot, 2026-07-13)
+
+`components/marketing/HubSpotChat.tsx` mounts the HubSpot Conversations
+widget (portal `NEXT_PUBLIC_HUBSPOT_PORTAL_ID`, na2 hublet) on exactly four
+high-intent marketing pages: the homepage, `/pricing`, `/contact`, and
+`/for-coaches`. Invariants:
+
+- **Marketing zone ONLY.** Never mount it in the `(main)` layout or root
+  layout (blog/help/legal stay script-free for CWV — the PaddleRetainScripts
+  lesson), and never inside the authenticated `/app`/`/coach` portal — chat
+  there would link app identities to HubSpot contacts (fresh privacy review
+  required) and trigger the web↔mobile parity rule. Marketing site is
+  web-only by design — no mobile mirror.
+- **Loads `lazyOnload`** (browser idle after load) — no literal script tag
+  needed; nothing greps the raw HTML for it, unlike the Paddle snippet.
+- **Unset portal id = widget off** — the per-env kill switch. The var is
+  build-time-inlined, so it lives in `.env.build.{prod,dev}` AND
+  wrangler.jsonc (guarded by `__tests__/build-env.test.ts`).
+- **HubSpot's host families are allowlisted in [lib/csp.ts](../lib/csp.ts)**
+  (script/img/connect/frame/font). The marketing CSP tier has no
+  strict-dynamic, so those host entries are load-bearing — a new blocked
+  HubSpot host surfaces at `/api/csp-report` and gets added there.
+- **Vendor is registered** on `/subprocessors`, the Cookie Policy, ISMS-06
+  RoPA §4, ISMS-07 supplier register, and SOC 2 vendor risk register §2.12 —
+  changes to what the widget collects update all of these in the same change.
+
 ## Gated resources & member testimonials (2026-07-07, growth WS-11)
 
 - **Email-gated lead magnet.** The Family Budget Starter Kit

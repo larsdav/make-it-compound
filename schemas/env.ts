@@ -97,6 +97,9 @@ const optionalSchema = z.object({
   // Marketing
   NEXT_PUBLIC_CALENDLY_URL:         httpsOrLocalhost.optional(),
   NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
+  // HubSpot Conversations chat widget portal id (numeric, na2 hublet).
+  // Read by components/marketing/HubSpotChat; unset = widget off.
+  NEXT_PUBLIC_HUBSPOT_PORTAL_ID:    z.string().regex(/^\d+$/).optional(),
 
   // Resend marketing topics (newsletter + product updates). Topic ids
   // ("topic_…") from the Resend dashboard; the marketing-audience sync

@@ -7,6 +7,7 @@ import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import Heading from "@/components/ui/Heading";
 import JsonLd from "@/components/seo/JsonLd";
+import HubSpotChat from "@/components/marketing/HubSpotChat";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
@@ -165,6 +166,7 @@ export default function Contact() {
   return (
     <>
       <JsonLd data={faqSchema} />
+      <HubSpotChat />
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Contact"

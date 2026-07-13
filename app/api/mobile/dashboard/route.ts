@@ -236,6 +236,27 @@ export async function GET() {
       safeToSpendCents:   sts?.safeToSpendCents,
       safePerDayCents:    sts?.safePerDayCents,
       safeToSpendSource:  sts?.safeToSpendSource,
+      // Breakdown line items behind the figure (2026-07-13) — mirrors the web
+      // hero's tap-to-see-the-math popover. Optional in the schema so older
+      // app builds ignore it, and an STS failure omits it with the rest.
+      safeToSpendBreakdown: sts
+        ? sts.safeToSpendSource === "pay_yourself_first"
+          ? {
+              kind:               "pyf" as const,
+              // available = income − target, so income re-derives exactly.
+              incomeCents:        (sts.pyfAvailableCents ?? 0) + (sts.pyfSavingsTargetCents ?? 0),
+              savingsTargetCents: sts.pyfSavingsTargetCents ?? 0,
+              availableCents:     sts.pyfAvailableCents ?? 0,
+              spentCents:         totalSpent,
+            }
+          : {
+              kind:               "default" as const,
+              incomeCents:        totalIncome,
+              spentCents:         totalSpent,
+              upcomingBillsCents: sts.upcomingBillsCents,
+              earmarkedCents:     sts.earmarkedMonthlyCents,
+            }
+        : undefined,
       topCategories,
       recentTransactions: (recentTxns.results ?? []).map((r) => ({
         id:           r.id,

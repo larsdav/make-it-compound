@@ -25,7 +25,10 @@ export function DashboardSkeleton() {
           <div key={i} className="px-5 py-4 sm:py-5 space-y-2">
             <Skeleton className="h-2.5 w-16" rounded="sm" tone="subtle" delay={i * STAGGER} />
             <Skeleton className="h-8 w-32" delay={i * STAGGER} />
+            {/* Third cell carries the month-pace meter + a second caption line. */}
+            {i === 2 && <Skeleton className="h-2 w-full" rounded="full" tone="subtle" delay={i * STAGGER} />}
             <Skeleton className="h-3 w-24" rounded="sm" tone="subtle" delay={i * STAGGER} />
+            {i === 2 && <Skeleton className="h-3 w-32" rounded="sm" tone="subtle" delay={i * STAGGER} />}
           </div>
         ))}
       </div>

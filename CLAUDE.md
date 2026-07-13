@@ -607,10 +607,12 @@ in the linked spec.
   `ScoreExplanation` (real dollars, top categories AND top-5 purchases) inside
   the `components` JSON — readers parse via `parseStoredComponents`, treat it
   as nullable, and never render a bare sub-score when an explanation is
-  stored. Narratives are INFORMATIONAL ONLY — no advice/nudges/hype
-  (`NARRATIVE_REJECT` guard → deterministic fallback; the "score 47, narrative
-  says you crushed it" incident), and `scoreOneUser` NULLs a persisted
-  narrative when a re-run changes the score.
+  stored. Narratives are INFORMATIONAL ONLY and FACTS-GROUNDED ONLY — no
+  advice/nudges/hype (`NARRATIVE_REJECT` guard → deterministic fallback; the
+  "score 47, narrative says you crushed it" incident), NO model call at all
+  for a row without a persisted explanation (a facts-free prompt invented
+  dollar figures), and `scoreOneUser` NULLs a persisted narrative when a
+  re-run changes the score.
   ([specs/engagement-and-progress.md](specs/engagement-and-progress.md) +
   [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md) §Budget health score)
 - **Budget-threshold alerts must match the budget page's envelope math**
@@ -708,6 +710,7 @@ RESEND_PLAN_LIMIT=                  # Monthly included send volume of the CURREN
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=           # Booking link. Also a wrangler var on the CONSUMER worker (2026-07-09): the coach-nurture drip's email 5 renders it (falls back to /coaches when unset). See specs/background-jobs-and-workers.md §Crons (coach-nurture.ts).
 NEXT_PUBLIC_YOUTUBE_CHANNEL_ID=
+NEXT_PUBLIC_HUBSPOT_PORTAL_ID=      # HubSpot Conversations live-chat widget (na2 hublet), marketing pages ONLY — homepage, /pricing, /contact, /for-coaches via components/marketing/HubSpotChat.tsx. Never the portal (privacy + mobile parity) or the (main) layout (CWV). Unset = widget off (the per-env kill switch). BUILD-time inlined → must be in the committed .env.build.{prod,dev} files AND wrangler.jsonc (same rule as PADDLE_CLIENT_TOKEN/Sanity; guarded by __tests__/build-env.test.ts). HubSpot's script/connect/img/frame/font hosts are allowlisted in lib/csp.ts. Vendor registered on /subprocessors + /cookies + the ISO/SOC2 registers. See specs/marketing-content-legal.md §Live-chat widget.
 
 # Newsletter / marketing email — Resend (lib/marketing/audience.ts, /api/subscribe).
 # Consolidated onto Resend 2026-06-23 (ConvertKit removed). Contacts + Topics

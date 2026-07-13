@@ -883,6 +883,26 @@ export const mobileDashboardResponseSchema = z.object({
    *  method's available-to-spend − month spend (relabel the card
    *  "Available to spend"). Optional — older servers omit it. */
   safeToSpendSource:  z.enum(["default", "pay_yourself_first"]).optional(),
+  /** Line items behind safeToSpendCents (2026-07-13) — the mobile mirror of
+   *  the web hero's tap-to-see-the-math breakdown. Optional: older servers
+   *  omit it (and it's omitted alongside the three fields above when the
+   *  safe-to-spend computation degrades) — hide the affordance when absent. */
+  safeToSpendBreakdown: z.discriminatedUnion("kind", [
+    z.object({
+      kind:               z.literal("default"),
+      incomeCents:        z.number(),
+      spentCents:         z.number(),
+      upcomingBillsCents: z.number(),
+      earmarkedCents:     z.number(),
+    }),
+    z.object({
+      kind:               z.literal("pyf"),
+      incomeCents:        z.number(),
+      savingsTargetCents: z.number(),
+      availableCents:     z.number(),
+      spentCents:         z.number(),
+    }),
+  ]).optional(),
   topCategories: z.array(z.object({
     categoryId:    z.string(),
     name:          z.string(),
