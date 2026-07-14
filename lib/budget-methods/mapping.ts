@@ -368,16 +368,16 @@ export async function refreshTransactionEmbeddings(
   if (transactionIds.length === 0) return;
 
   const ledger = ledgerForUser(userId, env);
-  const rows: Array<{ id: string; merchant: string; category_id: string | null; amount_cents: number; date: string }> = [];
+  const rows: Array<{ id: string; merchant: string; name: string; category_id: string | null; amount_cents: number; date: string }> = [];
   for (const ids of chunk(transactionIds, IN_CHUNK)) {
     const ph = ids.map(() => "?").join(",");
     const { results } = await ledger
       .prepare(
-        `SELECT id, COALESCE(merchant_name, name) AS merchant, category_id, amount_cents, date
+        `SELECT id, COALESCE(merchant_name, name) AS merchant, name, category_id, amount_cents, date
          FROM transactions WHERE user_id = ? AND id IN (${ph})`,
       )
       .bind(userId, ...ids)
-      .all<{ id: string; merchant: string; category_id: string | null; amount_cents: number; date: string }>();
+      .all<{ id: string; merchant: string; name: string; category_id: string | null; amount_cents: number; date: string }>();
     rows.push(...(results ?? []));
   }
   if (rows.length === 0) return;
@@ -402,6 +402,7 @@ export async function refreshTransactionEmbeddings(
         transactionId: r.id,
         userId,
         merchant: r.merchant,
+        name: r.name,
         category: (r.category_id ? catNames.get(r.category_id) : null) ?? "Other",
         amount: r.amount_cents / 100,
         date: r.date,

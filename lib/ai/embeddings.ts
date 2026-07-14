@@ -2,16 +2,21 @@
  * Workers AI text embeddings + Vectorize upserts.
  *
  * Uses `@cf/baai/bge-base-en-v1.5` which emits 768-dim vectors — matches
- * the `compound-embeddings` index provisioned in wrangler.jsonc.
+ * both indexes provisioned in wrangler.jsonc.
  *
- * Two index populations share `compound-embeddings`:
- *   • Sanity content (blog posts, resources, courses) — shared across users,
- *     isolated by tier.
- *   • Transactions — per-user, isolated ONLY by the metadata userId filter
- *     (Vectorize has no row-level security; every transaction query MUST
- *     filter on userId). Metadata carries the budget-method context
- *     (budgetMethod / bucketOrCategory / methodSpecificId) so search can be
- *     scoped to the user's method (Gap 9; specs/ai-features.md).
+ * TWO SEPARATE INDEXES (split 2026-07-14; they shared compound-embeddings
+ * before that):
+ *   • `VECTORIZE` (compound-embeddings) — transactions ONLY. Per-user,
+ *     isolated ONLY by the metadata userId filter (Vectorize has no
+ *     row-level security; every transaction query MUST filter on userId).
+ *     Metadata carries the budget-method context (budgetMethod /
+ *     bucketOrCategory / methodSpecificId) so search can be scoped to the
+ *     user's method (Gap 9; specs/ai-features.md).
+ *   • `VECTORIZE_CONTENT` (compound-content) — Sanity content (blog posts,
+ *     resources, courses). Shared across users, tier-gated at read time.
+ *     Split out so the PUBLIC unauthenticated /api/search path queries an
+ *     index that physically holds no user data — a dropped filter can no
+ *     longer expose transaction embeddings. Never write user data here.
  */
 
 import type { VectorizeMatches } from "@cloudflare/workers-types";
@@ -91,6 +96,10 @@ export interface TransactionEmbeddingInput {
   transactionId: string;
   userId: string;
   merchant: string;
+  /** Raw bank descriptor (transactions.name) — often carries tokens the
+   *  cleaned merchant loses (city, product line). Optional: absent on older
+   *  callers; the text builder skips it when it duplicates `merchant`. */
+  name?: string;
   category: string;
   /** Dollars (Plaid sign convention), matching the embedded text. */
   amount: number;
@@ -104,12 +113,28 @@ export interface TransactionEmbeddingInput {
   methodSpecificId: string | null;
 }
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
 /** The embedded text — keep stable: the gateway's 30-day embed cache and the
- *  metadata-refresh path both rely on identical text re-embedding cheaply. */
+ *  metadata-refresh path both rely on identical text re-embedding cheaply.
+ *  (v2 2026-07-14: added raw descriptor, method bucket, and human month-year
+ *  — richer semantics for common-language queries; full index re-embedded via
+ *  POST /api/jobs/vectorize-backfill the same day.) */
 function transactionEmbeddingText(t: {
-  merchant: string; category: string; amount: number; date: string;
+  merchant: string; name?: string; category: string; amount: number; date: string;
+  bucketOrCategory?: string | null;
 }): string {
-  return `${t.merchant} ${t.category} $${Math.abs(t.amount).toFixed(2)} ${t.date}`;
+  const parts = [t.merchant];
+  if (t.name && t.name.toLowerCase() !== t.merchant.toLowerCase()) parts.push(t.name);
+  parts.push(t.category);
+  if (t.bucketOrCategory && t.bucketOrCategory !== t.category) parts.push(t.bucketOrCategory);
+  parts.push(`$${Math.abs(t.amount).toFixed(2)}`, t.date);
+  const m = parseInt(t.date.slice(5, 7), 10);
+  if (m >= 1 && m <= 12) parts.push(`${MONTH_NAMES[m - 1]} ${t.date.slice(0, 4)}`);
+  return parts.join(" ");
 }
 
 /**
@@ -326,17 +351,72 @@ export interface ContentEmbeddingInput {
   tier: ContentTier;
 }
 
+/** Chunking targets (chars). ~1,100 chars ≈ 200–280 tokens — comfortably
+ *  inside bge's 512-token window even with the title prefix, so no part of a
+ *  post is invisible to the model. (Pre-chunking, `body.slice(0, 2000)` made
+ *  ~85% of a long post unsearchable — the 2026-07-14 chunking fix.) */
+const CHUNK_TARGET = 1100;
+/** Max carried-over tail sentence length between chunks (context continuity). */
+const CHUNK_OVERLAP = 180;
+/** Hard cap on chunks per document (40 × ~1.1k chars ≈ a 9k-word post). */
+const CHUNK_MAX = 40;
+/** Blind stale-tail delete width on re-index — deleteByIds on absent ids is
+ *  a no-op, so over-deleting costs nothing; a post would need to shrink by
+ *  >30 chunks in one edit to leak a stale vector. */
+const CHUNK_DELETE_TAIL = 30;
+
+/** Sentence-boundary chunker. Exported for tests. */
+export function chunkContentText(text: string, target = CHUNK_TARGET): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= target) return [clean];
+  // Hard-split pathological sentences longer than the target so the
+  // accumulator always terminates.
+  const sentences = clean.split(/(?<=[.!?])\s+/).flatMap((s) => {
+    if (s.length <= target) return [s];
+    const parts: string[] = [];
+    for (let i = 0; i < s.length; i += target) parts.push(s.slice(i, i + target));
+    return parts;
+  });
+  const chunks: string[] = [];
+  let cur = "";
+  let prevTail = "";
+  for (const s of sentences) {
+    if (cur && cur.length + s.length + 1 > target) {
+      chunks.push(cur);
+      cur = prevTail && prevTail.length <= CHUNK_OVERLAP ? `${prevTail} ${s}` : s;
+    } else {
+      cur = cur ? `${cur} ${s}` : s;
+    }
+    prevTail = s;
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, CHUNK_MAX);
+}
+
+/**
+ * Chunked upsert (2026-07-14): one vector PER CHUNK, ids `${docId}#${i}`,
+ * each embedded with the title+tags prefix so every chunk stays anchored to
+ * its topic. Metadata carries a 300-char `snippet` of the chunk so search
+ * results can show the passage that matched. Re-indexing a shorter revision
+ * blind-deletes the stale tail (and the legacy un-chunked bare-docId vector).
+ */
 export async function indexSanityContent(
   input: ContentEmbeddingInput,
   env: CompoundEnv,
 ): Promise<void> {
-  const text =
-    `${input.title}\n\n${input.tags.join(" ")}\n\n${input.body.slice(0, 2000)}`;
-  const values = await generateEmbedding(text, env);
-  await env.VECTORIZE.upsert([
-    {
-      id: input.documentId,
-      values,
+  const chunks = chunkContentText(input.body);
+  if (chunks.length === 0) chunks.push(""); // title-only doc still gets one vector
+  const texts = chunks.map((c) =>
+    `${input.title}\n\n${input.tags.join(" ")}\n\n${c}`.trim(),
+  );
+  await recordAiCalls(env, Math.ceil(texts.length / EMBED_BATCH));
+  const values = await generateEmbeddings(texts, env);
+  const index = requireContentIndex(env);
+  await index.upsert(
+    texts.map((_, i) => ({
+      id: `${input.documentId}#${i}`,
+      values: values[i]!,
       metadata: {
         type: input.type,
         title: input.title,
@@ -344,9 +424,17 @@ export async function indexSanityContent(
         tags: input.tags,
         isPremium: input.isPremium,
         tier: input.tier,
+        chunk: i,
+        snippet: (chunks[i] || input.title).slice(0, 300),
         indexedAt: new Date().toISOString(),
       },
-    },
+    })),
+  );
+  // Stale cleanup: the legacy un-chunked vector (bare docId) + tail chunks
+  // from a longer previous revision. No stored chunk-count state needed.
+  await deleteVectorsByIdChunked(index, [
+    input.documentId,
+    ...Array.from({ length: CHUNK_DELETE_TAIL }, (_, k) => `${input.documentId}#${texts.length + k}`),
   ]);
 }
 
@@ -355,7 +443,23 @@ export async function deleteSanityContent(
   env: CompoundEnv,
 ): Promise<void> {
   if (documentIds.length === 0) return;
-  await deleteVectorsByIdChunked(env.VECTORIZE, documentIds);
+  // Expand to every possible chunk id (plus the legacy bare id) — absent ids
+  // are a free no-op for deleteByIds.
+  const ids = documentIds.flatMap((d) => [
+    d,
+    ...Array.from({ length: CHUNK_MAX + CHUNK_DELETE_TAIL }, (_, i) => `${d}#${i}`),
+  ]);
+  await deleteVectorsByIdChunked(requireContentIndex(env), ids);
+}
+
+/** The public-content index (compound-content). Throws when unbound rather
+ *  than silently falling back to the transaction index — mirrors the
+ *  requirePrivateR2 pattern. Main worker only; the consumer never binds it. */
+function requireContentIndex(env: CompoundEnv): VectorizeIndex {
+  if (!env.VECTORIZE_CONTENT) {
+    throw new Error("VECTORIZE_CONTENT binding is not configured — content indexing/search requires the compound-content index (wrangler.jsonc, main worker)");
+  }
+  return env.VECTORIZE_CONTENT;
 }
 
 // ── Content search (Sanity index → tier-gated results) ───────────────────────
@@ -369,6 +473,9 @@ export interface ContentSearchResult {
   isPremium: boolean;
   tier: ContentTier;
   locked: boolean;
+  /** The best-matching chunk's text (≤300 chars) — shows WHY it matched.
+   *  Absent on legacy un-chunked vectors until the re-index completes. */
+  snippet?: string;
 }
 
 const TIER_ORDER: Record<ContentTier, number> = {
@@ -393,31 +500,102 @@ export async function searchContent(
   limit = 20,
 ): Promise<ContentSearchResult[]> {
   if (!query.trim()) return [];
+
+  // Cost guard — global daily AI-call breaker, mirroring searchTransactions.
+  // This is the only UNAUTHENTICATED ai.run path in the app (/api/search is
+  // public), so the breaker matters here most: past the daily ceiling, skip
+  // the query embedding and return no results — BlogSearch already renders
+  // that as a graceful empty state. Fail-open on unavailable KV/D1.
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_skip_content_search");
+    return [];
+  }
+  await recordAiCalls(env, 1);
+
   const values = await generateEmbedding(query, env);
 
-  const res = await env.VECTORIZE.query(values, {
-    topK: Math.min(limit, 30),
+  // The type filter is defense-in-depth on the dedicated content index
+  // (nothing else lives there) and future-proofs per-type scoping. Its
+  // metadata index exists on compound-content (created 2026-07-14, BEFORE
+  // any vectors — the metadata-index-first rule in specs/ai-features.md).
+  // topK 20 = the Vectorize ceiling with returnMetadata "all". Chunked
+  // vectors (2026-07-14) mean 20 chunk hits collapse to fewer documents —
+  // dedup below keeps each document's best-scoring chunk.
+  const res = await requireContentIndex(env).query(values, {
+    topK: 20,
     filter: { type: { $in: ["blog_post", "resource", "course"] } },
     returnMetadata: "all",
   });
 
   const userRank = TIER_ORDER[userTier] ?? 0;
 
-  return (res.matches ?? [])
-    .filter((m) => m.score > 0.6)
-    .map((m) => {
-      const contentTier = ((m.metadata?.tier as ContentTier) ?? "free");
-      const isPremium = Boolean(m.metadata?.isPremium);
-      const locked = isPremium && userRank < (TIER_ORDER[contentTier] ?? 0);
-      return {
-        documentId: m.id,
-        title: (m.metadata?.title as string) ?? "",
-        slug: (m.metadata?.slug as string) ?? "",
-        type: (m.metadata?.type as ContentType) ?? "blog_post",
-        score: m.score,
-        isPremium,
-        tier: contentTier,
-        locked,
-      };
+  // Relevance cutoff calibrated against the LIVE compound-content index
+  // (2026-07-14, 18 posts). Scores are INDEX-SIZE-SENSITIVE: on the old
+  // shared compound-embeddings index (transactions dominating) the junk
+  // ceiling was ~0.41 and keyword matches ~0.47; on the small dedicated
+  // index everything compresses upward — correct keyword matches ~0.58
+  // ("envelope" → the methods post), fully irrelevant queries top out
+  // ~0.50, full sentences 0.70+. 0.52 splits that. The original 0.6 cutoff
+  // returned zero results for exact-topic single-word searches.
+  // Re-calibrate empirically if the model changes OR the corpus grows
+  // materially; don't add the bge query-instruction prefix (tested: it
+  // lowers scores here).
+  // Dedup chunk hits to documents, keeping each doc's best-scoring chunk
+  // (ids are `${docId}#${chunk}`; legacy bare ids pass through unchanged).
+  const byDoc = new Map<string, ContentSearchResult>();
+  for (const m of res.matches ?? []) {
+    if (m.score <= 0.52) continue;
+    const docId = m.id.split("#")[0]!;
+    const prev = byDoc.get(docId);
+    if (prev && prev.score >= m.score) continue;
+    const contentTier = ((m.metadata?.tier as ContentTier) ?? "free");
+    const isPremium = Boolean(m.metadata?.isPremium);
+    byDoc.set(docId, {
+      documentId: docId,
+      title: (m.metadata?.title as string) ?? "",
+      slug: (m.metadata?.slug as string) ?? "",
+      type: (m.metadata?.type as ContentType) ?? "blog_post",
+      score: m.score,
+      isPremium,
+      tier: contentTier,
+      locked: isPremium && userRank < (TIER_ORDER[contentTier] ?? 0),
+      ...(typeof m.metadata?.snippet === "string" ? { snippet: m.metadata.snippet } : {}),
     });
+  }
+  const results = [...byDoc.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  // Best-effort rerank (order-only) — a cross-encoder pass over the doc-best
+  // snippets beats raw cosine order, especially for question-form queries.
+  // Fail-open: any model/budget issue keeps the cosine order.
+  if (results.length > 2) {
+    try {
+      if (!(await aiBudgetExhausted(env))) {
+        await recordAiCalls(env, 1);
+        // Untyped call: this workers-types version omits the reranker input's
+        // `query` property (doc comment present, property missing) — the
+        // runtime API requires it.
+        const aiRun = env.AI.run.bind(env.AI) as (m: string, i: Record<string, unknown>) => Promise<unknown>;
+        const rr = (await aiRun("@cf/baai/bge-reranker-base", {
+          query,
+          contexts: results.map((r) => ({ text: `${r.title}. ${r.snippet ?? ""}` })),
+        })) as { response?: Array<{ id: number; score: number }> };
+        if (Array.isArray(rr?.response) && rr.response.length > 0) {
+          const order = [...rr.response].sort((a, b) => b.score - a.score);
+          const seen = new Set<number>();
+          const reranked: ContentSearchResult[] = [];
+          for (const r of order) {
+            const item = results[r.id];
+            if (item && !seen.has(r.id)) { seen.add(r.id); reranked.push(item); }
+          }
+          for (let i = 0; i < results.length; i++) if (!seen.has(i)) reranked.push(results[i]!);
+          return reranked;
+        }
+      }
+    } catch (err) {
+      log.warn("content_rerank_failed", { err: String(err) });
+    }
+  }
+  return results;
 }

@@ -3,13 +3,16 @@
  *
  * Body: { query: string, limit?: number }
  *
- * Vectorize similarity search over the caller's transactions, scoped to
- * their resolved budget method (a zero-based user searching "food" gets hits
- * tagged with THEIR categories, not another method's buckets), with an
- * unfiltered fallback so unmapped/new transactions are still findable.
- * Hits are hydrated from compound-ledger in Vectorize ranking order and
- * carry the method bucket/category from the embedding metadata for the
- * result pill. Contract: specs/ai-features.md (Gap 9).
+ * Smart pipeline (2026-07-14, lib/search/transactions-smart.ts): the query is
+ * parsed into structured constraints (dates/amounts/direction — deterministic
+ * always, AI upgrade unless opted out), the exact constraints run as SQL
+ * against the ledger, the fuzzy remainder runs through Vectorize scoped to
+ * the caller's resolved budget method (with the unfiltered fallback for
+ * unmapped rows), the semantic leg is post-filtered by the constraints, and
+ * the merged set is reranked. Hits are hydrated from compound-ledger in
+ * pipeline order and carry the method bucket/category for the result pill;
+ * the response's optional `intent` echoes what was understood.
+ * Contract: specs/ai-features.md (Gap 9 + §Smart transaction search).
  *
  * User isolation: the search helper rejects empty userId and Vectorize
  * filters by metadata.userId — the authenticated session id is used, never
@@ -20,7 +23,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { searchTransactions } from "@/lib/ai/embeddings";
+import { smartTransactionSearch } from "@/lib/search/transactions-smart";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { decryptAccountMask } from "@/lib/encryption";
@@ -65,9 +68,25 @@ export async function POST(req: NextRequest) {
       resolveClientBudgetMethod(env, user.id),
     ]);
 
-    const hits = await searchTransactions(query, scope.userIds, env, { limit, method });
+    const { intent, hits } = await smartTransactionSearch(env, {
+      query,
+      userIds: scope.userIds,
+      ledgerUserId: user.id,
+      optOutUserId: user.id,
+      method,
+      limit,
+    });
+    const intentWire = {
+      semanticText:   intent.semanticText,
+      dateFrom:       intent.dateFrom,
+      dateTo:         intent.dateTo,
+      amountMinCents: intent.amountMinCents,
+      amountMaxCents: intent.amountMaxCents,
+      direction:      intent.direction,
+      source:         intent.source,
+    };
     if (hits.length === 0) {
-      return NextResponse.json({ query, method, transactions: [] } satisfies TransactionSearchResponse);
+      return NextResponse.json({ query, method, transactions: [], intent: intentWire } satisfies TransactionSearchResponse);
     }
 
     // Hydrate full rows from the ledger (vector ids are transactions.id).
@@ -140,8 +159,10 @@ export async function POST(req: NextRequest) {
           score:            h.score,
           budgetMethod:     h.budgetMethod,
           bucketOrCategory: h.bucketOrCategory,
+          source:           h.source,
         }];
       }),
+      intent: intentWire,
     };
     return NextResponse.json(body);
   } catch (err) {

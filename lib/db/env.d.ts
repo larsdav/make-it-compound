@@ -67,6 +67,13 @@ export interface CompoundEnv {
 
   // Vectorize + Workers AI
   VECTORIZE: VectorizeIndex;
+  /** PUBLIC-CONTENT index (compound-content) — blog/resources/courses only,
+   *  split from compound-embeddings 2026-07-14 so the unauthenticated
+   *  /api/search path queries an index that physically holds no user data.
+   *  Main worker only (the consumer never touches content). Optional so the
+   *  consumer's env typechecks; content functions go through
+   *  requireContentIndex() which throws when unbound. */
+  VECTORIZE_CONTENT?: VectorizeIndex;
   AI: Ai;
 
   /** Cloudflare Email Sending binding (`send_email` in wrangler.jsonc).

@@ -44,6 +44,14 @@
   [../../lib/audit-known-breaks.ts](../../lib/audit-known-breaks.ts).
 - `webhook_events` in `failed`/`dead_letter`/`received` status are never
   auto-deleted (kept for review).
+- **Edge logs (Cloudflare Logpush, 2026-07-14):** two zone Logpush jobs push
+  `http_requests` and `firewall_events` (WAF/rate-limit/bot mitigations) to the
+  private R2 bucket `compound-logs` in daily folders, retained **90 days** via
+  a bucket lifecycle rule. Field selection excludes cookies, auth headers, and
+  bodies (client IP + UA are included — security legitimate interest; see
+  [../../docs/data-retention.md](../../docs/data-retention.md)). These provide
+  the independent request-level forensic trail the D1 `audit_log` (action-level)
+  does not cover.
 
 ## 4. Application logging & scrubbing (A.8.11)
 

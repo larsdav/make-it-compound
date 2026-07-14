@@ -4,8 +4,12 @@
 
 All AI features run on **Cloudflare Workers AI** via the `env.AI` binding, routed
 through **Cloudflare AI Gateway** (`AI_GATEWAY_URL`) for caching/analytics/rate
-limiting. Semantic search uses **Cloudflare Vectorize** (`compound-embeddings`
-index, 768-dim BGE). AI is always an enhancement, never on a critical path.
+limiting. Semantic search uses **Cloudflare Vectorize** — TWO indexes since
+2026-07-14 (both 768-dim BGE): `compound-embeddings` (`VECTORIZE`, transactions
+only, per-user) and `compound-content` (`VECTORIZE_CONTENT`, main worker only,
+Sanity blog/resources/courses — split out so the PUBLIC unauthenticated
+`/api/search` path queries an index that physically holds no user data). AI is
+always an enhancement, never on a critical path.
 
 The CLAUDE.md "AI Features" table + [docs/ai-usage.md](../docs/ai-usage.md) are the
 authoritative list of wired calls. This spec captures the invariants that keep
@@ -45,6 +49,21 @@ them safe and cheap.
   filter is the only thing separating users. Pinned by behavioral tests
   (`__tests__/lib/ai/embeddings.test.ts`) asserting every query carries the
   filter and opted-out ids are dropped pre-query (audit 2026-07-01 AI-2).
+  Since the 2026-07-14 index split this holds with NO exceptions: content
+  search moved to `VECTORIZE_CONTENT` (compound-content), so a query on
+  `VECTORIZE` without a userId filter is always a defect.
+- **Metadata filters only match vectors covered by a METADATA INDEX
+  (2026-07-14 incident).** Vectorize v2 filtered queries return ZERO matches
+  for properties without a `create-metadata-index` — and vectors upserted
+  BEFORE an index existed stay unfilterable until re-upserted. The account had
+  no metadata indexes at all, so every filtered query (transaction search on
+  `userId`, content search on `type`) silently returned empty since launch.
+  Indexes on `userId` + `type` created 2026-07-14 (`wrangler vectorize
+  list-metadata-index compound-embeddings` to verify); content re-upserted
+  same day; transactions re-upserted by the nightly `vectorize-backfill` cron
+  (its KV completion flag was reset — ~500 txns/night until done). Filtering
+  on ANY new metadata property requires creating its index FIRST, then
+  re-upserting existing vectors — a filter alone is a review defect.
 - **Account deletion purges the user's transaction embeddings.** The
   `delete-ai-embeddings` workflow step collects the user's transaction ids
   before the D1 wipe and calls `deleteTransactionEmbeddings` (best-effort —
@@ -77,6 +96,34 @@ them safe and cheap.
   (commit 45d44bb3) while the docs still listed it live; it was rebuilt
   method-aware 2026-06-11 — vectors from the gap window are restored by the
   backfill cron.
+- **Smart transaction search pipeline (2026-07-14,
+  [lib/search/transactions-smart.ts](../lib/search/transactions-smart.ts)).**
+  Both search routes run the query through intent parsing FIRST — transaction
+  queries are mostly filters in disguise, and embeddings are terrible at
+  numbers/dates/negation:
+  - `parseTxnQueryDeterministic` ([lib/search/txn-query-intent.ts](../lib/search/txn-query-intent.ts))
+    extracts date ranges / amount bounds (ABSOLUTE cents) / direction
+    (Plaid sign: positive amount = money out) / merchant tokens — always
+    runs, zero cost, and is the full experience for AI-opted-out users.
+  - `parseTxnQueryAi` upgrades the parse via `llama-3.1-8b-instruct-fast`
+    under `withAiBudget` (feature `txn_search_intent`) — only the QUERY
+    string reaches the model, but callers still skip it for opted-out users;
+    any failure falls back to the deterministic parse.
+  - The EXACT leg runs the constraints + keyword LIKE as ledger SQL (source
+    of truth for numbers/dates; hits carry pinned `score: 1`); the SEMANTIC
+    leg sends only the fuzzy remainder to `searchTransactions` and is
+    POST-FILTERED by the constraints (`hitMatchesIntent`). Merge order:
+    semantic first, exact extras by recency (`mergeLegs`).
+  - Best-effort RERANK via `@cf/baai/bge-reranker-base`
+    (`txn_search_rerank`) — order-only, opt-out-gated (it sees transaction
+    text), fail-open to merge order.
+  - Wire contract: response gains optional `intent` + per-hit
+    `source: semantic|exact|both` (`transactionSearchIntentSchema` — additive,
+    older mobile builds unaffected). The coach mirror gates ALL model calls on
+    the CLIENT's opt-out (the client's data is what reaches the models).
+  - The embedded text is v2 as of 2026-07-14 (raw descriptor + method bucket
+    + human month-year); full index re-embedded same day via
+    `POST /api/jobs/vectorize-backfill`.
 - **Every AI call has a deterministic fallback.** An AI call MUST NEVER block page
   render or a critical path. On model failure, show a templated message.
   - **Batch categorization retries once uncached, then degrades quietly.**
@@ -203,8 +250,56 @@ them safe and cheap.
 | Ask Compound — classify | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 (`lib/ai/ask.ts`) | KV 1h per sha256(question + sorted category names) |
 | Ask Compound — answer | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile `ask.tsx` | No (per-user gated) |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | "Smart matches" panel on `/app/transactions` (`POST /api/app/transactions/search`) + coach mirror (`POST /api/coach/clients/[id]/transactions/search`) | Vectorize index; embed text gateway-cached 30d |
-| Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
+| Sanity content search | `bge-base-en-v1.5` + Vectorize | Blog search box on `/blog` (`GET /api/search` — PUBLIC, no auth; 60/min/IP KV rate limit + 200-char query cap) | Vectorize index; query embed gateway-cached 30d |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
+
+**Content-search specifics (2026-07-14):** content lives in its own
+`compound-content` index (`VECTORIZE_CONTENT`, main worker only; helper
+`requireContentIndex` throws when unbound — never fall back to the
+transaction index, and never write user data to the content index).
+`searchContent` runs under the AI budget breaker like every other surface
+(it is the only UNAUTHENTICATED `ai.run` path — past the daily ceiling it
+returns `[]`, which `BlogSearch` renders as a graceful empty state). The
+relevance cutoff is `score > 0.52` with the route capping results at 8 —
+calibrated empirically against the live compound-content index (correct
+keyword matches ~0.58, e.g. "envelope" → the budgeting-methods post;
+irrelevant queries top out ~0.50; full sentences 0.70+, where broad queries
+score nearly the whole corpus above any floor — hence the topK cap). Scores
+are INDEX-SIZE-SENSITIVE (the same query scored ~0.47/0.41 on the big shared
+index pre-split) — re-calibrate on any embedding-model change or material
+corpus growth; the bge query-instruction prefix was tested and REJECTED (it
+lowers scores for this corpus — don't add it). The original 0.6 cutoff
+returned zero results for exact-topic single-word searches. Migration note:
+the 18 pre-split content vectors were copied verbatim into compound-content
+on 2026-07-14; their stale twins in compound-embeddings served the
+PRE-deploy worker and were deleted the same day (mutation 4a7a2c9f).
+
+**Content chunking + snippets + answers (2026-07-14, same-day follow-up):**
+- **Chunked vectors:** `indexSanityContent` embeds one vector PER ~1.1k-char
+  chunk (`chunkContentText`, sentence-boundary, one-sentence overlap, ≤40
+  chunks/doc; ids `${docId}#${i}`, each chunk prefixed with title+tags) —
+  pre-chunking, `body.slice(0, 2000)` made ~85% of a long post unsearchable.
+  Re-index blind-deletes the stale tail + the legacy bare-docId vector;
+  `deleteSanityContent` expands to all possible chunk ids (absent-id deletes
+  are free). Pinned by `__tests__/lib/ai/content-chunking.test.ts`.
+- **`searchContent`** dedups chunk hits to documents (best chunk wins),
+  carries the winning chunk's ≤300-char `snippet` (shows WHY it matched),
+  and reranks doc-best results via `@cf/baai/bge-reranker-base`
+  (order-only, budget-guarded, fail-open to cosine order).
+- **`POST /api/search/answer`** — public "ask the blog" RAG: top snippets →
+  `llama-3.1-8b-instruct-fast` grounded-ONLY answer (≤110 words, plain text,
+  `NOT_COVERED` sentinel → `answer: null`; reject-guard on runaway/AI-isms),
+  sources limited to the caller's tier (shared `resolveContentTier`,
+  [lib/search/content-tier.ts](../lib/search/content-tier.ts)). Guards:
+  10/min/IP KV rate limit, 24h KV answer cache
+  (`blog_answer:<tier>:<sha256>`), `withAiBudget("blog_answer")` → null
+  answer. UI: BlogSearch fires it ONLY on Enter / the Ask button — never per
+  keystroke.
+- **Query mining:** every `/api/search` call writes the
+  `marketing.content_search` metric (label1 = query ≤64 chars, value2 =
+  result count — value2=0 rows are the content-gap pipeline); the answer
+  route writes `marketing.blog_answer`. Anonymous marketing surface — no
+  user id is ever attached.
 
 ## Method-aware summaries (`lib/ai/summaries/` — Sprint 3)
 

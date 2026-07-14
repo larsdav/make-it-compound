@@ -2402,3 +2402,15 @@ would not stick — app.json is the durable site).
   55/56 upgrade (fixed lib versions need RN ≥ 0.84). Low-severity advisory,
   not a blocker. Same for "upgrade to AGP 9.0": AGP (currently 8.11) is
   pinned by the Expo/RN gradle plugin and not independently upgradable.
+
+## 2026-07-14 — smart transaction search (server-side; no mobile change required)
+
+`POST /api/app/transactions/search` (+ the coach mirror) now runs the smart
+pipeline (intent parse → exact SQL leg + semantic leg → rerank;
+specs/ai-features.md §Smart transaction search). Mobile keeps working
+unchanged — the response additions are **additive/optional** (`intent` object
++ per-hit `source`), so older builds parse fine and results simply get
+better. **Deferred mobile nicety (not built):** rendering the parsed-intent
+chips ("June · over $50") above search results from `response.intent`, and
+an "exact match" vs "related" section split from `hit.source`. Web hasn't
+built these either — build together when the search UI next gets touched.

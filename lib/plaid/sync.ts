@@ -816,6 +816,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           transactionId: id,
           userId,
           merchant: cat?.merchantName ?? t.merchant_name ?? t.name,
+          name: t.name,
           category: cat?.category ?? "Other",
           amount: t.amount,
           date: t.date,

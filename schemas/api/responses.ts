@@ -1297,13 +1297,31 @@ export const transactionSearchResultSchema = z.object({
   notes:        z.string().nullable(),
   category:     z.object({ name: z.string(), icon: z.string(), color: z.string() }).nullable(),
   account:      z.object({ name: z.string(), mask: z.string().nullable() }).nullable(),
-  /** Vectorize similarity score (0–1, higher = closer). */
+  /** Vectorize similarity score (0–1, higher = closer). Exact-leg hits
+   *  (constraint-verified SQL matches, 2026-07-14) are pinned to 1. */
   score:        z.number(),
   /** The budget method the hit was indexed under — null for unmapped /
    *  pre-method rows. Drives the method pill. */
   budgetMethod:     budgetMethodSchema.nullable().optional(),
   /** The method bucket/category name from the embedding metadata. */
   bucketOrCategory: z.string().nullable().optional(),
+  /** Which search leg produced the hit (2026-07-14 smart pipeline):
+   *  semantic = Vectorize, exact = constraint/keyword SQL, both. Absent =
+   *  older server. */
+  source: z.enum(["semantic", "exact", "both"]).optional(),
+});
+
+/** What the smart pipeline understood from the query (2026-07-14) — lets
+ *  clients render "June · over $50" chips. All bounds inclusive; amounts are
+ *  ABSOLUTE cents (direction carries the sign). Absent = older server. */
+export const transactionSearchIntentSchema = z.object({
+  semanticText:   z.string(),
+  dateFrom:       z.string().nullable(),
+  dateTo:         z.string().nullable(),
+  amountMinCents: z.number().int().nullable(),
+  amountMaxCents: z.number().int().nullable(),
+  direction:      z.enum(["spend", "income"]).nullable(),
+  source:         z.enum(["deterministic", "ai"]),
 });
 
 /** POST /api/app/transactions/search */
@@ -1313,6 +1331,7 @@ export const transactionSearchResponseSchema = z.object({
    *  setup → unscoped search). */
   method:       budgetMethodSchema.nullable(),
   transactions: z.array(transactionSearchResultSchema),
+  intent:       transactionSearchIntentSchema.optional(),
 });
 
 // ── Budget methods (Sprint 5: customer-initiated method change) ─────────────

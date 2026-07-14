@@ -159,6 +159,15 @@
 			"binding": "VECTORIZE",
 			"index_name": "compound-embeddings",
 			"remote": true
+		},
+		{
+			// PUBLIC-CONTENT index (blog/resources/courses) — split from
+			// compound-embeddings 2026-07-14 so the unauthenticated /api/search
+			// path queries an index that physically holds no user data.
+			// Main worker only (Sanity webhook writes, /api/search reads).
+			"binding": "VECTORIZE_CONTENT",
+			"index_name": "compound-content",
+			"remote": true
 		}
 	],
 	"ai": {
@@ -504,7 +513,10 @@
 				{ "binding": "R2_PRIVATE", "bucket_name": "compound-private-dev" }
 			],
 			"vectorize": [
-				{ "binding": "VECTORIZE", "index_name": "compound-embeddings", "remote": true }
+				{ "binding": "VECTORIZE", "index_name": "compound-embeddings", "remote": true },
+				// Public-content index — same account-level index as prod (content
+				// is public marketing data; no per-env isolation needed).
+				{ "binding": "VECTORIZE_CONTENT", "index_name": "compound-content", "remote": true }
 			],
 			"ai": {
 				"binding": "AI",

@@ -3,7 +3,16 @@ import Link from "next/link";
 import Image from "next/image";
 import PageHero from "@/components/layout/PageHero";
 import Avatar from "@/components/ui/Avatar";
-import { client, urlFor } from "@/lib/sanity";
+import BlogSearch from "@/components/marketing/BlogSearch";
+import BlogPostGrid from "@/components/marketing/BlogPostGrid";
+import { CategoryTag, PostImagePlaceholder, formatPostDate } from "@/components/marketing/BlogCard";
+import {
+  fetchBlogPosts,
+  fetchBlogPostCount,
+  fetchBlogPostRefs,
+  BLOG_PAGE_SIZE,
+} from "@/lib/blog/posts";
+import { urlFor } from "@/lib/sanity";
 import Heading from "@/components/ui/Heading";
 import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
@@ -17,75 +26,19 @@ export const metadata: Metadata = {
 
 export const revalidate = 3600;
 
-interface Category {
-  title: string;
-}
-
-interface Author {
-  name: string;
-  image: { asset: { _ref: string } } | null;
-}
-
-interface Post {
-  _id: string;
-  title: string;
-  slug: { current: string };
-  publishedAt: string | null;
-  excerpt: string | null;
-  mainImage: { asset: { _ref: string }; alt?: string } | null;
-  categories: Category[] | null;
-  author: Author | null;
-}
-
-async function getPosts(): Promise<Post[]> {
-  if (!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || process.env.NEXT_PUBLIC_SANITY_PROJECT_ID === "placeholder") {
-    return [];
-  }
-  return client.fetch(
-    `*[_type == "post"] | order(publishedAt desc) {
-      _id,
-      title,
-      slug,
-      publishedAt,
-      excerpt,
-      mainImage,
-      "categories": categories[]->{ title },
-      "author": author->{ name, image }
-    }`,
-    {},
-    { cache: 'force-cache' }
-  );
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
-
-function CategoryTag({ title }: { title: string }) {
-  return (
-    <span className="inline-block bg-brand-gold/15 text-brand-black text-xs font-bold px-2.5 py-1 rounded-full">
-      {title}
-    </span>
-  );
-}
-
-function PostImagePlaceholder() {
-  return (
-    <div className="w-full h-full bg-brand-green-light flex items-center justify-center">
-      <svg className="w-10 h-10 text-brand-green/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-      </svg>
-    </div>
-  );
-}
-
 export default async function Blog() {
-  const posts = await getPosts();
-  const [featured, ...rest] = posts as [typeof posts[0], ...typeof posts];
+  // First page (featured + BLOG_PAGE_SIZE grid cards) is server-rendered for
+  // SEO + instant paint; the grid loads further pages on scroll via
+  // /api/blog/posts. The count is the client's exact stop condition, and the
+  // refs list keeps the Blog JSON-LD complete across all posts.
+  const [firstPage, total, refs] = await Promise.all([
+    fetchBlogPosts(0, 1 + BLOG_PAGE_SIZE),
+    fetchBlogPostCount(),
+    fetchBlogPostRefs(),
+  ]);
+
+  const featured = firstPage[0];
+  const gridPosts = firstPage.slice(1);
 
   const blogLd = {
     "@context": "https://schema.org",
@@ -97,7 +50,7 @@ export default async function Blog() {
       name: "Make It Compound",
       url: SITE_URL,
     },
-    blogPost: posts.map((p) => ({
+    blogPost: refs.map((p) => ({
       "@type": "BlogPosting",
       headline: p.title,
       url: `${SITE_URL}/blog/${p.slug.current}`,
@@ -118,7 +71,7 @@ export default async function Blog() {
       <div className="bg-brand-cream">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
 
-          {posts.length === 0 ? (
+          {!featured ? (
             <div className="text-center py-24 max-w-md mx-auto">
               <Heading level={2} as="p" className="mb-3">New posts coming soon.</Heading>
               <p className="text-gray-500 leading-relaxed">
@@ -127,6 +80,9 @@ export default async function Blog() {
             </div>
           ) : (
             <>
+              {/* ── Semantic search (Vectorize via /api/search) ── */}
+              <BlogSearch />
+
               {/* ── Featured post ── */}
               <Link
                 href={`/blog/${featured.slug.current}`}
@@ -179,7 +135,7 @@ export default async function Blog() {
                         )}
                         {featured.publishedAt && (
                           <p className="text-xs text-gray-400">
-                            {formatDate(featured.publishedAt)}
+                            {formatPostDate(featured.publishedAt)}
                           </p>
                         )}
                       </div>
@@ -188,62 +144,13 @@ export default async function Blog() {
                 </div>
               </Link>
 
-              {/* ── Post grid ── */}
-              {rest.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {rest.map(({ _id, title, slug, publishedAt, excerpt, mainImage, categories, author }) => (
-                    <Link
-                      key={_id}
-                      href={`/blog/${slug.current}`}
-                      className="group block bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col"
-                    >
-                      {/* Cover */}
-                      <div className="relative aspect-[16/9]">
-                        {mainImage ? (
-                          <Image
-                            src={urlFor(mainImage).width(600).height(338).auto("format").quality(80).url()}
-                            alt={mainImage.alt ?? title}
-                            fill
-                            sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <PostImagePlaceholder />
-                        )}
-                      </div>
-
-                      {/* Content */}
-                      <div className="p-6 flex flex-col flex-1">
-                        <div className="flex items-center gap-2 mb-3">
-                          {categories?.[0] && (
-                            <CategoryTag title={categories[0].title} />
-                          )}
-                          {publishedAt && (
-                            <span className="text-xs text-gray-400">
-                              {formatDate(publishedAt)}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="font-bold text-brand-black leading-snug mb-2 group-hover:text-brand-green transition-colors">
-                          {title}
-                        </h3>
-                        {excerpt && (
-                          <p className="text-sm text-gray-600 leading-relaxed line-clamp-3 flex-1 mb-4">
-                            {excerpt}
-                          </p>
-                        )}
-                        {author && (
-                          <div className="flex items-center gap-2 mt-auto pt-4 border-t border-stone-100">
-                            <Avatar name={author.name} size="sm" />
-                            <span className="text-xs font-medium text-gray-500">
-                              {author.name}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+              {/* ── Post grid (infinite scroll via /api/blog/posts) ── */}
+              {gridPosts.length > 0 && (
+                <BlogPostGrid
+                  initialPosts={gridPosts}
+                  nextOffset={1 + gridPosts.length}
+                  total={total}
+                />
               )}
             </>
           )}

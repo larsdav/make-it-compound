@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 export interface AttentionItem {
@@ -15,14 +15,20 @@ export interface AttentionItem {
    */
   forceVisible?: boolean;
   /**
-   * Set when the caller already knows (server-side) whether this item
-   * renders any content — true = definitely non-empty, false = definitely
-   * empty. When set, this item is trusted outright and skips the DOM
-   * measurement pass entirely, so there's no hydration flash for it even on
-   * the very first render. Omit only when the caller genuinely can't tell
-   * ahead of time (currently just SuggestedTransfersCard, which fetches its
-   * own data client-side) — those items fall back to the
-   * measure-before-paint behavior described below.
+   * The server's best guess at whether this item renders content: true =
+   * the caller only includes it once it knows (server-side) the item is
+   * non-empty, false = definitely empty. Used as the OPTIMISTIC first-paint
+   * value so a page whose banners are all server-known collapses to its
+   * final layout on the very first render (no stacked hydration flash).
+   *
+   * It is only a hint, not a guarantee: an item can be server-known
+   * non-empty yet render `null` on the client (e.g. SuggestionBanner, whose
+   * per-(merchant,category) dismissal lives in localStorage the server can't
+   * see; or a ProactiveHint dismissed in-session). After mount we therefore
+   * reconcile every item against its actual rendered DOM — see below — so
+   * `known` never permanently over- or under-counts. Omit when the caller
+   * genuinely can't tell ahead of time (e.g. an item that fetches its own
+   * data client-side); it then simply starts empty and fills in on measure.
    */
   known?: boolean;
 }
@@ -35,65 +41,79 @@ export interface AttentionItem {
  * with the rest tucked behind a "+N more suggestions" toggle. `items` must
  * already be in priority order.
  *
- * Detection: most items' visibility is decided server-side (the caller only
- * includes them in `items` when their own render condition holds, and passes
- * `known: true`) — those are trusted immediately, no DOM measurement, no
- * hydration flash, first paint already correct. Only items whose emptiness
- * genuinely can't be known ahead of time (`known` omitted — currently just
- * SuggestedTransfersCard, which fetches its own data client-side) fall back
- * to a `useLayoutEffect` measurement of their wrapper's `childElementCount`
- * (before the browser paints). Before that first measurement of any unknown
- * items (initial paint / no-JS), every item — known and unknown alike —
- * renders stacked, as it did before this consolidation: a brief, harmless
- * progressive-enhancement flash rather than a functional regression. When
- * every item is `known` (or there are no items), there is nothing to measure
- * and the stack collapses to its final layout on the very first render.
+ * Detection is a two-step: `known` (above) seeds the OPTIMISTIC first paint
+ * so server-known banners land collapsed with no hydration flash, then a
+ * `useLayoutEffect` measures each wrapper's `childElementCount` (before the
+ * browser paints) and a `MutationObserver` keeps that measurement live for
+ * the component's lifetime. The observer is what makes the count honest even
+ * when a child flips its content AFTER hydration — SuggestionBanner reading
+ * its localStorage dismissal via `useSyncExternalStore`, a ProactiveHint
+ * dismissed in-session, SmartSearchResults streaming its results in — none
+ * of which a one-shot measurement (or a static `known` flag) could catch.
+ * The prior version trusted `known` outright and so showed a phantom
+ * "+1 more suggestion" whose expansion revealed nothing whenever a
+ * server-known banner had been dismissed client-side.
  */
 export default function AttentionStack({ items }: { items: AttentionItem[] }) {
   const refs = useRef<Record<string, HTMLDivElement | null>>({});
-  const unknownItems = items.filter((it) => it.known === undefined);
-  // Nothing left to measure (every item already tells us known/unknown up
-  // front) — skip the measurement pass and its first-paint flash entirely.
-  const [measured, setMeasured] = useState(unknownItems.length === 0);
-  const [measuredNonEmptyKeys, setMeasuredNonEmptyKeys] = useState<Set<string>>(new Set());
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // Seed from `known` so the first (server) paint is already collapsed for
+  // the common all-known case; the layout effect below replaces this with a
+  // real DOM measurement on mount and keeps it current thereafter.
+  const [nonEmptyKeys, setNonEmptyKeys] = useState<Set<string>>(() => {
+    const s = new Set<string>();
+    for (const it of items) if (it.known === true) s.add(it.key);
+    return s;
+  });
+
+  const itemsSig = items.map((it) => it.key).join("|");
+
+  const measure = useCallback(() => {
+    setNonEmptyKeys((prev) => {
+      const next = new Set<string>();
+      for (const it of items) {
+        const el = refs.current[it.key];
+        // Real content present? A wrapper renders exactly one child element
+        // when its item is non-empty, and zero children when the item
+        // returned null — the same heuristic the visible/rest split uses.
+        if (el) {
+          if (el.childElementCount > 0) next.add(it.key);
+        } else if (it.known === true) {
+          // No wrapper attached yet (shouldn't happen post-mount) — trust the
+          // server hint rather than momentarily dropping the item.
+          next.add(it.key);
+        }
+      }
+      if (prev.size === next.size && [...next].every((k) => prev.has(k))) return prev;
+      return next;
+    });
+    // Re-measure whenever the item set/order changes (filters change which
+    // banners are eligible).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsSig]);
 
   useLayoutEffect(() => {
-    if (unknownItems.length === 0) return;
-    const set = new Set<string>();
-    for (const it of unknownItems) {
-      const el = refs.current[it.key];
-      if (el && el.childElementCount > 0) set.add(it.key);
-    }
     // DOM measurement before paint is the documented useLayoutEffect
     // exception to set-state-in-effect (react.dev: measure layout, then
     // re-render) — the measured collapse must land in the same paint as the
-    // stacked first render or every banner visibly flashes then disappears.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMeasuredNonEmptyKeys(set);
-    setMeasured(true);
-    // Re-measure whenever the unknown-item set/order changes (e.g. filters
-    // change which banners are eligible).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unknownItems.map((it) => it.key).join("|")]);
+    // first render or every banner visibly flashes then disappears.
+    measure();
+    const el = containerRef.current;
+    if (!el || typeof MutationObserver === "undefined") return;
+    // A child can flip null↔content after hydration (localStorage-driven
+    // dismissal, in-session dismiss, streamed search results). Watch the
+    // subtree so the count/visibility follow — childList only, so our own
+    // `hidden` attribute toggles don't re-trigger it (no loop).
+    const obs = new MutationObserver(() => measure());
+    obs.observe(el, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, [measure]);
 
   if (items.length === 0) return null;
 
   const setRef = (key: string) => (el: HTMLDivElement | null) => { refs.current[key] = el; };
-  // known:true is trusted outright; known:false is trusted empty outright;
-  // known:undefined falls back to the measured result (only meaningful once
-  // `measured` is true).
-  const isNonEmpty = (it: AttentionItem) => it.known ?? measuredNonEmptyKeys.has(it.key);
-
-  if (!measured) {
-    return (
-      <div className="space-y-3">
-        {items.map((it) => (
-          <div key={it.key} ref={setRef(it.key)}>{it.node}</div>
-        ))}
-      </div>
-    );
-  }
+  const isNonEmpty = (it: AttentionItem) => nonEmptyKeys.has(it.key);
 
   const forced = items.find((it) => it.forceVisible);
   const visibleKey = forced ? forced.key : items.find((it) => isNonEmpty(it))?.key;
@@ -101,9 +121,11 @@ export default function AttentionStack({ items }: { items: AttentionItem[] }) {
   const restNonEmptyCount = restItems.filter((it) => isNonEmpty(it)).length;
 
   return (
-    <div className={visibleKey || restNonEmptyCount > 0 ? "space-y-2" : "hidden"}>
+    <div ref={containerRef} className={visibleKey || restNonEmptyCount > 0 ? "space-y-2" : "hidden"}>
       {items.map((it) => {
-        const isVisible = it.key === visibleKey || (expanded && restItems.some((r) => r.key === it.key));
+        const isVisible =
+          it.key === visibleKey ||
+          (expanded && it.key !== visibleKey && isNonEmpty(it));
         return (
           <div key={it.key} ref={setRef(it.key)} hidden={!isVisible}>
             {it.node}

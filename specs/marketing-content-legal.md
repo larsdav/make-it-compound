@@ -57,11 +57,27 @@ are the secondary self-serve path.
     vars MUST live in the committed `.env.build.{prod,dev}` files, not only
     wrangler.jsonc — `NEXT_PUBLIC_*` is statically inlined at `next build`, so
     a runtime-only var compiles to `undefined`. The data guards in
-    `app/(main)/blog/page.tsx` (`getPosts`) and `app/thank-you/page.tsx` then
+    `app/(main)/blog/page.tsx` and `app/thank-you/page.tsx` then
     short-circuit to `[]` and the ISR prerender bakes an EMPTY `/blog` into
     every deploy (posts silently vanished sitewide; `/blog/[slug]` survived
     only via the hardcoded fallback project id in `lib/sanity.ts`). Guarded by
     `__tests__/build-env.test.ts`.
+  - **`/blog` list is paginated (infinite scroll, 2026-07-14).** The ISR page
+    server-renders the featured post + the first `BLOG_PAGE_SIZE` (12) grid
+    cards for SEO/instant paint; the grid (`components/marketing/BlogPostGrid`,
+    client) fetches further pages from `GET /api/blog/posts?offset&limit` as an
+    `IntersectionObserver` sentinel nears the viewport, appending into the same
+    grid. Shared projection/fetch in `lib/blog/posts.ts` (used by BOTH the page
+    and the route — never re-query posts with a divergent projection). The
+    route is public + unauthenticated (public content, edge-cached
+    `s-maxage=3600`, no model call so no rate limit), and clamps its query
+    params via `blogPageRange` before the GROQ slice. Degrades to a "Load more"
+    button (also the error-retry) with no observer/JS; the sentinel unmounts at
+    the last post so the footer stays reachable. The `Blog` JSON-LD still lists
+    EVERY post via the lightweight `fetchBlogPostRefs`, not just page one. This
+    is a marketing-only surface — web-only by design, no mobile mirror, and the
+    route is NOT a consumer Server-Action mirror so the REST-parity rule
+    doesn't apply.
 - **The home page section order is fixed** (coach-first, as of 2026-07-10 — the
   Individuals band moved before the Final CTA and collapsed to a single-CTA
   teaser so the page ends on the primary coach CTA, not a demoted secondary
@@ -176,7 +192,7 @@ surfaced it for branded queries while prod was absent).
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.
 
-## Live-chat widget (HubSpot, 2026-07-13)
+## Live-chat widget (HubSpot, 2026-07-13; facade 2026-07-14)
 
 `components/marketing/HubSpotChat.tsx` mounts the HubSpot Conversations
 widget (portal `NEXT_PUBLIC_HUBSPOT_PORTAL_ID`, na2 hublet) on exactly four
@@ -189,8 +205,19 @@ high-intent marketing pages: the homepage, `/pricing`, `/contact`, and
   there would link app identities to HubSpot contacts (fresh privacy review
   required) and trigger the web↔mobile parity rule. Marketing site is
   web-only by design — no mobile mirror.
-- **Loads `lazyOnload`** (browser idle after load) — no literal script tag
-  needed; nothing greps the raw HTML for it, unlike the Paddle snippet.
+- **Click-to-load facade (2026-07-14, replaced the `lazyOnload` loader).**
+  The page renders only a static brand-styled launcher button; the
+  hs-scripts loader (and its chained secondary scripts) is injected on FIRST
+  CLICK, then the widget opens (`widget.load({ widgetOpen: true })` via
+  `hsConversationsOnReady`) and the facade unmounts. Visitors who never
+  click load zero HubSpot bytes — including HubSpot page-view/contact
+  tracking, a DELIBERATE tradeoff (chat is the only thing these pages use
+  HubSpot for; don't "fix" the missing analytics by restoring an eager
+  loader). `loadImmediately: false` prevents a double launcher; on SPA
+  navigation after a load, the mount effect detects the injected loader and
+  the facade stands down (HubSpot's own launcher persists). Still no literal
+  script tag in the HTML — nothing greps the raw HTML for it, unlike the
+  Paddle snippet.
 - **Unset portal id = widget off** — the per-env kill switch. The var is
   build-time-inlined, so it lives in `.env.build.{prod,dev}` AND
   wrangler.jsonc (guarded by `__tests__/build-env.test.ts`).
@@ -408,6 +435,22 @@ a separate path for signed-in users (`/api/notifications/preferences` →
     posts never indexed.
 - Studio at `/studio` (dev only). Sanity Studio bundles (~4 MB) never hit a
   production user route.
+- **Blog search + ask (2026-07-14).** `components/marketing/BlogSearch.tsx` on
+  `/blog`: debounced chunk-level semantic search (`GET /api/search` — results
+  show the matching passage snippet) plus an explicit-trigger "Ask" answer
+  (`POST /api/search/answer`, Enter/button only — never per keystroke).
+  Light-only, skeleton loading states, every failure degrades to the
+  browsable post grid. Pipeline contract: [specs/ai-features.md](ai-features.md)
+  §Content chunking + snippets + answers.
+- **Branded edge error pages (2026-07-14).** Cloudflare zone Custom Pages
+  `500_errors` + `1000_errors` are `customized`, snapshotted from
+  `public/errors/500.html` / `public/errors/1000.html` — fully self-contained
+  (inline brand CSS + inline logo SVG; NO external fetches, the pages must
+  render when the worker is down) with the required `::CLOUDFLARE_ERROR_*_BOX::`
+  token and a status-page link. Editing the files does NOT update the live
+  pages — Cloudflare stores a snapshot; re-PUT the zone custom_pages entries
+  (or re-save in dash → Custom Pages) after a deploy to re-snapshot.
+  Challenge/block page types remain Cloudflare-default.
 
 ## Legal acceptance flow
 

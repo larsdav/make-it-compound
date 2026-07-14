@@ -45,25 +45,30 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.sanity" });
 
+// Every projected field is `.nullish()`, not `.optional()`: a GROQ projection
+// emits `"field": null` for attributes the document doesn't have (e.g. `tags`
+// — postType has no such field), and `.optional()` REJECTS null, which made
+// the whole payload parse as invalid_body and silently skip indexing AND
+// revalidation (found during the 2026-07-14 backfill: 18/18 posts rejected).
 const portableTextBlockSchema = z.object({
   _type:    z.string(),
-  children: z.array(z.object({ text: z.string().optional() })).optional(),
+  children: z.array(z.object({ text: z.string().nullish() })).nullish(),
 });
 
 const sanityWebhookSchema = z.object({
-  _type:     z.string().optional(),
-  _id:       z.string().optional(),
-  operation: z.enum(["create", "update", "delete"]).optional(),
+  _type:     z.string().nullish(),
+  _id:       z.string().nullish(),
+  operation: z.enum(["create", "update", "delete"]).nullish(),
   result: z.object({
-    _id:       z.string().optional(),
-    _type:     z.string().optional(),
-    title:     z.string().max(500).optional(),
-    slug:      z.object({ current: z.string().max(500).optional() }).optional(),
-    body:      z.union([z.string(), z.array(portableTextBlockSchema)]).optional(),
-    tags:      z.array(z.string().max(200)).max(100).optional(),
-    isPremium: z.boolean().optional(),
-    tier:      z.enum(["free", "subscriber", "coach", "admin"]).optional(),
-  }).optional(),
+    _id:       z.string().nullish(),
+    _type:     z.string().nullish(),
+    title:     z.string().max(500).nullish(),
+    slug:      z.object({ current: z.string().max(500).nullish() }).nullish(),
+    body:      z.union([z.string(), z.array(portableTextBlockSchema)]).nullish(),
+    tags:      z.array(z.string().max(200)).max(100).nullish(),
+    isPremium: z.boolean().nullish(),
+    tier:      z.enum(["free", "subscriber", "coach", "admin"]).nullish(),
+  }).nullish(),
 });
 
 type PortableTextBlock = z.infer<typeof portableTextBlockSchema>;

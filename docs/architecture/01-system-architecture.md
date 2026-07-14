@@ -36,7 +36,7 @@ flowchart TB
         D1[("6× D1 SQLite<br/>core · ledger · audit ·<br/>sessions · cache · notifs")]
         KV[("KV_CACHE<br/>profile/categories/dashboard/…")]
         R2[("R2<br/>compound-files + OpenNext cache")]
-        VEC[("Vectorize<br/>compound-embeddings")]
+        VEC[("Vectorize<br/>compound-embeddings (txns) ·<br/>compound-content (blog)")]
         AI["Workers AI<br/>(via AI Gateway)"]
         Q[["5 Queues + DLQ<br/>plaid·billing·email·fanout·sync-trigger"]]
     end

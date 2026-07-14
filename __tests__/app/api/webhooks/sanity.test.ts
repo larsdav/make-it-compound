@@ -116,6 +116,31 @@ describe("POST /api/webhooks/sanity", () => {
     expect(revalidatePath).not.toHaveBeenCalledWith(expect.stringContaining(".."));
   });
 
+  it("tolerates GROQ nulls for missing projected fields (the 2026-07-14 backfill bug)", async () => {
+    // A GROQ projection emits `"field": null` for attributes the document
+    // doesn't have — postType has no `tags`, so REAL deliveries carry
+    // tags: null. This must parse (index with empty tags), never invalid_body.
+    const payload = {
+      _type: "post",
+      _id: "doc-2",
+      operation: "update" as const,
+      result: {
+        _id: "doc-2", _type: "post", title: "T",
+        slug: { current: "t" }, body: null, tags: null,
+        isPremium: null, tier: null,
+      },
+    };
+    const res = await POST(makeReq(payload));
+    const json = (await res.json()) as { action?: string; ignored?: string };
+
+    expect(json.ignored).toBeUndefined();
+    expect(json.action).toBe("indexed");
+    expect(indexSanityContent).toHaveBeenCalledWith(
+      expect.objectContaining({ tags: [], body: "", tier: "free" }),
+      env,
+    );
+  });
+
   it("acks unknown content types with revalidation but no indexing", async () => {
     const payload = { ...postPayload, result: { ...postPayload.result, _type: "author" } };
     const res = await POST(makeReq(payload));

@@ -1,11 +1,15 @@
 /**
  * POST /api/coach/clients/[clientId]/transactions/search
  *
- * Read-only coach semantic search over ONE client's transactions — the
- * coach counterpart of POST /api/app/transactions/search. Scoped to the
- * CLIENT's resolved budget method (a zero-based client's "dining overspend"
- * surfaces their categories, not another method's buckets), with the same
- * unmapped-row fallback. Contract: specs/ai-features.md (Gap 9).
+ * Read-only coach smart search over ONE client's transactions — the coach
+ * counterpart of POST /api/app/transactions/search, same 2026-07-14 pipeline
+ * (intent parse → exact SQL leg + Vectorize leg → post-filter → rerank).
+ * Scoped to the CLIENT's resolved budget method (a zero-based client's
+ * "dining overspend" surfaces their categories, not another method's
+ * buckets), with the same unmapped-row fallback. The AI legs (intent
+ * upgrade + rerank) gate on the CLIENT's ai_opt_out — the client's data is
+ * what reaches the models. Contract: specs/ai-features.md (Gap 9 + §Smart
+ * transaction search).
  *
  * Gate: real active coach connection only (admin bypass refused, matching
  * the other mobile coach mirrors). Access is logged to coach_access_log.
@@ -17,7 +21,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { searchTransactions } from "@/lib/ai/embeddings";
+import { smartTransactionSearch } from "@/lib/search/transactions-smart";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
@@ -61,7 +65,23 @@ export async function POST(
     // Scope to the CLIENT's resolved method — coaches review clients across
     // methodologies and each search must speak the client's vocabulary.
     const method = await resolveClientBudgetMethod(env, clientId);
-    const hits = await searchTransactions(query, clientId, env, { limit, method });
+    const { intent, hits } = await smartTransactionSearch(env, {
+      query,
+      userIds: [clientId],
+      ledgerUserId: clientId,
+      optOutUserId: clientId,
+      method,
+      limit,
+    });
+    const intentWire = {
+      semanticText:   intent.semanticText,
+      dateFrom:       intent.dateFrom,
+      dateTo:         intent.dateTo,
+      amountMinCents: intent.amountMinCents,
+      amountMaxCents: intent.amountMaxCents,
+      direction:      intent.direction,
+      source:         intent.source,
+    };
 
     void logCoachAccess({
       coachId:    user.id,
@@ -71,7 +91,7 @@ export async function POST(
     });
 
     if (hits.length === 0) {
-      return NextResponse.json({ query, method, transactions: [] } satisfies TransactionSearchResponse);
+      return NextResponse.json({ query, method, transactions: [], intent: intentWire } satisfies TransactionSearchResponse);
     }
 
     const ids = hits.map((h) => h.transactionId);
@@ -132,8 +152,10 @@ export async function POST(
           score:            h.score,
           budgetMethod:     h.budgetMethod,
           bucketOrCategory: h.bucketOrCategory,
+          source:           h.source,
         }];
       }),
+      intent: intentWire,
     };
     return NextResponse.json(body);
   } catch (err) {

@@ -21,8 +21,9 @@ Last updated: 2026-07-01
 | **Webhook logs** | `webhook_events`, `failed_webhooks` (D1 / compound-audit) | 90 days for `status='processed'`, indefinite for `failed`/`dead_letter` (flagged for review) | Hard-deleted at 90 days for processed | Nightly retention cron | Debugging |
 | **Notifications** | `notifications` (D1 / compound-notifs) | 180 days unread, 30 days dismissed | Hard-deleted by daily cron | Cron-driven retention | Operational only |
 | **Vectorize embeddings** (transactions) | `compound-embeddings` index | Until transaction is deleted | Deleted on account deletion via `deleteTransactionEmbeddings` | Account deletion | Service operation |
-| **Vectorize embeddings** (Sanity content) | `compound-embeddings` index | Until Sanity content is unpublished | Deleted on Sanity unpublish webhook | Content edit | Service operation |
+| **Vectorize embeddings** (Sanity content) | `compound-content` index (split from `compound-embeddings` 2026-07-14 so the public search path queries an index with no user data; contains only published marketing content — no personal data) | Until Sanity content is unpublished | Deleted on Sanity unpublish webhook | Content edit | Service operation |
 | **R2 archives** (audit, exports) | audit → object-locked bucket (`R2_AUDIT`, falls back to `R2`); exports → private bucket (`R2_PRIVATE`/`compound-private`; pre-2026-07-01 objects may still be in the legacy public `R2`/`compound-files` until the one-time migration completes) | Audit archive: **retained indefinitely** (durable tamper-evident record; no automated prune). Exports: 30 days from completion (or from the request time, for a row that never completed) | Audit archive is not lifecycle-pruned today. Exports: the download LINK expires after 7 days (`DOWNLOAD_TTL_DAYS`), but the R2 object + `data_exports` row persist until the daily `purgeExpiredDataExports` sweep ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts)) hard-deletes both at the 30-day mark (object first, then the row, so a partial failure retries cleanly) | Audit: none (indefinite retention). Exports: daily cron age cutoff, `EXPORT_RETENTION_DAYS=30` | Compliance / security | 
+| **Edge request + security-event logs** (Cloudflare Logpush, 2026-07-14) | R2 `compound-logs` (`http_requests/{DATE}/`, `firewall_events/{DATE}/`, gzipped NDJSON) | **90 days** (bucket lifecycle rule `expire-logs-90d` auto-deletes) | Not tied to account deletion — infrastructure logs keyed by IP/Ray ID, not user id; they age out on the lifecycle rule | R2 object lifecycle | Security / fraud prevention (legitimate interest). Contains client IPs + user agents; PII fields (cookies, auth headers, request bodies) are deliberately NOT in the field list |
 | **Paddle customer + subscription** | Paddle (external MoR) | Until account deletion | Customer/subscription handled via Paddle API | Account deletion | Contractual |
 | **Supabase auth user** | Supabase auth.users | Until account deletion | Hard-deleted last in the chain | Account deletion | Contractual |
 
@@ -124,6 +125,11 @@ in `lib/lifecycle/data-export.ts`.
 ---
 
 ## Changelog
+
+- 2026-07-14 — Added edge request/security-event logging: two Cloudflare
+  Logpush jobs (zone `http_requests` + `firewall_events`) now push to the
+  private R2 bucket `compound-logs`, 90-day lifecycle auto-delete. New
+  retention row above; ISO policy 14 §3 updated in the same change.
 
 - 2026-07-10 — GDPR exports now actually get purged: added
   `purgeExpiredDataExports` ([lib/lifecycle/export-purge.ts](../lib/lifecycle/export-purge.ts)),

@@ -37,14 +37,37 @@ interface Cursor {
   t: string; // last processed transaction id within that user ("" = none)
 }
 
+/** Nightly wrapper — one bounded slice per cron invocation. */
 export async function runVectorizeBackfillCron(env: CompoundEnv): Promise<void> {
   try {
-    if (await env.KV_CACHE.get(COMPLETE_KEY)) return;
+    await runVectorizeBackfillSlice(env, BACKFILL_TXNS_PER_RUN);
+  } catch (err) {
+    // Best-effort: the cursor only advances after successful batches, so a
+    // failed night resumes cleanly on the next run.
+    log.error("backfill_failed", { err });
+  }
+}
+
+/**
+ * One resumable slice of the backfill. Also drivable on demand via
+ * POST /api/jobs/vectorize-backfill (2026-07-14 — added to re-cover all
+ * vectors after the Vectorize metadata indexes were created; filtered
+ * queries only match vectors upserted AFTER their index exists, so the
+ * whole ledger needed re-upserting and 500/night was a ~24-day wait).
+ * Throws on failure — the cron wrapper logs, the jobs route 500s (both
+ * resume cleanly from the cursor).
+ */
+export async function runVectorizeBackfillSlice(
+  env: CompoundEnv,
+  sliceBudget: number,
+): Promise<{ complete: boolean; processed: number }> {
+  {
+    if (await env.KV_CACHE.get(COMPLETE_KEY)) return { complete: true, processed: 0 };
     const cursor = await env.KV_CACHE
       .get<Cursor>(CURSOR_KEY, "json")
       .catch(() => null);
 
-    let budget = BACKFILL_TXNS_PER_RUN;
+    let budget = sliceBudget;
     let lastUser = cursor?.u ?? "";
     let lastTxn  = cursor?.t ?? "";
     let processed = 0;
@@ -70,7 +93,7 @@ export async function runVectorizeBackfillCron(env: CompoundEnv): Promise<void> 
           await env.KV_CACHE.put(COMPLETE_KEY, "1");
           await env.KV_CACHE.delete(CURSOR_KEY);
           log.info("backfill_complete", { processedThisRun: processed });
-          return;
+          return { complete: true, processed };
         }
 
         const userId = userRow.user_id;
@@ -105,9 +128,6 @@ export async function runVectorizeBackfillCron(env: CompoundEnv): Promise<void> 
 
     await env.KV_CACHE.put(CURSOR_KEY, JSON.stringify({ u: lastUser, t: lastTxn } satisfies Cursor));
     log.info("backfill_progress", { processedThisRun: processed, cursorUser: lastUser });
-  } catch (err) {
-    // Best-effort: the cursor only advances after successful batches, so a
-    // failed night resumes cleanly on the next run.
-    log.error("backfill_failed", { err });
+    return { complete: false, processed };
   }
 }

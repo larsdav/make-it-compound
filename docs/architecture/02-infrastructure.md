@@ -60,8 +60,9 @@ query D1 by id over the REST API).
 |---|---|---|---|
 | `KV_CACHE` | KV | one namespace | Profile cache, categories, dashboard aggregates, wealth-building, coach directory, recurring, gate cache, maintenance flag, rate-limit counters, mobile version pins |
 | `R2` | R2 | `compound-files` | User files: avatars, exports, generated PDFs, R2 cold-storage archives |
-| `NEXT_INC_CACHE_R2_BUCKET` | R2 | `make-it-compound-opennext-cache` | OpenNext incremental/ISR cache (framework-managed) |
-| `VECTORIZE` | Vectorize | `compound-embeddings` | Per-user transaction/document embeddings for AI retrieval (user-isolated by metadata) |
+| `NEXT_INC_CACHE_R2_BUCKET` | R2 | `make-it-compound-opennext-cache` | OpenNext incremental/ISR cache (framework-managed). 30-day R2 lifecycle rule (`expire-stale-cache-30d`, added 2026-07-14) garbage-collects orphaned entries — cache keys include the build id, so every deploy strands the previous build's objects; revalidation overwrites live entries and resets their age, so only dead entries expire. Deleting an entry is always safe (next visit re-renders). |
+| `VECTORIZE` | Vectorize | `compound-embeddings` | Per-user TRANSACTION embeddings for AI retrieval (user-isolated by metadata userId filter) |
+| `VECTORIZE_CONTENT` | Vectorize | `compound-content` | Public Sanity content embeddings (blog/resources/courses) for `/blog` search. MAIN WORKER ONLY. Split from `compound-embeddings` 2026-07-14 so the unauthenticated `/api/search` queries an index holding no user data |
 | `AI` | Workers AI | — | LLM + embedding inference, routed through the AI Gateway (`AI_GATEWAY_URL`) |
 | `IMAGES` | Images | — | On-the-fly image transforms (main worker only) |
 | `FLAGS` | Flagship | app `3eaec252…` | Feature flags |
@@ -201,6 +202,30 @@ Deeper walk-throughs: [07-domains-and-flows.md](07-domains-and-flows.md) and
 - **Maintenance mode:** `npm run maintenance:on/off` toggles the KV key
   `app:maintenance:active`; middleware then serves a 503 page to app/portal routes
   (owner bypass via `?mic-bypass=<MAINTENANCE_BYPASS_TOKEN>`).
+
+## 8. Zone-level edge services (Cloudflare dashboard, not in-repo)
+
+The `makeitcompound.com` zone is on the Enterprise plan (2026-07-14). Zone-side
+config that affects app behavior but lives outside this repo:
+
+- **WAF / rate-limit rules + Logpush** — HTTP-request and firewall-event logs
+  ship to the private `compound-logs` R2 bucket (90-day lifecycle); retention
+  documented in [docs/data-retention.md](../data-retention.md) and ISO policy 14.
+- **Zaraz (enabled 2026-07-14)** — currently manages NO tools; kept enabled as
+  the future home for any marketing pixels (GA4/ads/social) so they run
+  server-side at the edge instead of adding client JS + CSP hosts. Auto-inject
+  must stay scoped to the marketing zone via a Configuration Rule (disable
+  Zaraz on `/app*`, `/coach*`, `/admin*`, `/api*`, `/auth*`, `/studio*`) — the
+  portal has no Zaraz-manageable tags, and an unscoped injection adds a script
+  to every authenticated page for nothing. CSP needs no code change: Zaraz
+  appends its own nonce to the portal's nonce CSP and leaves the marketing
+  CSP's `'unsafe-inline'` policy untouched (it only adds a nonce when one is
+  already present or `'unsafe-inline'` is absent — adding one otherwise would
+  disable `'unsafe-inline'` and break cached static pages). Zaraz's script and
+  event beacon are same-origin (`/cdn-cgi/zaraz/*`), covered by `'self'`.
+  The in-page third-party scripts (Paddle.js, ProfitWell, HubSpot chat) can
+  NOT move to Zaraz — Paddle/ProfitWell snippet checkers grep the raw HTML and
+  the checkout/Retain/chat widgets need the in-page SDKs.
 
 Next: [03-request-lifecycle-and-auth.md](03-request-lifecycle-and-auth.md) — what happens
 on a single request.

@@ -14,10 +14,11 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { searchContent, type ContentTier } from "@/lib/ai/embeddings";
+import { searchContent } from "@/lib/ai/embeddings";
+import { resolveContentTier } from "@/lib/search/content-tier";
 import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
+import { writeMetric } from "@/lib/analytics/metric";
 import { badRequest, rateLimited } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
@@ -44,36 +45,22 @@ export async function GET(req: NextRequest) {
   if (!query) return NextResponse.json({ results: [] });
   if (query.length > 200) return badRequest("Query too long");
 
-  const tier = await resolveTier(env);
+  const tier = await resolveContentTier(env);
 
-  const results = await searchContent(query, tier, env, 20);
+  // 8, not 20: on the small dedicated content index, broad queries score
+  // nearly the whole corpus above the relevance floor — a topK cap keeps the
+  // dropdown to the best-ranked handful instead of an 18-item wall.
+  const results = await searchContent(query, tier, env, 8);
+
+  // Content-strategy mining (2026-07-14): every search is a data point, and
+  // value2=0 rows are the gold — what visitors looked for and didn't find is
+  // the blog topic pipeline. Anonymous marketing surface: the query string
+  // (truncated) is the only payload, never a user id.
+  writeMetric(env, "marketing.content_search", {
+    value: 1,
+    value2: results.length,
+    label1: query.slice(0, 64),
+  });
+
   return NextResponse.json({ results, tier });
-}
-
-async function resolveTier(env: Awaited<ReturnType<typeof getEnvAsync>>): Promise<ContentTier> {
-  const user = await getApiUser();
-  if (!user) return "free";
-
-  const profile = await env.DB_CORE
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string | null }>();
-
-  if (profile?.role === "admin" && user.email === process.env.ADMIN_EMAIL) {
-    return "admin";
-  }
-  if (profile?.role === "coach") {
-    const coachSub = await env.DB_CORE
-      .prepare("SELECT status FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ status: string }>();
-    if (coachSub?.status === "active" || coachSub?.status === "trialing") return "coach";
-  }
-  const sub = await env.DB_CORE
-    .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ status: string }>();
-  if (sub?.status === "active" || sub?.status === "trialing") return "subscriber";
-
-  return "free";
 }
