@@ -61,8 +61,8 @@ query D1 by id over the REST API).
 | `KV_CACHE` | KV | one namespace | Profile cache, categories, dashboard aggregates, wealth-building, coach directory, recurring, gate cache, maintenance flag, rate-limit counters, mobile version pins |
 | `R2` | R2 | `compound-files` | User files: avatars, exports, generated PDFs, R2 cold-storage archives |
 | `NEXT_INC_CACHE_R2_BUCKET` | R2 | `make-it-compound-opennext-cache` | OpenNext incremental/ISR cache (framework-managed). 30-day R2 lifecycle rule (`expire-stale-cache-30d`, added 2026-07-14) garbage-collects orphaned entries — cache keys include the build id, so every deploy strands the previous build's objects; revalidation overwrites live entries and resets their age, so only dead entries expire. Deleting an entry is always safe (next visit re-renders). |
-| `VECTORIZE` | Vectorize | `compound-embeddings` | Per-user TRANSACTION embeddings for AI retrieval (user-isolated by metadata userId filter) |
-| `VECTORIZE_CONTENT` | Vectorize | `compound-content` | Public Sanity content embeddings (blog/resources/courses) for `/blog` search. MAIN WORKER ONLY. Split from `compound-embeddings` 2026-07-14 so the unauthenticated `/api/search` queries an index holding no user data |
+| `VECTORIZE` | Vectorize | `compound-embeddings` (dev: `-dev`) | Per-user TRANSACTION embeddings for AI retrieval (user-isolated by metadata userId filter). Dev bound to the PROD index until 2026-07-14 |
+| `VECTORIZE_CONTENT` | Vectorize | `compound-content` (dev: `-dev`, mirrored) | Public Sanity content embeddings (blog/resources/courses) for `/blog` search. MAIN WORKER ONLY. Split from `compound-embeddings` 2026-07-14 so the unauthenticated `/api/search` queries an index holding no user data |
 | `AI` | Workers AI | — | LLM + embedding inference, routed through the AI Gateway (`AI_GATEWAY_URL`) |
 | `IMAGES` | Images | — | On-the-fly image transforms (main worker only) |
 | `FLAGS` | Flagship | app `3eaec252…` | Feature flags |

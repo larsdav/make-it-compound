@@ -513,10 +513,10 @@
 				{ "binding": "R2_PRIVATE", "bucket_name": "compound-private-dev" }
 			],
 			"vectorize": [
-				{ "binding": "VECTORIZE", "index_name": "compound-embeddings", "remote": true },
-				// Public-content index — same account-level index as prod (content
-				// is public marketing data; no per-env isolation needed).
-				{ "binding": "VECTORIZE_CONTENT", "index_name": "compound-content", "remote": true }
+				// Per-env indexes (-dev suffix, same convention as D1/R2/queues;
+				// dev pointed at PROD compound-embeddings until 2026-07-14).
+				{ "binding": "VECTORIZE", "index_name": "compound-embeddings-dev", "remote": true },
+				{ "binding": "VECTORIZE_CONTENT", "index_name": "compound-content-dev", "remote": true }
 			],
 			"ai": {
 				"binding": "AI",

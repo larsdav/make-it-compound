@@ -772,6 +772,7 @@ HOME_VALUE_REFRESH_BATCH=            # Max property accounts re-estimated per mo
 
 # Cloudflare platform
 CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance + transactions exports, AND the consumer's monthly-report cron, which calls renderHtmlToPdf directly (no MAIN_APP proxy) — so this secret MUST be set on BOTH the main worker and the consumer worker, or the cron's PDF step fails for every user while JSON+email still deliver (best-effort, fails closed to "no PDF"). CLOUDFLARE_ACCOUNT_ID (a wrangler var) is the other half.
+ANALYTICS_SQL_TOKEN=                 # Optional. Cloudflare API token scoped to Account Analytics Read ONLY — powers the /admin/search-analytics dashboard (lib/admin/search-analytics.ts), reading the `marketing.content_search` / `marketing.blog_answer` metrics lib/analytics/metric.ts writes via the Analytics Engine SQL API. Deliberately a SEPARATE token from CLOUDFLARE_API_TOKEN (Browser Rendering: Edit) — least-privilege, and that token isn't scoped for Analytics reads anyway. Unset = the page shows a "not configured" state, never an error. Main worker only (the admin dashboard doesn't run on the consumer).
 
 # Native push
 FCM_SERVICE_ACCOUNT_JSON=            # Service-account JSON (base64 or raw) for FCM HTTP v1. Main worker (notify() pushes) AND consumer worker (Gap-12 winback day-1/day-7 push complement — no-ops without it). Powers native push (Android + iOS via FCM→APNs proxy).

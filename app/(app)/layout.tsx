@@ -11,6 +11,7 @@ import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
+import OmniSearch from "@/components/app/OmniSearch";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import TimezoneSync from "@/components/portal/TimezoneSync";
 import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
@@ -193,6 +194,10 @@ export default async function AppLayout({
                 Fallback is a dimension-matched circle (h-9 w-9 = the
                 rendered button's w-5 icon + p-2 padding) so nothing shifts
                 when the real bell pops in. */}
+            {/* OmniSearch (2026-07-14) — desktop-only trigger (its own
+                `hidden lg:flex`), so the mobile fixed bar's measured offsets
+                are untouched. Cmd+K works globally once mounted. */}
+            <OmniSearch />
             <Suspense fallback={<Skeleton rounded="full" className="h-9 w-9" tone="subtle" />}>
               <NotificationsBellMount userId={user.id} />
             </Suspense>

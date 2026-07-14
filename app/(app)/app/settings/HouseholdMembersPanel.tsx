@@ -18,6 +18,7 @@ import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 
 interface Props {
   currentUserId: string;
@@ -94,10 +95,13 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   return (
     <Card bordered className="p-6">
       <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-1">Household Members</h2>
-      <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
+      <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.
         Members can view and edit their own data; the combined household view is accessible to all members.
       </p>
+      <div className="mb-5">
+        <LearnMoreLink concept="couple-budgeting" />
+      </div>
 
       {/* Current members */}
       {memberList.length > 0 && (

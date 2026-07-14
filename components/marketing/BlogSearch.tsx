@@ -36,11 +36,26 @@ interface AnswerState {
   sources: Array<{ title: string; slug: string }>;
 }
 
+/** help/ slugs (indexed help-center articles, type "resource") live at
+ *  /help/<slug>; everything else is a blog post at /blog/<slug>. */
+function contentHref(slug: string): string {
+  return slug.startsWith("help/") ? `/${slug}` : `/blog/${slug}`;
+}
+
 type Status = "idle" | "loading" | "done" | "error";
 
 const MIN_QUERY = 3;
 const MIN_ASK_QUERY = 8;
 const DEBOUNCE_MS = 350;
+
+/** Idle-state discoverability chips (2026-07-14) — shown only while the box
+ *  is empty. Question-form chips (ending "?") also trigger the "Ask" RAG
+ *  flow, not just the debounced list search — see `handleChipClick`. */
+const EXAMPLE_QUERIES = [
+  "how do sinking funds work?",
+  "debt avalanche vs snowball",
+  "budgeting as a couple",
+];
 
 export default function BlogSearch() {
   const [query, setQuery] = useState("");
@@ -50,42 +65,11 @@ export default function BlogSearch() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    abortRef.current?.abort();
-    askAbortRef.current?.abort();
-    setAsk({ status: "idle", answer: null, sources: [] });
-
-    const q = query.trim();
-    if (q.length < MIN_QUERY) {
-      setStatus("idle");
-      setResults([]);
-      return;
-    }
-
-    setStatus("loading");
-    timerRef.current = setTimeout(async () => {
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`search_${res.status}`);
-        const json = (await res.json()) as { results: SearchResult[] };
-        setResults(json.results.filter((r) => r.type === "blog_post"));
-        setStatus("done");
-      } catch (err) {
-        if ((err as Error).name === "AbortError") return;
-        setStatus("error");
-      }
-    }, DEBOUNCE_MS);
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [query]);
+  // Set by a question-form example chip right before its `setQuery` call —
+  // consumed inside the effect below (AFTER the abort/reset it already does
+  // on every query change) so the auto-triggered Ask request never races
+  // with, and gets immediately aborted by, that reset.
+  const pendingAskRef = useRef(false);
 
   const canAsk = query.trim().length >= MIN_ASK_QUERY && query.trim().split(/\s+/).length >= 3;
 
@@ -110,6 +94,55 @@ export default function BlogSearch() {
       if ((err as Error).name === "AbortError") return;
       setAsk({ status: "error", answer: null, sources: [] });
     }
+  }
+
+  useEffect(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    abortRef.current?.abort();
+    askAbortRef.current?.abort();
+    setAsk({ status: "idle", answer: null, sources: [] });
+
+    const q = query.trim();
+    if (q.length < MIN_QUERY) {
+      setStatus("idle");
+      setResults([]);
+      pendingAskRef.current = false;
+      return;
+    }
+
+    setStatus("loading");
+    timerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`search_${res.status}`);
+        const json = (await res.json()) as { results: SearchResult[] };
+        setResults(json.results.filter((r) => r.type === "blog_post" || r.type === "resource"));
+        setStatus("done");
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setStatus("error");
+      }
+    }, DEBOUNCE_MS);
+
+    if (pendingAskRef.current) {
+      pendingAskRef.current = false;
+      void runAsk();
+    }
+
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  /** A question-form example chip fills the box and auto-asks. */
+  function handleChipClick(example: string) {
+    pendingAskRef.current = example.trim().endsWith("?");
+    setQuery(example);
   }
 
   return (
@@ -147,6 +180,22 @@ export default function BlogSearch() {
         )}
       </div>
 
+      {/* ── Idle discoverability chips — empty box only ── */}
+      {query.length === 0 && (
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {EXAMPLE_QUERIES.map((ex) => (
+            <button
+              key={ex}
+              type="button"
+              onClick={() => handleChipClick(ex)}
+              className="px-3 py-1.5 rounded-full text-xs font-medium bg-stone-100 text-gray-600 hover:bg-brand-green/10 hover:text-brand-green transition-colors"
+            >
+              {ex}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ── Answer card ── */}
       {ask.status !== "idle" && (
         <div className="mt-3 rounded-2xl bg-white border border-stone-100 shadow-sm p-5" aria-live="polite">
@@ -175,7 +224,7 @@ export default function BlogSearch() {
                     {ask.sources.map((s, i) => (
                       <span key={s.slug}>
                         {i > 0 && " · "}
-                        <Link href={`/blog/${s.slug}`} className="text-brand-green hover:underline font-medium">
+                        <Link href={contentHref(s.slug)} className="text-brand-green hover:underline font-medium">
                           {s.title}
                         </Link>
                       </span>
@@ -224,7 +273,7 @@ export default function BlogSearch() {
               {results.map((r) => (
                 <li key={r.documentId}>
                   <Link
-                    href={r.locked ? "/pricing" : `/blog/${r.slug}`}
+                    href={r.locked ? "/pricing" : contentHref(r.slug)}
                     className="block px-5 py-3.5 hover:bg-brand-cream/60 transition-colors group"
                   >
                     <span className="flex items-center justify-between gap-4">

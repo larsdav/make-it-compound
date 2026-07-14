@@ -68,7 +68,7 @@ export default function TaxesScreen() {
             <EmptyState
               icon="🧾"
               title={`No deductible spending tagged for ${year}`}
-              body="Assign a tax line to a category (Settings → Categories on the web) and qualifying transactions roll up here automatically."
+              body="Assign a tax line to a category in Settings → Categories on the web, and qualifying transactions roll up here automatically."
             />
           ) : (
             <>

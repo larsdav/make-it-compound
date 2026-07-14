@@ -16,6 +16,8 @@ import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 import Button from "@/components/ui/Button";
 import Heading from "@/components/ui/Heading";
+import MethodQuiz from "@/components/budget-methods/MethodQuiz";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 
 type UnavailableReason = "requires_coach" | "no_coach_template";
 
@@ -83,12 +85,19 @@ export default function MethodPicker({
     <div className="w-full max-w-3xl">
       <div className="text-center mb-8">
         <Heading level={2} className="mb-2">{heading}</Heading>
-        <p className="text-sm text-gray-500 dark:text-ink-50/65">{subheading}</p>
+        <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2">{subheading}</p>
+        <LearnMoreLink concept="budget-methods" className="justify-center" />
       </div>
 
       {error && (
         <p className="mb-4 text-center text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}
+
+      <MethodQuiz
+        availableMethods={methods.filter((m) => m.available).map((m) => m.method)}
+        onSelect={(method) => void pick(method)}
+        disabled={picking !== null}
+      />
 
       <div className="grid sm:grid-cols-2 gap-4">
         {methods.map((m) => {

@@ -34,8 +34,8 @@ const REQUEST_FAILED =
 
 const MAX_EXCHANGES = 5;
 
-export default function AskClient() {
-  const [draft, setDraft] = useState("");
+export default function AskClient({ initialDraft = "" }: { initialDraft?: string }) {
+  const [draft, setDraft] = useState(initialDraft);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const endRef = useRef<HTMLDivElement>(null);

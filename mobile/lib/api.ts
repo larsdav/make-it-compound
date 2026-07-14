@@ -315,6 +315,49 @@ export interface TransactionListParams {
   q?: string;
 }
 
+/**
+ * Smart transaction search wire types (2026-07-14 — mirrors
+ * schemas/api/responses.ts transactionSearchResponseSchema; not yet
+ * re-exported via @compound/shared, so declared locally here). All fields
+ * beyond the original semantic-search shape are optional/nullable per the
+ * "older server tolerance" rule — a mobile build must parse a response from
+ * a server that predates the smart pipeline.
+ */
+export interface TransactionSearchResult {
+  id: string;
+  date: string;
+  name: string;
+  merchantName: string | null;
+  amountCents: number;
+  pending: boolean;
+  notes: string | null;
+  category: { name: string; icon: string; color: string } | null;
+  account: { name: string; mask: string | null } | null;
+  score: number;
+  budgetMethod?: BudgetMethodWire | null;
+  bucketOrCategory?: string | null;
+  source?: "semantic" | "exact" | "both";
+}
+
+/** What the smart pipeline understood from the query — lets the client
+ *  render "June · over $50" style pills. Absent = older server. */
+export interface TransactionSearchIntent {
+  semanticText: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  amountMinCents: number | null;
+  amountMaxCents: number | null;
+  direction: "spend" | "income" | null;
+  source: "deterministic" | "ai";
+}
+
+export interface TransactionSearchResponse {
+  query: string;
+  method: BudgetMethodWire | null;
+  transactions: TransactionSearchResult[];
+  intent?: TransactionSearchIntent;
+}
+
 export const api = {
   mobile: {
     /** App-launch snapshot: user, profile, subscription gate, unread count. */
@@ -454,6 +497,15 @@ export const api = {
       request<{ ok: true }>("/api/transactions/transfer-pairs", {
         method: "POST",
         body: { txnId },
+      }),
+    /** "Smart search" (2026-07-14) — semantic + exact-constraint pipeline
+     *  (lib/search/transactions-smart.ts), scoped to the caller's household
+     *  and resolved budget method server-side. Rate-limited 30/min. Response
+     *  additions (`intent`, per-hit `source`) are additive/optional. */
+    search: (body: { query: string; limit?: number }) =>
+      request<TransactionSearchResponse>("/api/app/transactions/search", {
+        method: "POST",
+        body: body as Json,
       }),
   },
 
@@ -696,6 +748,16 @@ export const api = {
         method: "POST",
         body: { question },
       }),
+  },
+
+  feedback: {
+    /** Thumbs up/down tuning signal for an AI surface (2026-07-14,
+     *  app/api/feedback/route.ts) — writes an Analytics Engine metric only,
+     *  no PII beyond a truncated free-text context. Callers should fire this
+     *  and forget: a failure here should never block or error the surface
+     *  the feedback was about. */
+    submit: (body: { surface: "txn_search" | "blog_answer" | "ask"; verdict: "up" | "down"; context?: string }) =>
+      request<{ ok: true }>("/api/feedback", { method: "POST", body: body as Json }),
   },
 
   bills: {

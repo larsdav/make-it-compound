@@ -64,6 +64,10 @@ export interface SmartSearchOptions {
   method: BudgetMethod | null;
   limit: number;
   now?: Date;
+  /** Skip the LLM intent upgrade + rerank — deterministic-only fast path.
+   *  Clients race fast+full requests and swap in the full result (2026-07-14
+   *  latency polish); results are a strict subset in quality, never wrong. */
+  fast?: boolean;
 }
 
 /** Does a hit satisfy the structured constraints? Metadata `amount` is signed
@@ -110,9 +114,9 @@ export async function smartTransactionSearch(
   const now = opts.now ?? new Date();
   const optedOut = await isAiOptedOut(opts.optOutUserId, env).catch(() => true);
 
-  // 1. Intent — deterministic always; AI upgrade when allowed.
+  // 1. Intent — deterministic always; AI upgrade when allowed (and not fast).
   const det = parseTxnQueryDeterministic(opts.query, now);
-  const intent = optedOut ? det : await parseTxnQueryAi(env, opts.query, now, det);
+  const intent = optedOut || opts.fast ? det : await parseTxnQueryAi(env, opts.query, now, det);
 
   // 2. The two legs run concurrently.
   const wantSemantic = intent.semanticText.length > 0;
@@ -132,8 +136,8 @@ export async function smartTransactionSearch(
 
   let hits = mergeLegs(semantic, exact, opts.limit);
 
-  // 4. Rerank (best-effort; sees txn text → opt-out-gated).
-  if (!optedOut && wantSemantic && hits.length > 3) {
+  // 4. Rerank (best-effort; sees txn text → opt-out-gated; skipped on fast).
+  if (!optedOut && !opts.fast && wantSemantic && hits.length > 3) {
     hits = await rerank(env, opts.query, hits).catch((err) => {
       log.warn("rerank_failed", { err: String(err) });
       return hits;

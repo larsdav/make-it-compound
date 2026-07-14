@@ -151,6 +151,14 @@ const optionalSchema = z.object({
   // visibility. See specs/auth-and-sessions.md.
   MFA_API_ENFORCEMENT:                z.enum(["off", "log", "enforce"]).optional(),
 
+  // Search-analytics admin dashboard (lib/admin/search-analytics.ts). A
+  // Cloudflare API token scoped to Account Analytics: Read ONLY — never the
+  // same token as CLOUDFLARE_API_TOKEN (Browser Rendering: Edit). Read
+  // directly via process.env; declared here for documentation + typo
+  // visibility. Unset = /admin/search-analytics renders a "not configured"
+  // state rather than erroring.
+  ANALYTICS_SQL_TOKEN:                z.string().optional(),
+
   // Paddle billing — the sole payment provider (Stripe removed 2026-06-16).
   // Optional at the field level, but the superRefine below HARD-REQUIRES the
   // core four (API key, webhook secret, consumer monthly + annual price IDs) in

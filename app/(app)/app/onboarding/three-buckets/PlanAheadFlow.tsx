@@ -19,6 +19,7 @@ import { SUGGESTED_SINKING_FUNDS } from "@/lib/budget-methods/defaults";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 import type {
   DaytodayAverageResponse,
   DetectedFixedBillsResponse,
@@ -453,9 +454,12 @@ export default function PlanAheadFlow({
       {step === 3 && (
         <div>
           <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Plan for the big stuff</h1>
-          <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2">
             Sinking funds set aside a little each month for expenses you know are coming — so they never wreck a month.
           </p>
+          <div className="mb-6">
+            <LearnMoreLink concept="sinking-funds" />
+          </div>
 
           <div className="flex flex-wrap gap-2 mb-6">
             {SUGGESTED_FUNDS.map((name) => {

@@ -385,7 +385,9 @@
         { "binding": "R2_PRIVATE", "bucket_name": "compound-private-dev" }
       ],
       "vectorize": [
-        { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
+        // Per-env index (-dev suffix; dev pointed at PROD compound-embeddings
+        // until 2026-07-14). Must match the main worker's dev binding.
+        { "binding": "VECTORIZE", "index_name": "compound-embeddings-dev" }
       ],
       "ai": { "binding": "AI" },
       "flagship": [

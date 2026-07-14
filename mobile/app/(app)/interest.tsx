@@ -234,8 +234,8 @@ export default function InterestScreen() {
         {!hasData ? (
           <EmptyState
             icon="🧮"
-            title="No Interest Charges Detected Yet"
-            body={`We watch for "INTEREST CHARGE" and "FINANCE CHG" line items on your credit and loan accounts. Either you don't carry interest-bearing balances (nice work) or none have posted this year yet.`}
+            title="No Interest Charged Yet This Year"
+            body={`Compound watches every credit and loan account for "INTEREST CHARGE" and "FINANCE CHG" line items — nothing's posted yet, or you're not carrying interest-bearing balances (nice work).`}
           />
         ) : (
           <>

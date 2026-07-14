@@ -208,7 +208,7 @@ export default function ProgressScreen() {
         {!hasAnyData ? (
           <EmptyState
             icon="🌱"
-            title="Your Progress Starts Here"
+            title="Your progress starts here"
             body="Keep budgeting and checking in — your health score, streaks, and badges start filling in within a couple of weeks."
           />
         ) : (

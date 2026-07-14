@@ -522,7 +522,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         <Card className="overflow-hidden">
           {goalsWithProgress.length === 0 ? (
             <EmptyState
-              title="No active goals."
+              title="No active goals yet"
               description={'A great first session question: "What are you saving for?"'}
             />
           ) : (
@@ -584,7 +584,10 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Accounts</h2>
         <Card className="overflow-hidden overflow-x-auto">
           {accounts.length === 0 ? (
-            <EmptyState title="No accounts connected yet." />
+            <EmptyState
+              title="No accounts connected yet"
+              description="Once your client connects a bank or adds an account, balances and net worth will show up here automatically."
+            />
           ) : (
             <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-ink-750 text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">

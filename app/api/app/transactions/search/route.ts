@@ -38,6 +38,9 @@ const log = logger.child({ module: "api.transactions.search" });
 const bodySchema = z.object({
   query: z.string().min(1).max(200),
   limit: z.number().int().min(1).max(50).default(20),
+  /** Deterministic-only fast path (skips LLM parse + rerank) — clients race
+   *  fast+full and swap in the full result. */
+  fast: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest) {
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
-  const { query, limit } = parsed.data;
+  const { query, limit, fast } = parsed.data;
 
   const env = await getEnvAsync();
   try {
@@ -75,6 +78,7 @@ export async function POST(req: NextRequest) {
       optOutUserId: user.id,
       method,
       limit,
+      fast,
     });
     const intentWire = {
       semanticText:   intent.semanticText,

@@ -57,6 +57,9 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ["share/[shareId]/data","unguessable shareId is the access control; rate-limited"],
   ["subscribe",           "public newsletter signup; Turnstile + rate-limited"],
   ["push/vapid",          "serves the public VAPID key — public by definition"],
+  ["search",              "public marketing content search (tier resolved best-effort via resolveContentTier); KV rate-limited, no user data in the index"],
+  ["search/answer",       "public ask-the-blog RAG over marketing content; KV rate-limited + AI budget breaker + 24h cache"],
+  ["blog/posts",          "public blog-list pagination; public content, param-clamped, edge-cached"],
 ]);
 
 function findRouteFiles(dir: string): string[] {

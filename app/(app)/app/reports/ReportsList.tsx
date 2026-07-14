@@ -60,8 +60,8 @@ export default function ReportsList({ items }: { items: ListItem[] }) {
       <Card bordered>
         <EmptyState
           icon={<span className="text-4xl" aria-hidden="true">📅</span>}
-          title="No Reports Yet"
-          description="Your first monthly report lands the 1st of next month."
+          title="No reports yet"
+          description="Your first monthly report lands the 1st of next month — a full recap of income, spending, and goal progress."
         />
       </Card>
     );

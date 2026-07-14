@@ -124,7 +124,7 @@ export default function ReportsScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="📊"
-            title="No Reports Yet"
+            title="No reports yet"
             body="Your first monthly report lands at the start of next month — Compound writes one automatically when a full month of data is in."
           />
         }

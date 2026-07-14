@@ -31,6 +31,7 @@ import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/tar
 import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 import type { EnvelopeSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, available: number): string {
@@ -241,7 +242,10 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
 
   return (
     <MethodDashboardCard>
-      <MethodBadge>Envelopes</MethodBadge>
+      <div className="flex items-center justify-between gap-3">
+        <MethodBadge>Envelopes</MethodBadge>
+        <LearnMoreLink concept="envelope" />
+      </div>
       {/* Month rollup */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>

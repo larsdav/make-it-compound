@@ -33,6 +33,9 @@ import { dismissMerchant, loadDismissedMerchants } from "@/lib/suggestion-dismis
 import { Screen } from "@/components/layout/Screen";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
 import { SuggestedTransfersCard } from "@/components/SuggestedTransfersCard";
+import { SmartSearchSection } from "@/components/transactions/SmartSearchSection";
+import { SmartSearchExampleChips } from "@/components/transactions/SmartSearchExampleChips";
+import { isSmartSearchEligible } from "@/components/transactions/smart-search";
 import {
   ActionSheet,
   BottomSheet,
@@ -151,6 +154,9 @@ export default function TransactionsScreen() {
 
   const [searchText, setSearchText] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  // Smart-search example chips show only while the search box is focused
+  // AND empty (item 3 of the smart-search affordance).
+  const [searchFocused, setSearchFocused] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(
     params.categoryId ?? null,
   );
@@ -466,6 +472,12 @@ export default function TransactionsScreen() {
     setToDate(null);
   }, []);
 
+  // Shared by the focused-empty example chips and the smart-results
+  // empty-state example chips — both just refill the search box.
+  const selectExampleQuery = useCallback((query: string) => {
+    setSearchText(query);
+  }, []);
+
   // Stable handlers + renderItem so memoized rows skip re-renders while the
   // list itself re-renders (pagination, refetch flags, sheet state).
   const openTxn = useCallback(
@@ -601,6 +613,8 @@ export default function TransactionsScreen() {
             <Input
               value={searchText}
               onChangeText={setSearchText}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
               placeholder="🔍  Search transactions"
               inputMode="search"
               autoCorrect={false}
@@ -641,6 +655,11 @@ export default function TransactionsScreen() {
           )}
         </View>
       </View>
+
+      {/* Smart-search example chips — focused + empty search box only. */}
+      {searchFocused && searchText.length === 0 ? (
+        <SmartSearchExampleChips onSelect={selectExampleQuery} />
+      ) : null}
 
       {/* Filter chips */}
       <View className="py-2">
@@ -700,12 +719,43 @@ export default function TransactionsScreen() {
             action={{ label: "Clear Filters", onPress: clearFilters }}
           />
         ) : hasFilters ? (
-          <EmptyState
-            icon="🔍"
-            title={debouncedSearch ? `No transactions match "${debouncedSearch}"` : "No transactions match your filters"}
-            body="Try a different search or clear the filters."
-            action={{ label: "Clear Filters", onPress: clearFilters }}
-          />
+          isSmartSearchEligible(debouncedSearch) ? (
+            // The plain (substring) filter found nothing, but the query
+            // looks specific enough for the smart pipeline to still find a
+            // semantic/date/amount match — keep the smart-search affordance
+            // reachable instead of dead-ending on a flat empty state.
+            // Scrollable (unlike the plain EmptyState) so the section below
+            // the message is never clipped off-screen.
+            <ScrollView
+              contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View className="items-center px-8 pb-6 pt-12">
+                <Text className="mb-4 text-5xl">🔍</Text>
+                <Text className="mb-2 text-center font-sans text-lg font-semibold text-foreground">
+                  {`No transactions match "${debouncedSearch}"`}
+                </Text>
+                <Text className="mb-4 text-center font-sans text-sm text-muted-foreground">
+                  Try a different search, clear the filters, or try smart search below.
+                </Text>
+                <Button variant="secondary" size="md" onPress={clearFilters}>
+                  Clear Filters
+                </Button>
+              </View>
+              <SmartSearchSection
+                query={debouncedSearch}
+                onOpenTransaction={openTxn}
+                onExampleSelect={selectExampleQuery}
+              />
+            </ScrollView>
+          ) : (
+            <EmptyState
+              icon="🔍"
+              title={debouncedSearch ? `No transactions match "${debouncedSearch}"` : "No transactions match your filters"}
+              body="Try a different search or clear the filters."
+              action={{ label: "Clear Filters", onPress: clearFilters }}
+            />
+          )
         ) : (
           <EmptyState
             icon="🧾"
@@ -768,13 +818,25 @@ export default function TransactionsScreen() {
             )
           }
           ListFooterComponent={
-            txns.isFetchingNextPage ? (
-              // Supplementary load — a spinner here augments existing content
-              // rather than replacing the screen.
-              <View className="items-center py-4">
-                <ActivityIndicator color={colors.primary} />
-              </View>
-            ) : null
+            <>
+              {txns.isFetchingNextPage ? (
+                // Supplementary load — a spinner here augments existing
+                // content rather than replacing the screen.
+                <View className="items-center py-4">
+                  <ActivityIndicator color={colors.primary} />
+                </View>
+              ) : null}
+              {/* Smart search — sits under the plain filtered results, only
+                  once pagination has settled and only outside select mode
+                  (the search box itself is hidden there). */}
+              {!selectMode && !txns.isFetchingNextPage ? (
+                <SmartSearchSection
+                  query={debouncedSearch}
+                  onOpenTransaction={openTxn}
+                  onExampleSelect={selectExampleQuery}
+                />
+              ) : null}
+            </>
           }
         />
       )}

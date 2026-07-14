@@ -34,6 +34,7 @@ import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/tar
 import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import { MethodDashboardCard, MethodBadge } from "@/components/dashboard/MethodDashboardCard";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 type CategoryRow = ZeroBasedSummaryResponse["categories"][number];
@@ -389,7 +390,10 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
 
   return (
     <MethodDashboardCard>
-      <MethodBadge>Zero-based</MethodBadge>
+      <div className="flex items-center justify-between gap-3">
+        <MethodBadge>Zero-based</MethodBadge>
+        <LearnMoreLink concept="zero-based" />
+      </div>
       {/* Income progress ring */}
       <div className="flex items-center gap-5 mb-6">
         <svg viewBox="0 0 100 100" className="h-24 w-24 shrink-0" role="img" aria-label={`Income received ${fmtCentsRound(data.incomeReceivedCents)} of ${fmtCentsRound(expected)} expected`}>

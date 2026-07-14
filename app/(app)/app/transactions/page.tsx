@@ -503,13 +503,13 @@ export default async function TransactionsPage({
   // whether it'd render anything. `ownSuggestedTransferCount` (derived above
   // from the transferPairsPromise query this page already issues) closes that
   // gap for free — no extra D1 round trip — so it's `known` too now.
+  // SmartSearchResults (2026-07-14) now renders unconditionally — its idle
+  // state is a row of example-query chips (discoverability is the point),
+  // so it's no longer gated on `q` and lives outside the AttentionStack
+  // priority slot entirely (it would otherwise permanently claim the top
+  // slot and bury the other banners behind "+N more"). See the component's
+  // own doc comment for the full state machine.
   const attentionItems: AttentionItem[] = [];
-  if (q) {
-    // SmartSearchResults streams its results in client-side after mount —
-    // there's nothing to measure at hydration time, so an active search
-    // always claims the top slot per the priority order.
-    attentionItems.push({ key: "smart-search", forceVisible: true, node: <SmartSearchResults query={q} /> });
-  }
   if (uncategorizedCount > 0 && category !== "uncategorized") {
     attentionItems.push({
       key: "uncategorized-nudge",
@@ -610,6 +610,11 @@ export default async function TransactionsPage({
         activeFrom={from ?? ""}
         activeTo={to ?? ""}
       />
+
+      {/* Smart (AI) search — always rendered; idle state is example chips,
+          not gated on `q` (see the component doc comment). Sits outside
+          AttentionStack on purpose, see the comment above attentionItems. */}
+      <SmartSearchResults query={q ?? ""} />
 
       {/* Consolidated "attention" slot — see attentionItems above. Only the
           highest-priority banner that has something to show is visible by

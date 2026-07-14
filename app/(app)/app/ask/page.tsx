@@ -16,11 +16,19 @@ export const metadata: Metadata = { title: "Ask Compound" };
  * Compound Plus feature — base users see the upgrade wall (the /api/ask route
  * also enforces with a 402, so the gate isn't client-trustable).
  */
-export default async function AskPage() {
+export default async function AskPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
   const user = await getRequestUser();
   if (!user) redirect("/login");
   const env = await getEnvAsync();
   const plus = await isPlusTier(user.id, env);
+  // Omnibox handoff (2026-07-14): /app/ask?q=… prefills the draft — the user
+  // still presses send (no surprise model call from a navigation).
+  const { q } = await searchParams;
+  const initialDraft = (q ?? "").slice(0, 500);
 
   return (
     <PageShell width="standard" className="space-y-6">
@@ -30,7 +38,7 @@ export default async function AskPage() {
         description="Ask about your budget, spending, goals, or debts — answered from your own data, privately."
       />
       {plus ? (
-        <AskClient />
+        <AskClient initialDraft={initialDraft} />
       ) : (
         <UpgradeToPlus
           feature="Ask Compound"

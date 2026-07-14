@@ -101,8 +101,8 @@ export default function ForecastScreen() {
         {!f.hasData ? (
           <EmptyState
             icon="🔮"
-            title="Not Enough History Yet"
-            body="The forecast needs a few weeks of transactions to learn your bills, income, and spending rhythm. Check back soon."
+            title="Your Forecast Is Still Warming Up"
+            body="Give it a few weeks of transactions and Compound projects your cash flow 12 weeks out — automatically, no setup needed."
           />
         ) : (
           <>

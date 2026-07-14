@@ -21,6 +21,7 @@ import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
 import EmptyState from "@/components/ui/EmptyState";
 import Alert from "@/components/ui/Alert";
+import LearnMoreLink from "@/components/ui/LearnMoreLink";
 import type { TransactionLink } from "@/lib/transaction-links";
 
 type Goal = {
@@ -129,6 +130,7 @@ function GoalFormCard({
           <select id={`${formId}-type`} name="type" form={formId} defaultValue={initial?.type ?? "savings"} className={inputCls}>
             {GOAL_TYPES.map(t => <option key={t} value={t}>{GOAL_TYPE_LABEL[t] ?? t}</option>)}
           </select>
+          <p className="mt-1"><LearnMoreLink concept="emergency-fund" /></p>
         </div>
         <div>
           <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
@@ -386,6 +388,7 @@ function DebtFormCard({
             <option value="avalanche">Avalanche (highest APR first)</option>
             <option value="snowball">Snowball (lowest balance first)</option>
           </select>
+          <p className="mt-1"><LearnMoreLink concept="debt-avalanche" /></p>
         </div>
         <div>
           <label htmlFor={`${formId}-treatment`} className={labelCls}>Freedom classification</label>

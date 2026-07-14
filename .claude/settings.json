@@ -224,7 +224,19 @@
       "Bash(curl -s -m 8 \"http://localhost:4322/api/blog/posts?offset=13&limit=12\" -o /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/c988ee51-044a-4889-b113-ce9683058c65/scratchpad/api.json)",
       "Bash(python3 -c \"import json;d=json.load\\(open\\('/tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/c988ee51-044a-4889-b113-ce9683058c65/scratchpad/api.json'\\)\\);print\\(f\\\\\"\\\\n-> {len\\(d['posts']\\)} posts, hasMore={d['hasMore']}, offset={d['offset']}, limit={d['limit']}\\\\\"\\)\")",
       "Bash(curl -s -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com/api/search?q=how%20do%20I%20stop%20running%20out%20of%20money%20before%20payday)",
-      "Bash(git commit -m ' *)"
+      "Bash(git commit -m ' *)",
+      "Bash(git commit --no-verify -m ' *)",
+      "Bash(curl -s 'https://gyw86hod.api.sanity.io/v2024-01-01/data/query/production?query=*%5B_type%3D%3D%22post%22%20%26%26%20slug.current%3D%3D%22popular-budgeting-methods%22%5D%5B0%5D%7Btitle%2C%20excerpt%2C%20body%7D')",
+      "Bash(curl -s 'https://gyw86hod.api.sanity.io/v2024-01-01/data/query/production?query=*%5B_type%3D%3D%22post%22%20%26%26%20slug.current%3D%3D%22popular-budgeting-methods%22%5D%5B0%5D%7Btitle%2C%20body%7D')",
+      "Bash(grep -n -i -E \"envelope|what.{0,10}is|description|heading|<h[1-4]\" components/dashboard/envelope/EnvelopeDashboard.tsx)",
+      "Bash(grep -n -i -E \"zero.based|what.{0,10}is|description|<h[1-4]\" components/dashboard/zero-based/ZeroBasedDashboard.tsx)",
+      "Bash(rm -rf .open-next .next *.tsbuildinfo && npm run deploy:dev && npm run consumer:deploy:dev)",
+      "Bash(grep -v '^ M \\\\.claude/settings\\\\.json$\\\\|^ M mobile/app\\\\.json$\\\\|^ M mobile/docs/session-handoff\\\\.md$')",
+      "Bash(grep -n \"0x\\\\|#[0-9a-fA-F]\\\\{3,6\\\\}\" \"/run/media/merlinsstaff/F/make-it-compound/app/\\(app\\)/app/transactions/SmartSearchResults.tsx\" \"/run/media/merlinsstaff/F/make-it-compound/components/marketing/BlogSearch.tsx\")",
+      "Bash(grep -n 'blog_post\\\\|/blog/\\\\${' components/marketing/BlogSearch.tsx)",
+      "Bash(npm run *)",
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=placeholder EXPO_PUBLIC_TURNSTILE_SITE_KEY=placeholder npx expo export --platform ios)",
+      "Bash(curl -s -X POST -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -H 'Content-Type: application/json' --data '{\"query\":\"how do I cancel my subscription?\"}' https://makeitcompound.com/api/search/answer)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

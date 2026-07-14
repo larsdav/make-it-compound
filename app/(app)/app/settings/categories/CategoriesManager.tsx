@@ -361,7 +361,15 @@ export default function CategoriesManager({ categories }: { categories: Category
         )}
 
         {active.length === 0 && !showForm ? (
-          <EmptyState title="No categories yet. Add one above." />
+          <EmptyState
+            title="No categories yet"
+            description="Create a category to organize spending exactly how you think about it, beyond what we detect automatically."
+            action={
+              <Button variant="primary" size="sm" onClick={startNew}>
+                Add a category
+              </Button>
+            }
+          />
         ) : (
           <div className="divide-y divide-stone-50 dark:divide-white/8">
             {active.map(cat => (

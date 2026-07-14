@@ -199,7 +199,8 @@ export default function CategoryLinksScreen() {
             <EmptyState
               icon="🔗"
               title="No links yet"
-              body={`Add one below, or assign a ${noun} on any transaction and tap "Always" when offered.`}
+              body={`Link a category to a ${noun} and picking that category next time auto-assigns it for you.`}
+              action={{ label: "Add a link", onPress: () => setSheet({ mode: "category" }) }}
             />
           ) : (
             <Card>

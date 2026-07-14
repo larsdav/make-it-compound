@@ -202,8 +202,8 @@ export default function ClientTransactionsScreen() {
         ) : (
           <EmptyState
             icon="🧾"
-            title="No Transactions Yet"
-            body="This client's transactions will appear here once their bank is connected."
+            title="No transactions yet"
+            body="This client's transactions will appear here once they connect a bank and it syncs."
           />
         )
       ) : (

@@ -266,7 +266,7 @@ function WinsList({ wins }: { wins: ProgressData["wins"] }) {
               </span>
             }
             title="No wins yet"
-            description="Wins land every Friday once there's something to celebrate."
+            description="Spend less, pay down debt, or just check in this week — Compound looks for a reason to celebrate every Friday."
           />
         </Card>
       ) : (

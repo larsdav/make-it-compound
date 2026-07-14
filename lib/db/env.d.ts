@@ -133,6 +133,13 @@ export interface CompoundEnv {
   DATA_ENCRYPTION_KEY: string;
   HEALTH_CHECK_SECRET: string;
   CLOUDFLARE_API_TOKEN: string;
+  /** Optional. Cloudflare API token scoped to Account Analytics: Read ONLY —
+   *  deliberately separate from CLOUDFLARE_API_TOKEN (Browser Rendering:
+   *  Edit) so the least-privileged credential reads search-analytics data.
+   *  Read directly via process.env in lib/admin/search-analytics.ts (main
+   *  worker only). Unset = /admin/search-analytics shows a "not configured"
+   *  state, never an error. */
+  ANALYTICS_SQL_TOKEN?: string;
   RESEND_API_KEY: string;
   RESEND_WEBHOOK_SECRET?: string;
   RESEND_WEBHOOK_SECRET_PREVIOUS?: string;

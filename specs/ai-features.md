@@ -8,8 +8,11 @@ limiting. Semantic search uses **Cloudflare Vectorize** — TWO indexes since
 2026-07-14 (both 768-dim BGE): `compound-embeddings` (`VECTORIZE`, transactions
 only, per-user) and `compound-content` (`VECTORIZE_CONTENT`, main worker only,
 Sanity blog/resources/courses — split out so the PUBLIC unauthenticated
-`/api/search` path queries an index that physically holds no user data). AI is
-always an enhancement, never on a critical path.
+`/api/search` path queries an index that physically holds no user data).
+**Per-env like D1/R2/queues:** dev binds `compound-embeddings-dev` /
+`compound-content-dev` (until 2026-07-14 dev's `VECTORIZE` pointed at the PROD
+transaction index; the dev content index is a full mirror of prod's — same
+public content). AI is always an enhancement, never on a critical path.
 
 The CLAUDE.md "AI Features" table + [docs/ai-usage.md](../docs/ai-usage.md) are the
 authoritative list of wired calls. This spec captures the invariants that keep
@@ -64,6 +67,12 @@ them safe and cheap.
   (its KV completion flag was reset — ~500 txns/night until done). Filtering
   on ANY new metadata property requires creating its index FIRST, then
   re-upserting existing vectors — a filter alone is a review defect.
+  Current index inventory (2026-07-14): `compound-embeddings[-dev]` carry
+  `userId` + `type` + `budgetMethod` (the `budgetMethod` one was MISSING while
+  `searchTransactions` filtered on it — the method-scoped query leg silently
+  returned empty and the unfiltered fallback masked it; created 2026-07-14,
+  activates progressively as the nightly backfill re-upserts);
+  `compound-content[-dev]` carry `type` (created before any vectors).
 - **Account deletion purges the user's transaction embeddings.** The
   `delete-ai-embeddings` workflow step collects the user's transaction ids
   before the D1 wipe and calls `deleteTransactionEmbeddings` (best-effort —
@@ -124,6 +133,35 @@ them safe and cheap.
   - The embedded text is v2 as of 2026-07-14 (raw descriptor + method bucket
     + human month-year); full index re-embedded same day via
     `POST /api/jobs/vectorize-backfill`.
+  - **Fast mode:** body `fast: true` skips the LLM intent upgrade + rerank
+    (deterministic-only) — clients race fast+full requests and swap in the
+    full result. Results are never wrong, only less refined.
+- **OmniSearch (2026-07-14, [components/app/OmniSearch.tsx](../components/app/OmniSearch.tsx)).**
+  Cmd/Ctrl+K palette in the portal utility bar (desktop-only trigger):
+  question-form input ranks "Ask Compound" first, otherwise transaction
+  search; both are pure NAVIGATION (`/app/ask?q=` prefills the draft — the
+  user still presses send, no model call from a navigation; `/app/transactions?q=`
+  feeds the smart-search panel), plus fuzzy quick-links to portal pages. The
+  palette itself never calls a model.
+- **Ask Compound is retrieval-grounded (2026-07-14).** `answerQuestion` runs
+  `smartTransactionSearch` on the question (fast mode — classify already
+  spent the LLM budget; one embedding + Vectorize/SQL) in PARALLEL with the
+  classified data-slice fetches, and appends the top 8 hits to the answer
+  prompt as "Matching transactions". Best-effort: retrieval failure never
+  blocks the answer. This is what lets Ask cite actual purchases instead of
+  only aggregates.
+- **AI feedback loop (2026-07-14).** `POST /api/feedback`
+  ({surface: txn_search|blog_answer|ask, verdict: up|down, context ≤200})
+  writes the `feedback.<surface>` Analytics Engine metric (label1=verdict,
+  label2=truncated context, value2=1 for up) — deliberately NO user id and
+  no D1 row; it tunes aggregate quality, not individuals. Auth'd, 30/min.
+  Threshold/prompt changes should cite this data.
+- **Help center is searchable (2026-07-14).** `POST /api/jobs/index-help`
+  (bearer JOBS_TRIGGER_SECRET) renders app/(main)/help/_articles.tsx bodies
+  to text and indexes them via the SAME chunked pipeline as posts (type
+  `resource`, documentId `help-<slug>`, slug `help/<slug>` — search UIs
+  href help/ slugs as `/${slug}`, not `/blog/${slug}`). Re-run manually
+  after editing the help catalog; idempotent.
 - **Every AI call has a deterministic fallback.** An AI call MUST NEVER block page
   render or a critical path. On model failure, show a templated message.
   - **Batch categorization retries once uncached, then degrades quietly.**

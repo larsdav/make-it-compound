@@ -287,6 +287,7 @@ export default async function AdminOverviewPage() {
         <QuickLink href="/admin/recurring-streams" label="Recurring Streams" description="Plaid-detected recurring streams (debug)" />
         <QuickLink href="/admin/testimonials" label="Testimonials" description="Review member stories for the homepage" />
         <QuickLink href="/admin/engagement" label="Engagement" description="DAU/WAU/MAU and signup-cohort retention" />
+        <QuickLink href="/admin/search-analytics" label="Search Analytics" description="Top + zero-result content searches, blog-answer rate" />
       </div>
 
       <section>

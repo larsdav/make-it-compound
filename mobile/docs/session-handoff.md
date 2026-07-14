@@ -2403,14 +2403,46 @@ would not stick — app.json is the durable site).
   not a blocker. Same for "upgrade to AGP 9.0": AGP (currently 8.11) is
   pinned by the Expo/RN gradle plugin and not independently upgradable.
 
-## 2026-07-14 — smart transaction search (server-side; no mobile change required)
+## 2026-07-14 — smart transaction search (server-side + mobile parity landed)
 
-`POST /api/app/transactions/search` (+ the coach mirror) now runs the smart
+`POST /api/app/transactions/search` (+ the coach mirror) runs the smart
 pipeline (intent parse → exact SQL leg + semantic leg → rerank;
-specs/ai-features.md §Smart transaction search). Mobile keeps working
-unchanged — the response additions are **additive/optional** (`intent` object
-+ per-hit `source`), so older builds parse fine and results simply get
-better. **Deferred mobile nicety (not built):** rendering the parsed-intent
-chips ("June · over $50") above search results from `response.intent`, and
-an "exact match" vs "related" section split from `hit.source`. Web hasn't
-built these either — build together when the search UI next gets touched.
+specs/ai-features.md §Smart transaction search). The response additions are
+**additive/optional** (`intent` object + per-hit `source`), so an older
+build still parses fine.
+
+**Mobile UI landed same day** (`mobile/app/(app)/transactions/index.tsx` +
+new `mobile/components/transactions/` files): a "Smart search" trigger row
+renders under the plain filtered results (in the FlashList footer, and in a
+scrollable variant of the "no matches" empty state) whenever the query is
+≥3 words or contains a $amount/date word (`isSmartSearchEligible`,
+`components/transactions/smart-search.ts`). Tapping it POSTs to the search
+endpoint and renders a dedicated section reusing the existing
+`TransactionRow` for hits, with intent pills (date range / amount bounds /
+money in-out, `formatIntentPills`) above the results, example-query chips
+(focused+empty search box, and again in the smart-results empty state), and
+a thumbs up/down feedback row that fires `POST /api/feedback`
+(`surface: "txn_search"`, optimistic "Thanks!", fire-and-forget). Loading
+state is a named skeleton (`SmartSearchSkeleton`, ~5 rows) — never a
+spinner; errors render via `InlineAlert` + `messageForError`.
+
+`TransactionSearchResponse`/`TransactionSearchResult`/`TransactionSearchIntent`
+are declared locally in `mobile/lib/api.ts` (not yet re-exported through
+`@compound/shared`'s `types/api.ts` — that file wasn't in scope for this
+change) alongside the new `api.transactions.search` and `api.feedback.submit`
+methods. **Still deferred:** an "exact match" vs "related" section split
+from `hit.source` (web hasn't built this either — pick it up together next
+time the search UI is touched), and a dedicated `trackEvent` entry for smart
+search (would require widening `lib/analytics.ts`'s `MobileEvent` allowlist,
+out of scope here).
+
+## 2026-07-14 — "Help me choose" method-picker quiz (web-only)
+
+method quiz: web-first, mobile mirror pending. The consumer budget-method
+picker (`/app/onboarding/method`, web) now has a collapsible 3-question
+deterministic quiz (`lib/budget-methods/quiz.ts` +
+`components/budget-methods/MethodQuiz.tsx`, no server call, no AI) that
+recommends one of the user-selectable methods. Mobile's method-picker screen
+has no equivalent yet — deferred, not a hard non-goal; port
+`recommendMethod`/`QUESTIONS` to `packages/shared` when mobile onboarding
+gets its next pass.

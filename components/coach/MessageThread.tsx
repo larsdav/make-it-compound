@@ -124,7 +124,10 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         aria-relevant="additions"
       >
         {messages.length === 0 ? (
-          <EmptyState title="No messages yet — say hi 👋" />
+          <EmptyState
+            title="No messages yet"
+            description="Say hi 👋 — quick check-ins are welcome here; anything more private belongs in session notes."
+          />
         ) : (
           messages.map((m) => {
             const dateLabel = formatDate(m.createdAt);

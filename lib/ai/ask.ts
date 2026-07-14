@@ -11,6 +11,14 @@
  *      calls, no data fetched. Results are KV-cached 1h keyed by
  *      sha256(question + sorted category names) — the raw question is never a
  *      KV key and is never logged.
+ *   1.5 RETRIEVE (2026-07-14) — grounds the answer in the user's ACTUAL
+ *      matching transactions: `smartTransactionSearch` on the question
+ *      (fast mode — classify already spent the LLM call; this leg is one
+ *      embedding + Vectorize/SQL), top 8 hits appended to the data block as
+ *      "Matching transactions". Best-effort and parallel with the slice
+ *      fetches — a retrieval failure never blocks the answer. This is what
+ *      turns "you spend a lot on dining" into "you spent $214 at DoorDash
+ *      in June".
  *   2. ANSWER (AI_MODELS.reasoning, gpt-oss-120b) — not cached; gets ONLY the
  *      slices the validated classification named, under a strict system
  *      message (observe-don't-advise, scope-locked, 2–4 plain sentences).
@@ -33,6 +41,7 @@ import { getHouseholdReadScope } from "@/lib/household";
 import { track } from "@/lib/analytics/track";
 import { getMethodPageContext, type MethodPageContext } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import { smartTransactionSearch } from "@/lib/search/transactions-smart";
 
 const log = logger.child({ module: "ai.ask" });
 
@@ -271,13 +280,34 @@ export async function answerQuestion(
     // Method context (method-aware AI surfaces): one line naming the user's
     // budgeting method + its key numbers so the answer speaks their
     // framework. Best-effort — a resolution failure never blocks the answer.
-    const methodLine = await getMethodPageContext(env, userId)
-      .then(methodContextLine)
-      .catch(() => null);
+    const methodCtx = await getMethodPageContext(env, userId).catch(() => null);
+    const methodLine = methodCtx ? methodContextLine(methodCtx) : null;
 
-    const slices = await Promise.all(keys.map((k) => dataFetchers[k](userId, env)));
+    // 1.5 Retrieval grounding — the user's actual matching transactions,
+    // fetched in parallel with the classified data slices. Fast mode: no
+    // second LLM call (deterministic intent parse + semantic/SQL legs only).
+    const retrieval = smartTransactionSearch(env, {
+      query:        question,
+      userIds:      scope.userIds,
+      ledgerUserId: userId,
+      optOutUserId: userId,
+      method:       methodCtx?.method ?? null,
+      limit:        8,
+      fast:         true,
+    }).then((r) => r.hits).catch(() => []);
+
+    const [slices, matches] = await Promise.all([
+      Promise.all(keys.map((k) => dataFetchers[k](userId, env))),
+      retrieval,
+    ]);
+    const txnLines = matches.length > 0
+      ? "Matching transactions (found by searching the question against their history):\n" +
+        matches
+          .map((h) => `- ${h.date} ${h.merchant} $${Math.abs(h.amount).toFixed(2)} ${h.amount >= 0 ? "spent" : "received"}${h.category ? ` (${h.category})` : ""}`)
+          .join("\n")
+      : null;
     const dataBlock =
-      [methodLine, ...slices].filter((s): s is string => s !== null).join("\n")
+      [methodLine, ...slices, txnLines].filter((s): s is string => s !== null).join("\n")
       || "(no data available)";
     const userTurn = `User's financial data:\n${dataBlock}\n\nQuestion: ${question}`;
 

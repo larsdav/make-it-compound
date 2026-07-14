@@ -574,8 +574,8 @@ export default function DashboardScreen() {
             {d.recentTransactions.length === 0 ? (
               <EmptyState
                 icon="🧾"
-                title="No transactions yet"
-                body="Connect your bank to see transactions land here automatically."
+                title="No transactions here"
+                body="Connect a bank and they'll flow in automatically — usually within a minute."
                 action={{ label: "Connect your bank", onPress: connectBank }}
               />
             ) : (

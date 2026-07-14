@@ -236,7 +236,10 @@ export default function RulesManager({
         </div>
 
         {totalRules === 0 ? (
-          <EmptyState title="No rules yet. Add one above." />
+          <EmptyState
+            title="No rules yet"
+            description="Add one using the form above — matching transactions get categorized automatically from now on, and you can back-apply it to anything already sitting uncategorized."
+          />
         ) : (
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {analysis.groups.map(group => (

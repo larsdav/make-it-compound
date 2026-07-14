@@ -754,6 +754,18 @@ reason is given); the coach's default is highlighted "Your coach recommends
 this" when choice is allowed.
 `POST /api/onboarding/method` validates availability + choice permission +
 not-complete, creates the budget_setup row (completed_at NULL), audits.
+**"Help me choose" mini-quiz** — a collapsible section inside `MethodPicker`
+(`components/budget-methods/MethodQuiz.tsx`), so it only ever renders where
+the picker itself renders (i.e. only when the user can actually choose —
+`resolved.method` already redirected a coach-locked/completed user away
+before the picker mounts). 3 questions, a fixed, ordered rule table in
+`lib/budget-methods/quiz.ts` (`recommendMethod` — ​NO AI call, no scoring
+model), never recommends `custom` (coach-template-only). The recommendation
+card shows the method's name/description via `BUDGET_METHOD_INFO` (never a
+hardcoded name) and a one-sentence, methodology-neutral "why"; its button
+calls the same selection path as clicking that method's own card. Reused
+as-is by the `/app/welcome-back` migration picker below (same `MethodPicker`
+component, no separate wiring).
 
 **Zero-based setup (`/app/onboarding/zero-based`)** — single client
 component, 4 internal steps:

@@ -205,7 +205,7 @@ export default function ClientBudgetScreen() {
             <EmptyState
               icon="💰"
               title={`No budget for ${monthLabel(month)}`}
-              body="This client hasn't set any category targets for this month."
+              body="Category targets show up here once this client sets a budget for the month."
             />
           }
           renderItem={({ item }) => (
