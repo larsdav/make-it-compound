@@ -388,7 +388,24 @@ a separate path for signed-in users (`/api/notifications/preferences` →
 - Blog + resources rendered from Sanity CMS via `next-sanity`.
 - Sanity content is embedding-indexed for marketing-site semantic search
   (`bge-base-en-v1.5` + Vectorize) — see [ai-features.md](ai-features.md).
-- `/api/webhooks/sanity` revalidates content on publish.
+- `/api/webhooks/sanity` (shared-secret header `x-sanity-webhook-secret` =
+  wrangler secret `SANITY_WEBHOOK_SECRET`; unset → route 404s, so the whole
+  pipeline is dormant until the secret AND the sanity.io/manage webhook are
+  configured — exact filter/projection in the route's doc comment) does two
+  things per publish/update/delete (2026-07-14):
+  - **On-demand ISR revalidation** — `revalidatePath` on `/blog`,
+    `/blog/[slug]`, `/thank-you`, `/sitemap.xml`, so published content is live
+    in seconds instead of waiting out the ≤1h ISR window. MUST run
+    best-effort-first (a Vectorize failure never blocks freshness). Depends on
+    the OpenNext tag cache (`doShardedTagCache` in `open-next.config.ts` +
+    `NEXT_TAG_CACHE_DO_SHARDED` DO binding, wrangler migration v2) — without a
+    tag cache `revalidatePath` is a SILENT no-op; never remove one without the
+    other.
+  - **Vectorize auto-indexing** — upsert on create/update, delete on delete.
+    The Studio's document type is `post` and MUST map to Vectorize ContentType
+    `blog_post` (`CONTENT_TYPE_MAP`); before 2026-07-14 the route accepted
+    only the non-existent `blog_post`/`resource`/`course` names, so real
+    posts never indexed.
 - Studio at `/studio` (dev only). Sanity Studio bundles (~4 MB) never hit a
   production user route.
 

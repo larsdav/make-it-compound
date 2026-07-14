@@ -26,7 +26,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.makeitcompound.app",
-      "buildNumber": "61",
+      "buildNumber": "63",
       "googleServicesFile": "./GoogleService-Info.plist",
       "supportsTablet": false,
       "infoPlist": {
@@ -66,7 +66,7 @@
     },
     "android": {
       "package": "com.makeitcompound.app",
-      "versionCode": 61,
+      "versionCode": 63,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -130,6 +130,10 @@
               "RNFBApp",
               "RNFBMessaging"
             ]
+          },
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
           }
         }
       ],

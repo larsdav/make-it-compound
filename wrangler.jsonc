@@ -199,6 +199,14 @@
 			{
 				"name": "NEXT_CACHE_DO_QUEUE",
 				"class_name": "DOQueueHandler"
+			},
+			{
+				// OpenNext tag cache (doShardedTagCache in open-next.config.ts).
+				// Required for on-demand revalidatePath/revalidateTag — without a
+				// tag cache they are silent no-ops, so /api/revalidate couldn't
+				// refresh Sanity content. Class exported by the OpenNext build.
+				"name": "NEXT_TAG_CACHE_DO_SHARDED",
+				"class_name": "DOShardedTagCache"
 			}
 		]
 	},
@@ -206,6 +214,10 @@
 		{
 			"tag": "v1",
 			"new_sqlite_classes": ["DOQueueHandler"]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": ["DOShardedTagCache"]
 		}
 	],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
@@ -411,6 +423,11 @@
 					{
 						"name": "NEXT_CACHE_DO_QUEUE",
 						"class_name": "DOQueueHandler"
+					},
+					{
+						// Dev twin of the prod NEXT_TAG_CACHE_DO_SHARDED binding.
+						"name": "NEXT_TAG_CACHE_DO_SHARDED",
+						"class_name": "DOShardedTagCache"
 					}
 				]
 			},
@@ -418,6 +435,10 @@
 				{
 					"tag": "v1",
 					"new_sqlite_classes": ["DOQueueHandler"]
+				},
+				{
+					"tag": "v2",
+					"new_sqlite_classes": ["DOShardedTagCache"]
 				}
 			],
 			"d1_databases": [

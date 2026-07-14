@@ -2376,3 +2376,29 @@ Display-only, no REST contract change. Mobile follow-up candidates when the
 dashboard month-pace work (above) is picked up: budget screen overall bar +
 insights screen header line — same pure helpers (month-pace math is in
 lib/budget/month-pace.ts; mirror to packages/shared if mobile needs it).
+
+# Android R8/minify enabled (2026-07-14)
+
+Play Console flagged the app as unoptimized (obfuscation score 5%, R8 off).
+Root cause: the RN template's `android.enableMinifyInReleaseBuilds` gradle
+property defaults to false and nothing set it. Fixed in app.json via the
+existing `expo-build-properties` plugin entry:
+`android.enableProguardInReleaseBuilds: true` +
+`android.enableShrinkResourcesInReleaseBuilds: true` (release builds only;
+`android/` is gitignored/prebuild-regenerated, so gradle.properties edits
+would not stick — app.json is the durable site).
+
+- **Before promoting the first R8 build** (first Android build ≥ versionCode
+  62 with this change): smoke-test login (Turnstile WebView), Plaid Link,
+  Firebase push, Sentry event capture, biometric unlock — R8 can strip
+  reflection-based code if a library's bundled consumer ProGuard rules are
+  incomplete. If something breaks, add a `-keep` rule via
+  `extraProguardRules` in the same expo-build-properties block; don't back
+  out minification.
+- The separate Play warning about deprecated edge-to-edge/window APIs
+  (setStatusBarColor etc.) is 100% third-party (RN core StatusBarModule,
+  react-native-screens, Material Components, Plaid SDK, expo-image-picker,
+  expo-navigation-bar) — no app code to migrate; fixes ride the Expo SDK
+  55/56 upgrade (fixed lib versions need RN ≥ 0.84). Low-severity advisory,
+  not a blocker. Same for "upgrade to AGP 9.0": AGP (currently 8.11) is
+  pinned by the Expo/RN gradle plugin and not independently upgradable.

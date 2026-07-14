@@ -696,6 +696,7 @@ DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate wi
 NEXT_PUBLIC_SANITY_PROJECT_ID=      # MUST also be in the committed .env.build.{prod,dev} files, not just wrangler.jsonc — NEXT_PUBLIC_* inlines at BUILD time (same rule as PADDLE_CLIENT_TOKEN). Runtime-only meant the blog/thank-you data guards compiled to `undefined` and /blog ISR-baked EMPTY on every deploy (2026-07-10 incident). Guarded by __tests__/build-env.test.ts.
 NEXT_PUBLIC_SANITY_DATASET=         # Same .env.build mirror rule as the project id.
 SANITY_API_TOKEN=
+SANITY_WEBHOOK_SECRET=              # Shared secret for /api/webhooks/sanity (header x-sanity-webhook-secret; set the same value in the sanity.io/manage webhook config — filter/projection in the route's doc comment). Powers on-demand ISR revalidation of /blog + /thank-you + sitemap on publish (seconds instead of the ≤1h ISR window; needs the OpenNext doShardedTagCache — see open-next.config.ts) AND Vectorize auto-indexing. Unset = route 404s everything (both features dormant; time-based ISR still refreshes content within ≤1h). Main worker only. `openssl rand -hex 32`. Set on prod+dev 2026-07-14.
 
 # App
 NEXT_PUBLIC_SITE_URL=               # Origin URL (lib/constants.ts). Defaults to https://makeitcompound.com.
