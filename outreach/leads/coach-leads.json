@@ -586,12 +586,17 @@
       "current_tool": null,
       "personalization_hook": "Personally founded and runs the free 'Financial Coaches Unite' Facebook group specifically to train new-to-veteran financial coaches on running their practice, and separately operates the paid Financial Coach Mastermind for advanced coaches — a two-tier structure well suited to offering a free client-budgeting resource to the free group, with a deeper partnership angle for the Mastermind.",
       "source": "financialcoachacademy.com pages surfaced via Google search, cross-confirmed via LinkedIn and her Amazon author page (\"The Financial Coaching Playbook\")",
-      "status": "contacted",
+      "status": "followup_1",
       "touches": [
         {
           "touch": 1,
           "drafted": "2026-07-10",
           "subject": "guest idea / resource for your coaching community"
+        },
+        {
+          "touch": 2,
+          "drafted": "2026-07-14",
+          "subject": "re: guest idea / resource for your coaching community"
         }
       ],
       "added": "2026-07-09",
@@ -609,12 +614,17 @@
       "current_tool": null,
       "personalization_hook": "Real episode titles on the show's own domain — EP227 'Holding Your Clients Accountable,' EP178 'Creative Ways to Help Clients Make Your Investment,' and 'How to Pay Yourself as a Financial Coach' — regularly cover the operational side of running a coaching practice, mapping directly to pitching a client-facing budgeting tool coaches could use to hold clients accountable between sessions.",
       "source": "Google search returning direct newmoneyhabits.com episode URLs, corroborated via Apple Podcasts/Listen Notes/Audible listings",
-      "status": "contacted",
+      "status": "followup_1",
       "touches": [
         {
           "touch": 1,
           "drafted": "2026-07-10",
           "subject": "guest idea / resource for The Financial Coaches Podcast"
+        },
+        {
+          "touch": 2,
+          "drafted": "2026-07-14",
+          "subject": "re: guest idea / resource for The Financial Coaches Podcast"
         }
       ],
       "added": "2026-07-09",
@@ -632,12 +642,17 @@
       "current_tool": null,
       "personalization_hook": "A real episode, 'The Journey of Podcasting with Chris Browning of Popcorn Finance,' confirms the show does guest-interview episodes with outside practitioners (not just internal AFCPE staff) — the natural opening for a guest-pitch on client budgeting tools used by AFC-credentialed coaches.",
       "source": "afcpe.org podcast page and podtail.com episode listing surfaced via Google search",
-      "status": "contacted",
+      "status": "followup_1",
       "touches": [
         {
           "touch": 1,
           "drafted": "2026-07-10",
           "subject": "guest idea / resource for Real Money, Real Experts"
+        },
+        {
+          "touch": 2,
+          "drafted": "2026-07-14",
+          "subject": "re: guest idea / resource for Real Money, Real Experts"
         }
       ],
       "added": "2026-07-09",
@@ -706,8 +721,14 @@
       "current_tool": null,
       "personalization_hook": "Founded PDX Money Coaching in 2015 almost by accident, informally helping fellow self-employed friends master cash-flow and 'pay themselves' before earning her AFC® and expanding into individual/couples coaching — she's since coached 100+ small-business owners on top of hundreds of individuals/couples.",
       "source": "pdxmoneycoaching.com/about + /businesscoaching, LinkedIn (emilygowenafc), Instagram, Yelp listing",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your accidental start in money coaching"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Portland, OR. Email surfaced unmasked across multiple independent search snippets but the site itself returned 403 on direct fetch — verify on-page before high-volume sending."
     },
@@ -723,8 +744,14 @@
       "current_tool": null,
       "personalization_hook": "After a 25-year career as a corporate accountant, she founded AJ Moneycoach following her own family's paycheck-to-paycheck/credit-card-debt turnaround — she's since run in-person seminars like a 'Flex Your Finances' talk at CrossFit Dynamo in Cumming, GA.",
       "source": "ajmoneycoach.com, ajmoneycoach.com/services + /faq, LinkedIn (alisejackson), YouTube seminar video, podcast appearance ('Becoming Truly Healthy')",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about Flex Your Finances"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Cumming, GA. Debt-payoff/budgeting focus. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
@@ -760,7 +787,7 @@
       "status": "new",
       "touches": [],
       "added": "2026-07-13",
-      "notes": "CAUTION: registered 501(c)3 nonprofit with a small coaching team, not a strict solo practice — confirm ICP fit before outreach. Email is the org's general inbox, not Steve's personal one."
+      "notes": "CAUTION: registered 501(c)3 nonprofit with a small coaching team, not a strict solo practice — confirm ICP fit before outreach. Email is the org's general inbox, not Steve's personal one. SKIPPED 2026-07-14 draft run: ICP-fit caution above unresolved — hold for founder review before drafting."
     },
     {
       "id": "joshua-schumm-20260713",
@@ -774,8 +801,14 @@
       "current_tool": null,
       "personalization_hook": "After attending a marriage conference, he and his wife overhauled how they handled money and paid off $42,000+ in debt in 14 months — the story that launched his coaching practice in 2011. He earned his Ramsey Solutions Master Financial Coach designation in 2017, and his site states clients average $30,000+ in debt payoff/net-worth increase in their first year.",
       "source": "kansasfinancialcoaching.com/about (search snippets), Yelp and Facebook listings confirming RPC affiliation and Lenexa, KS location",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about the $42k turnaround"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Lenexa, KS; coaches clients nationwide per his own site copy. Verified via cross-corroborating search snippets rather than a direct page fetch (403) — spot-check before drafting."
     },
@@ -794,7 +827,7 @@
       "status": "new",
       "touches": [],
       "added": "2026-07-13",
-      "notes": "Segment fit: FCMT alumni per the segment definition, even though skeptical of the program — that skepticism is itself a strong, specific cold-email hook. Confirm still-active practice before outreach."
+      "notes": "Segment fit: FCMT alumni per the segment definition, even though skeptical of the program — that skepticism is itself a strong, specific cold-email hook. Confirm still-active practice before outreach. SKIPPED 2026-07-14 draft run: active-practice confirmation above unresolved — hold for founder review before drafting."
     },
     {
       "id": "mathew-paul-20260713",
@@ -808,8 +841,14 @@
       "current_tool": null,
       "personalization_hook": "Immigrated from India with $20 in his pocket, started coaching part-time in late 2016, and — per Ramsey Solutions' own blog feature on him ('From $20 to Full-Time Financial Coach') — has since coached 200+ clients across 1,000+ sessions, grown Mayanah into a $2M+ all-time-revenue business, and seen clients pay off more than $14M in debt.",
       "source": "ramseysolutions.com/debt/mathew-paul-financial-coach-story (Ramsey's own feature), themayanah.com/about-us, voyagehouston.com and canvasrebel.com interviews, ramseycoach.com/mathew-paul-coaching listing",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your $20-to-Mayanah story"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Houston, TX. Strongest, most multiply-sourced hook of this batch — story appears consistently across Ramsey's own site and three independent local-magazine profiles."
     },
@@ -825,8 +864,14 @@
       "current_tool": null,
       "personalization_hook": "Pairs her Ramsey Preferred Coach credential with a Mental Fitness Coach (CPQC) certification and MBA — a money-plus-mindset dual lens. Six years coaching full-time with clients across the US and Canada; her own site states clients have paid off $2.4M+ in debt over that span.",
       "source": "lizhaggfinancialcoach.com and ramseycoach.com/liz listing (search snippets), her Facebook page, a guest appearance on 'Saturday Morning Coffee with Lance and Tiffany'",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your money-plus-mindset approach"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Pennsylvania area (717 area code). Direct site fetch returned 403; relied on indexed snippets — spot-check before sending."
     },
@@ -876,8 +921,14 @@
       "current_tool": null,
       "personalization_hook": "Started her debt-free journey in September 2016 'with nothing but faith and a few Google searches,' went into debt multiple times before finally paying off $34.9K over 4 years — now teaches single moms a goal-based budgeting method. Guested on the City Girl Savings podcast and Yo Quiero Dinero specifically on budgeting as a single mom.",
       "source": "Instagram bio, dyanaking.com contact info, guest appearances on 'Yo Quiero Dinero' and 'The City Girl Savings Podcast'",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about the honest debt-free journey"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Single-mom/millennial-women niche. Two domains (moneybossmama.com and dyanaking.com) point to the same person/business — treated as one lead."
     },
@@ -893,8 +944,14 @@
       "current_tool": null,
       "personalization_hook": "Graduated college $75,000 in student loan debt, paid it all off AND bought her first home before turning 30 — now runs a 5-month, 3-calls/month 1:1 coaching program for professional women and solopreneurs out of Washington, DC, built specifically around that story.",
       "source": "wealthovernow.com/about, /contact, Instagram bio; guest appearances on 'Here to Thrive' (ep. 145) and Stacey Boehman's podcast (ep. #180)",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about the $75k payoff"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "DC-based. Already runs a structured recurring 1:1 program — good fit for coach-sponsored seats."
     },
@@ -927,8 +984,14 @@
       "current_tool": null,
       "personalization_hook": "Is currently mid-way through her own six-figure debt payoff while raising 3 kids, and turned that into content — including a 30-minute 'date night' podcast episode recorded with her husband specifically for couples to listen to and discuss their finances together. Runs a recurring paid community, 'The Momentum Circle,' plus a seasonal group program, 'The Overflow Program.'",
       "source": "moneymindfulmoms.com/podbean, Apple Podcasts show page, multiple podcast-directory bios",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about the date-night episode"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Exact follower count not publicly verifiable via search — confirm audience size before prioritizing outreach."
     },
@@ -961,8 +1024,14 @@
       "current_tool": null,
       "personalization_hook": "Was CFO and part-owner of ReBloom, LLC (a coach-training company), building cash-flow systems supporting 17 contractors and two owners and helping triple the company's income year-over-year — now runs shame-free, trauma-informed 1:1 money coaching for self-employed creatives/therapists/coaches out of Asheville, NC, combining it with her background as a board-certified music therapist and certified ReBloom trauma-resolution coach.",
       "source": "jodimclaren.com/about and /money-coach pages, LinkedIn (music-therapy program-coordinator history), ReBloom LLC references",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your path from CFO to money coach"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "CAUTION: could not confirm she meets the 1K-50K follower bar — practice reads as more referral/local-practice driven than social-audience driven. Strongest, most specific hook of the creator batch; confirm audience size before treating as a high-priority seat-buyer."
     },
@@ -978,8 +1047,14 @@
       "current_tool": "YNAB — Certified Coach (since 2021); sessions have the client screenshare their live YNAB budget over Zoom while he guides setup/maintenance decisions in real time.",
       "personalization_hook": "His own coaching-process page describes sessions where the client screenshares their YNAB budget on Zoom so he can walk through categories and targets with them live — the 'watching a client's budget over their shoulder' workflow instead of a dashboard.",
       "source": "YNAB Certified Coach Directory (ynab.com/coaches/galt-dunn), search-index snippets of dunnbudgetcoaching.com/about and /testimonials",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "your point about live YNAB sessions"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Sacramento, CA. 12 years personal YNAB use + customer-service background. Direct site fetch was blocked — spot-check before drafting."
     },
@@ -1080,8 +1155,14 @@
       "current_tool": null,
       "personalization_hook": "Hosts 'Conversations with Personal Finance Champions,' a limited-run NFEC podcast series interviewing financial educators, coaches, and fintech innovators about scaling financial-wellness initiatives — a specific reference for a guest-spot pitch.",
       "source": "NFEC podcast + network stats via search, NFEC's 'Contact & Support' page (financialeducatorscouncil.org/contact/)",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "guest idea / resource for your CFEI network"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Email is the org's general inbox, not Vince's personal address — fine for a first partnership outreach. Founded NFEC in 2006; CEO, Las Vegas-based."
     },
@@ -1114,8 +1195,14 @@
       "current_tool": null,
       "personalization_hook": "Her APFC® certification runs in deliberately small, ~15-person cohorts that only launch 'once a strong learning community has formed' — a distinctive, verifiable program-design detail (next cohort targeted for late summer/early fall 2026).",
       "source": "sagefinancialsolutions.org training/FAQ pages, financial-planning.com author bio, YouTube ('Saundra Davis on Financial Fitness Coach (FFC) Certification')",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "resource for your next APFC cohort"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "US Navy veteran, ICF Master Certified Coach, adjunct faculty at Golden Gate University's financial planning program — well-networked into the broader financial-planning education world."
     },
@@ -1148,8 +1235,14 @@
       "current_tool": null,
       "personalization_hook": "His episode 'The Intersection of IFS and Coaching – Transforming Financial Planning with Saundra Davis' is a real past episode bridging financial coaching and financial therapy — he's also a founding board member of the Financial Therapy Association, extending reach into that professional community.",
       "source": "thefinancialtherapypodcast.com listings (search snippets), kahlerfinancial.com/contact-us, Financial Therapy Association bio page",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-14",
+          "subject": "guest idea for The Financial Therapy Podcast"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Direct podcast-site fetch was blocked (403); episode details from search-engine snippets/podcast directories. info@kahlerfinancial.com is the firm's general inbox, not Rick's direct address."
     }
