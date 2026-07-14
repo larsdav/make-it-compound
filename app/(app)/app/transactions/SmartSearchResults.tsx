@@ -176,7 +176,6 @@ function ResultsSkeleton() {
   return (
     <Card bordered className="mb-4 overflow-hidden" aria-busy="true" aria-label="Searching transactions">
       <div className="px-5 pt-4 pb-2 flex items-center gap-2">
-        <span aria-hidden="true" className="text-base">✨</span>
         <Skeleton className="h-4 w-28" rounded="sm" />
       </div>
       <ul className="divide-y divide-stone-100 dark:divide-white/8">
@@ -248,15 +247,13 @@ export default function SmartSearchResults({ query }: { query: string }) {
 
   // ── Idle: nothing typed yet — the whole point is discoverability ──────────
   if (q.length === 0) {
+    // Deliberately NOT a card with a heading: this is a hint belonging to
+    // the ONE search box above, not a second search feature (2026-07-14
+    // user feedback — the branded "Smart Search" card read as a separate,
+    // competing search).
     return (
-      <Card bordered className="mb-4 p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <span aria-hidden="true" className="text-base">✨</span>
-          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Smart Search</h2>
-        </div>
-        <p className="text-xs text-gray-400 dark:text-ink-50/50 mb-3">
-          Ask in plain English — try one of these:
-        </p>
+      <div className="mb-4 flex flex-wrap items-center gap-2 px-1">
+        <span className="text-xs text-gray-400 dark:text-ink-50/50">Try:</span>
         <div className="flex flex-wrap gap-2">
           {EXAMPLE_QUERIES.map((ex) => (
             <button
@@ -269,7 +266,7 @@ export default function SmartSearchResults({ query }: { query: string }) {
             </button>
           ))}
         </div>
-      </Card>
+      </div>
     );
   }
 
@@ -296,10 +293,9 @@ export default function SmartSearchResults({ query }: { query: string }) {
   return (
     <Card bordered className="mb-4 overflow-hidden">
       <div className="px-5 pt-4 pb-2 flex items-center gap-2 flex-wrap">
-        <span aria-hidden="true" className="text-base">✨</span>
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Smart Matches</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Best matches</h2>
         <span className="text-xs text-gray-400 dark:text-ink-50/50">
-          similar to &ldquo;{q}&rdquo;
+          for &ldquo;{q}&rdquo; — by meaning, dates, and amounts
         </span>
         {isFast && fullPending && (
           <span className="text-[10px] text-gray-400 dark:text-ink-50/40 italic">refining…</span>

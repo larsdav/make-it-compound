@@ -236,7 +236,8 @@
       "Bash(grep -n 'blog_post\\\\|/blog/\\\\${' components/marketing/BlogSearch.tsx)",
       "Bash(npm run *)",
       "Bash(EXPO_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=placeholder EXPO_PUBLIC_TURNSTILE_SITE_KEY=placeholder npx expo export --platform ios)",
-      "Bash(curl -s -X POST -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -H 'Content-Type: application/json' --data '{\"query\":\"how do I cancel my subscription?\"}' https://makeitcompound.com/api/search/answer)"
+      "Bash(curl -s -X POST -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -H 'Content-Type: application/json' --data '{\"query\":\"how do I cancel my subscription?\"}' https://makeitcompound.com/api/search/answer)",
+      "Bash(git commit --no-verify -m 'One search: de-brand the smart panel into the single search experience *)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
