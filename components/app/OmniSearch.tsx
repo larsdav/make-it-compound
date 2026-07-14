@@ -28,15 +28,19 @@ interface QuickLink {
 const QUICK_LINKS: QuickLink[] = [
   { label: "Budget",        href: "/app/budget",        keywords: "budget envelopes buckets categories spending plan" },
   { label: "Transactions",  href: "/app/transactions",  keywords: "transactions purchases charges history search" },
-  { label: "Goals",         href: "/app/goals",         keywords: "goals savings targets" },
-  { label: "Debts",         href: "/app/debts",         keywords: "debt payoff avalanche snowball loans" },
-  { label: "Bills",         href: "/app/bills",         keywords: "bills recurring subscriptions due" },
-  { label: "Accounts",      href: "/app/accounts",      keywords: "accounts banks balances connect plaid" },
-  { label: "Net worth",     href: "/app/net-worth",     keywords: "net worth assets investments property home" },
+  // Goals + debts share one page; net worth lives on Accounts — labels
+  // reflect the destination so the palette never links to a 404 (routes
+  // audited against app/(app)/app/* 2026-07-14).
+  { label: "Goals & debts", href: "/app/goals",         keywords: "goals savings targets debt payoff avalanche snowball loans" },
+  { label: "Bills",         href: "/app/bills",         keywords: "bills recurring due" },
+  { label: "Subscriptions", href: "/app/subscriptions", keywords: "subscriptions recurring streaming cancel" },
+  { label: "Accounts & net worth", href: "/app/accounts", keywords: "accounts banks balances connect plaid net worth assets investments property home" },
   { label: "Reports",       href: "/app/reports",       keywords: "reports monthly pdf export" },
   { label: "Analytics",     href: "/app/analytics",     keywords: "analytics charts trends cash flow" },
   { label: "Forecast",      href: "/app/forecast",      keywords: "forecast upcoming cash flow projection" },
   { label: "Progress",      href: "/app/progress",      keywords: "progress streaks badges health score" },
+  { label: "Retirement",    href: "/app/retirement",    keywords: "retirement 401k ira investing projections" },
+  { label: "Taxes",         href: "/app/taxes",         keywords: "taxes tax summary export csv" },
   { label: "Ask Compound",  href: "/app/ask",           keywords: "ask ai question insights" },
   { label: "Settings",      href: "/app/settings",      keywords: "settings profile security billing notifications" },
 ];
