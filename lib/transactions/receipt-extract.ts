@@ -87,6 +87,80 @@ export interface ReceiptSuggestions {
   suggestedSplit: { categoryId: string | null; categoryName: string | null; amountCents: number }[] | null;
 }
 
+/**
+ * Rasterize a PDF's FIRST PAGE to a PNG via Cloudflare Browser Rendering —
+ * the fallback for PDFs whose text layer is unusable (broken font
+ * encodings drop the price column entirely; scanned PDFs have no text at
+ * all). Headless Chrome can't display PDFs natively, so the screenshot
+ * target is a tiny HTML page that renders page 1 onto a canvas with pdf.js
+ * and then appends a #done marker the API waits for. The PNG feeds the
+ * SAME vision ladder as a photographed receipt — pixels always carry the
+ * prices. Best-effort: any failure returns null (caller degrades).
+ */
+async function rasterizePdfFirstPage(
+  env: CompoundEnv,
+  pdfBytes: Uint8Array,
+  attachmentId: string,
+): Promise<Uint8Array | null> {
+  const accountId = (env as unknown as { CLOUDFLARE_ACCOUNT_ID?: string }).CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = (env as unknown as { CLOUDFLARE_API_TOKEN?: string }).CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) return null;
+
+  // Chunked base64 (String.fromCharCode has arg-count limits on big arrays).
+  let b64 = "";
+  for (let i = 0; i < pdfBytes.length; i += 0x8000) {
+    b64 += String.fromCharCode(...pdfBytes.subarray(i, i + 0x8000));
+  }
+  b64 = btoa(b64);
+
+  const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174";
+  const html = `<!doctype html><html><body style="margin:0">
+<canvas id="c"></canvas>
+<script src="${PDFJS}/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "${PDFJS}/pdf.worker.min.js";
+const raw = atob("${b64}");
+const arr = new Uint8Array(raw.length);
+for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+pdfjsLib.getDocument({ data: arr }).promise.then(async (pdf) => {
+  const page = await pdf.getPage(1);
+  const base = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 1600 / base.width });
+  const c = document.getElementById("c");
+  c.width = vp.width; c.height = vp.height;
+  await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+  const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d);
+}).catch(() => {
+  const d = document.createElement("div"); d.id = "done"; d.dataset.failed = "1"; document.body.appendChild(d);
+});
+</script></body></html>`;
+
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/browser-rendering/screenshot`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          html,
+          viewport: { width: 1600, height: 2200 },
+          waitForSelector: { selector: "#done", timeout: 20000 },
+          screenshotOptions: { fullPage: true },
+        }),
+      },
+    );
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      log.warn("pdf_raster_failed", { attachmentId, status: res.status, detail: detail.slice(0, 300) });
+      return null;
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    log.warn("pdf_raster_failed", { attachmentId, err });
+    return null;
+  }
+}
+
 function buildPrompt(categoryNames: string[]): string {
   return [
     "You are reading a photo of a purchase receipt. Extract structured data.",
@@ -192,7 +266,9 @@ export async function runReceiptExtraction(
       } catch (err) {
         log.warn("pdf_text_extract_failed", { attachmentId, err });
       }
-      if (!pdfText) return await setStatus("unsupported");
+      // No usable text layer is NOT terminal anymore — the raster→vision
+      // fallback below reads the pixels instead (scanned PDFs and
+      // broken-font print-to-PDFs both land there).
     }
 
     const parsed = await withAiBudget<ReceiptExtraction | null>(
@@ -266,22 +342,38 @@ export async function runReceiptExtraction(
           return null;
         };
 
-        let result: ReceiptExtraction | null;
-        if (pdfText) {
-          result = await runLadder(RECEIPT_TEXT_MODELS, (feedback) => ({
-            prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
-            max_tokens: 1500,
-            temperature: 0,
-          }));
-        } else {
+        const visionOn = (image: number[]) => {
           const prompt = buildPrompt(categoryNames);
-          const image = Array.from(bytes);
-          result = await runLadder(RECEIPT_VISION_MODELS, (feedback) => ({
+          return runLadder(RECEIPT_VISION_MODELS, (feedback) => ({
             prompt: prompt + feedback,
             image,
             max_tokens: 1500,
             temperature: 0,
           }));
+        };
+
+        let result: ReceiptExtraction | null = null;
+        if (isPdf) {
+          if (pdfText) {
+            result = await runLadder(RECEIPT_TEXT_MODELS, (feedback) => ({
+              prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
+              max_tokens: 1500,
+              temperature: 0,
+            }));
+          }
+          if (!result) {
+            // Raster→vision fallback: no text layer (scan), a text layer
+            // missing its price column (broken font encoding — the
+            // 2026-07-15 Costco print-to-PDF), or a text read that never
+            // passed arithmetic. Pixels always carry the prices.
+            const raster = await rasterizePdfFirstPage(env, bytes, attachmentId);
+            if (raster) {
+              bestInsane.v = null; // a fresh modality — don't inherit text-path garbage
+              result = await visionOn(Array.from(raster));
+            }
+          }
+        } else {
+          result = await visionOn(Array.from(bytes));
         }
         if (result) return result;
         // Arithmetic never checked out — keep the header facts, drop the items.
