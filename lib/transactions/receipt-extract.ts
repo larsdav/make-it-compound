@@ -76,6 +76,15 @@ export type ReceiptExtraction = z.infer<typeof extractionSchema>;
 
 export type ExtractionStatus = "pending" | "done" | "failed" | "skipped_opt_out" | "unsupported";
 
+/** Chunked base64 (String.fromCharCode has arg-count limits on big arrays). */
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
 /** Read-time suggestion bundle derived from a stored extraction. */
 export interface ReceiptSuggestions {
   /** Items with the model's category guess resolved to a ledger category. */
@@ -106,12 +115,7 @@ async function rasterizePdfFirstPage(
   const apiToken = (env as unknown as { CLOUDFLARE_API_TOKEN?: string }).CLOUDFLARE_API_TOKEN;
   if (!accountId || !apiToken) return null;
 
-  // Chunked base64 (String.fromCharCode has arg-count limits on big arrays).
-  let b64 = "";
-  for (let i = 0; i < pdfBytes.length; i += 0x8000) {
-    b64 += String.fromCharCode(...pdfBytes.subarray(i, i + 0x8000));
-  }
-  b64 = btoa(b64);
+  const b64 = toBase64(pdfBytes);
 
   const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174";
   const html = `<!doctype html><html><body style="margin:0">
@@ -337,7 +341,7 @@ export async function runReceiptExtraction(
 
         const runLadder = async (
           models: readonly string[],
-          inputFor: (feedback: string) => Record<string, unknown>,
+          inputFor: (feedback: string, model: string) => Record<string, unknown>,
         ): Promise<ReceiptExtraction | null> => {
           for (const model of models) {
             let feedback = "";
@@ -345,7 +349,7 @@ export async function runReceiptExtraction(
             for (let attempt = 0; attempt < 2; attempt++) {
               if (Date.now() > deadline) return null;
               try {
-                const res = await ai.run(model, inputFor(feedback), gw);
+                const res = await ai.run(model, inputFor(feedback, model), gw);
                 const candidate = tryParse(res?.response);
                 if (!candidate) continue;
                 if (itemsSumPlausible(candidate)) return candidate;
@@ -368,14 +372,37 @@ export async function runReceiptExtraction(
           return null;
         };
 
-        const visionOn = (image: number[]) => {
+        // Llama 4 takes images ONLY via the multimodal `messages`
+        // content-parts format and silently IGNORES a top-level `image`
+        // field — it then hallucinates a receipt from the prompt alone
+        // (the 2026-07-15 "Walmart $12.34" incident: the answer was the
+        // prompt's own example values). The legacy `{prompt, image}`
+        // shape is what the 3.2-vision fallback expects.
+        const visionOn = (imageBytes: Uint8Array, mime: string) => {
           const prompt = buildPrompt(categoryNames);
-          return runLadder(RECEIPT_VISION_MODELS, (feedback) => ({
-            prompt: prompt + feedback,
-            image,
-            max_tokens: 1500,
-            temperature: 0,
-          }));
+          const dataUrl = `data:${mime};base64,${toBase64(imageBytes)}`;
+          return runLadder(RECEIPT_VISION_MODELS, (feedback, model) =>
+            model.includes("llama-4")
+              ? {
+                  messages: [
+                    {
+                      role: "user",
+                      content: [
+                        { type: "text", text: prompt + feedback },
+                        { type: "image_url", image_url: { url: dataUrl } },
+                      ],
+                    },
+                  ],
+                  max_tokens: 1500,
+                  temperature: 0,
+                }
+              : {
+                  prompt: prompt + feedback,
+                  image: Array.from(imageBytes),
+                  max_tokens: 1500,
+                  temperature: 0,
+                },
+          );
         };
 
         let result: ReceiptExtraction | null = null;
@@ -395,11 +422,11 @@ export async function runReceiptExtraction(
             const raster = await rasterizePdfFirstPage(env, bytes, attachmentId);
             if (raster) {
               bestInsane.v = null; // a fresh modality — don't inherit text-path garbage
-              result = await visionOn(Array.from(raster));
+              result = await visionOn(raster, "image/png");
             }
           }
         } else {
-          result = await visionOn(Array.from(bytes));
+          result = await visionOn(bytes, args.contentType);
         }
         if (result) return result;
         // Arithmetic never checked out — keep the header facts, drop the items.
