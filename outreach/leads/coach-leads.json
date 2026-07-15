@@ -887,10 +887,16 @@
       "current_tool": null,
       "personalization_hook": "A lifelong Alaskan and Wasilla resident since 2012 and dad of 4 boys, he runs a deliberately 'relationship-heavy' coaching style built on accountability and personal ownership rather than spreadsheets-first, trained and certified by Dave Ramsey's own coaching team, operating out of Anchorage/Wasilla, AK.",
       "source": "veritasalaska.com/team-member/logan-hufford and veritasalaska.com/personal-financial-coaching (search snippets), his LinkedIn",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-15",
+          "subject": "your relationship-heavy coaching style"
+        }
+      ],
       "added": "2026-07-13",
-      "notes": "Runs the coaching line inside a Ramsey SmartVestor wealth-management firm rather than a solo-branded practice — still fits 'independent practice site,' not Ramsey Solutions itself. Confirm the personal-coaching line (vs. wealth-advisory) is the right entry point."
+      "notes": "Runs the coaching line inside a Ramsey SmartVestor wealth-management firm rather than a solo-branded practice — still fits 'independent practice site,' not Ramsey Solutions itself. Confirm the personal-coaching line (vs. wealth-advisory) is the right entry point. Touch 1 pitched the Personal Financial Coaching line specifically, not wealth advisory."
     },
     {
       "id": "deanna-m-20260713",
@@ -1087,8 +1093,14 @@
       "current_tool": "YNAB — Certified Budgeting Coach (CFP, 12+ years personal YNAB use) who gets clients set up and working live inside YNAB during sessions.",
       "personalization_hook": "His coaching bio describes himself as a 'fail-forward coach' who gets clients 'right into YNAB' and coaches them 'through learning by doing,' taking a client's budget from zero to fully operational hands-on — watching/working in a client-owned budget rather than any coach-side dashboard.",
       "source": "YNAB Certified Coach Directory (ynab.com/coaches/josh-collier), gigharborfinancialservices.com/budget-coaching and /team (search snippets)",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-15",
+          "subject": "your fail-forward approach to YNAB"
+        }
+      ],
       "added": "2026-07-13",
       "notes": "Tacoma/Gig Harbor, WA. Budget coaching looks like a side offering to a fee-based RIA-adjacent planning practice — pitch may need to emphasize the coach-facing dashboard angle."
     },
