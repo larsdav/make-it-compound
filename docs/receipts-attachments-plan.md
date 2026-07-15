@@ -18,6 +18,16 @@ contract now lives in
   export-portability gap flagged), the deletion sweep, retention doc, and the
   audit-action union (`attachment.add`/`attachment.delete`).
 
+**Receipt intelligence shipped same day (0138):** one vision pass per
+uploaded image (Llama-4-Scout → Llama-3.2-Vision ladder, budget +
+dual-party opt-out) stores an extraction that powers read-time split
+suggestions, category suggestions (incl. everything-store disambiguation),
+and total-verify — behavioral contract in
+[specs/transactions-and-categorization.md](../specs/transactions-and-categorization.md)
+§Receipt intelligence + [specs/ai-features.md](../specs/ai-features.md).
+Camera capture code + permissions ship dark pending the next NATIVE mobile
+build (version-gated in-app).
+
 Original plan follows.
 
 ## Why

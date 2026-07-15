@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import * as Application from "expo-application";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -55,6 +56,28 @@ type AttachmentRow = NonNullable<TransactionDetail["attachments"]>[number];
  *  duplicated here as a display constant since mobile can't import a
  *  server-only module; the server is the actual enforcement point. */
 const MAX_ATTACHMENTS = 3;
+
+/**
+ * Camera capture ships with the app.json expo-image-picker permission
+ * strings, which only land in the NEXT NATIVE BUILD after they were added
+ * (added at iOS buildNumber 63 / Android versionCode 63 → present from
+ * build 64). An older binary has no NSCameraUsageDescription, so launching
+ * the camera there hard-crashes on iOS — the option must be gated on the
+ * RUNNING binary, not the JS bundle (EAS Update alone can never enable it).
+ * `Application.nativeBuildVersion` (expo-application — the typed home of
+ * this value; expo-constants' `nativeBuildVersion` no longer exists in
+ * SDK 54) is the running binary's CFBundleVersion / versionCode as a
+ * numeric string, null in Expo Go. Any parse failure hides the camera
+ * option and the Add tile goes straight to the photo library, like before.
+ */
+const CAMERA_MIN_NATIVE_BUILD = Platform.select<string | number>({ ios: "64", android: 64 });
+
+function cameraCaptureAvailable(): boolean {
+  if (CAMERA_MIN_NATIVE_BUILD === undefined) return false;
+  const running = Number(Application.nativeBuildVersion); // Number(null) = 0 → gated off
+  const min = Number(CAMERA_MIN_NATIVE_BUILD);
+  return Number.isFinite(running) && Number.isFinite(min) && running >= min;
+}
 
 /** "2026-07-15" (device-local, never UTC-shifted) — mirrors the manual-add
  *  sheet's `isoDate` in transactions/index.tsx. */
@@ -330,6 +353,48 @@ export default function TransactionDetailScreen() {
   const [deleteAttachmentId, setDeleteAttachmentId] = useState<string | null>(null);
   const [openingPdfId, setOpeningPdfId] = useState<string | null>(null);
   const [viewerAttachment, setViewerAttachment] = useState<AttachmentRow | null>(null);
+  // Receipt intelligence (0138) — per-attachment "Show all N" items toggle,
+  // and the add-receipt source sheet (camera vs library; camera is
+  // native-build-gated, see cameraCaptureAvailable).
+  const [showAllItemsFor, setShowAllItemsFor] = useState<Record<string, boolean>>({});
+  const [addReceiptSheetOpen, setAddReceiptSheetOpen] = useState(false);
+
+  // Pending-extraction poll: the vision pass runs server-side AFTER the
+  // upload 201 (waitUntil), so a fresh attachment arrives status "pending" —
+  // refetch the detail at ~6s and ~14s so "Reading receipt…" resolves without
+  // a manual refresh. Keyed on the joined pending-id string (a new upload
+  // restarts the schedule); timeouts cleared on cleanup. After the refetch
+  // lands, local `attachments` state resets to null so the fresh query data
+  // (with the extraction) is what renders — the local list only bridges the
+  // gap between a mutation and its refetch.
+  const pendingExtractionIds = attachmentList
+    .filter((a) => a.extraction?.status === "pending")
+    .map((a) => a.id)
+    .join(",");
+  useEffect(() => {
+    if (!pendingExtractionIds) return;
+    const timeouts = [6_000, 14_000].map((ms) =>
+      setTimeout(() => {
+        void queryClient
+          .invalidateQueries({ queryKey: queryKeys.transactions.detail(id) })
+          .then(() => setAttachments(null));
+      }, ms),
+    );
+    return () => timeouts.forEach((t) => clearTimeout(t));
+  }, [pendingExtractionIds, id]);
+
+  // Manual re-scan for a pre-0138 attachment (no extraction field) or a
+  // `failed` one. The route runs the vision pass INLINE, so the returned
+  // attachment carries the final status — merge it into the local list for
+  // an immediate render, then invalidate so the query cache catches up.
+  const scanAttachmentMutation = useMutation({
+    mutationFn: (attachmentId: string) => api.transactions.scanAttachment(attachmentId),
+    onSuccess: (data) => {
+      setAttachments(attachmentList.map((a) => (a.id === data.attachment.id ? data.attachment : a)));
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+    onError: (err) => toast.show({ message: attachmentErrorMessage(err), variant: "error" }),
+  });
 
   // Authed <Image> sources for the non-PDF attachments, resolved once per id
   // set (react-query caches/dedupes) rather than per render — every thumbnail
@@ -374,19 +439,8 @@ export default function TransactionDetailScreen() {
     onError: (err) => toast.show({ message: attachmentErrorMessage(err), variant: "error" }),
   });
 
-  // Library-only picking — the avatar picker (settings/profile.tsx) proves
-  // permissions already work for launchImageLibraryAsync. Deliberately no
-  // launchCameraAsync: NSCameraUsageDescription / Android camera permission
-  // strings aren't declared in app.json, so wiring camera capture would force
-  // a native rebuild rather than an OTA-safe change — deferred.
-  const pickReceipt = async () => {
-    if (uploadAttachmentMutation.isPending || attachmentList.length >= MAX_ATTACHMENTS) return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.8,
-    });
-    const asset = result.assets?.[0];
-    if (result.canceled || !asset) return;
+  // Shared upload tail for both capture paths (library + camera).
+  const uploadReceiptAsset = (asset: ImagePicker.ImagePickerAsset) => {
     // Client-side guard mirrors the server's 5 MB cap (413
     // attachment_too_large) — catches the obvious case before spending an
     // upload round trip. fileSize is best-effort (absent on some platforms),
@@ -400,6 +454,33 @@ export default function TransactionDetailScreen() {
       mimeType: asset.mimeType ?? "image/jpeg",
       filename: asset.fileName ?? "receipt.jpg",
     });
+  };
+
+  const pickReceipt = async () => {
+    if (uploadAttachmentMutation.isPending || attachmentList.length >= MAX_ATTACHMENTS) return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.8,
+    });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) return;
+    uploadReceiptAsset(asset);
+  };
+
+  // Camera capture — only reachable on native builds ≥ CAMERA_MIN_NATIVE_BUILD
+  // (the Add tile hides the option otherwise; see the gate's doc comment).
+  // The OS permission prompt uses the app.json expo-image-picker strings.
+  const takeReceiptPhoto = async () => {
+    if (uploadAttachmentMutation.isPending || attachmentList.length >= MAX_ATTACHMENTS) return;
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      toast.show({ message: "Camera permission needed — enable it in Settings.", variant: "error" });
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) return;
+    uploadReceiptAsset(asset);
   };
 
   const openPdfAttachment = async (attachmentId: string, filename: string) => {
@@ -856,7 +937,12 @@ export default function TransactionDetailScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Add a receipt"
                   disabled={uploadAttachmentMutation.isPending}
-                  onPress={() => void pickReceipt()}
+                  // Camera option only when the RUNNING native build carries
+                  // the permission strings; otherwise straight to the library
+                  // (no ActionSheet), exactly like before.
+                  onPress={() =>
+                    cameraCaptureAvailable() ? setAddReceiptSheetOpen(true) : void pickReceipt()
+                  }
                   className="items-center justify-center active:opacity-70"
                   style={{
                     width: 72,
@@ -875,6 +961,155 @@ export default function TransactionDetailScreen() {
                 </Pressable>
               ) : null}
             </View>
+
+            {/* Receipt intelligence (0138) — per-attachment extraction
+                insights under the tiles. SUGGESTIONS ONLY: nothing is ever
+                auto-applied, the user taps (specs contract). skipped_opt_out
+                and unsupported render nothing extra. Copy is factual only. */}
+            {attachmentList.map((att) => {
+              const ex = att.extraction;
+              const isImage = att.contentType !== "application/pdf";
+              // Pre-0138 upload (no extraction field) or a transient failure
+              // — offer a manual scan. Images only (PDFs stay unsupported).
+              if ((!ex || ex.status === "failed") && isImage) {
+                const scanning =
+                  scanAttachmentMutation.isPending && scanAttachmentMutation.variables === att.id;
+                return (
+                  <Pressable
+                    key={`${att.id}-scan`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Scan receipt ${att.filename}`}
+                    disabled={scanAttachmentMutation.isPending}
+                    onPress={() => scanAttachmentMutation.mutate(att.id)}
+                    className="mt-2 active:opacity-70"
+                    style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+                  >
+                    <Text className="font-sans text-sm font-semibold text-primary">
+                      {scanning ? "Scanning…" : "Scan receipt"}
+                    </Text>
+                  </Pressable>
+                );
+              }
+              if (ex?.status === "pending") {
+                return (
+                  <Text
+                    key={`${att.id}-pending`}
+                    className="mt-2 font-sans text-xs text-muted-foreground"
+                  >
+                    Reading receipt…
+                  </Text>
+                );
+              }
+              if (ex?.status !== "done") return null;
+              const items = ex.items ?? [];
+              const showAll = !!showAllItemsFor[att.id];
+              const visibleItems = showAll ? items : items.slice(0, 6);
+              const suggested = ex.suggestedCategory ?? null;
+              const split = ex.suggestedSplit ?? null;
+              return (
+                <View key={`${att.id}-insights`} className="mt-3 border-t border-border pt-3">
+                  <Text className="font-sans text-sm font-semibold text-foreground">
+                    Receipt: {ex.merchant ?? att.filename}
+                    {ex.totalCents ? ` · ${formatCurrency(ex.totalCents)}` : ""}
+                  </Text>
+                  {ex.totalMatch === true ? (
+                    <Text className="mt-0.5 font-sans text-xs text-primary">
+                      ✓ matches this charge
+                    </Text>
+                  ) : ex.totalMatch === false ? (
+                    // Factual line only — no advice/judgment (project rule).
+                    <Text className="mt-0.5 font-sans text-xs" style={{ color: colors.warning }}>
+                      Receipt total differs from this charge.
+                    </Text>
+                  ) : null}
+                  {visibleItems.length > 0 ? (
+                    <View className="mt-2 gap-1.5">
+                      {visibleItems.map((item, i) => (
+                        <View
+                          key={`${att.id}-item-${i}`}
+                          className="flex-row items-center justify-between"
+                        >
+                          <View className="mr-2 flex-1">
+                            <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
+                              {item.name}
+                            </Text>
+                            {item.categoryName ? (
+                              <Text className="font-sans text-xs text-muted-foreground">
+                                {item.categoryName}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <CurrencyDisplay amountCents={item.amountCents} size="sm" />
+                        </View>
+                      ))}
+                      {items.length > 6 && !showAll ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Show all ${items.length} items`}
+                          onPress={() => setShowAllItemsFor((prev) => ({ ...prev, [att.id]: true }))}
+                          className="active:opacity-70"
+                          style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+                        >
+                          <Text className="font-sans text-sm font-semibold text-primary">
+                            Show all {items.length}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  {/* Category suggestion — never when a split suggestion also
+                      exists (the split rows carry their own categories). */}
+                  {suggested && !split ? (
+                    <View className="mt-2">
+                      <Text className="font-sans text-sm text-foreground">
+                        Looks like {suggested.name}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Set category to ${suggested.name}`}
+                        disabled={update.isPending}
+                        onPress={() => update.mutate({ categoryId: suggested.id })}
+                        className="active:opacity-70"
+                        style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+                      >
+                        <Text className="font-sans text-sm font-semibold text-primary">
+                          Set category
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {/* Split suggestion — READ-ONLY on mobile: split editing is
+                      a documented web-only non-goal (web-parity-gaps.md), so
+                      there is deliberately no apply path here. */}
+                  {split && split.length > 0 ? (
+                    <View className="mt-2">
+                      <Text className="font-sans text-sm text-foreground">
+                        This receipt spans {split.length} categories:
+                      </Text>
+                      <View className="mt-1 gap-1">
+                        {split.map((row, i) => (
+                          <View
+                            key={`${att.id}-split-${i}`}
+                            className="flex-row items-center justify-between"
+                          >
+                            <Text
+                              className="mr-2 flex-1 font-sans text-sm text-foreground"
+                              numberOfLines={1}
+                            >
+                              {row.categoryName ?? "Uncategorized"}
+                            </Text>
+                            <CurrencyDisplay amountCents={row.amountCents} size="sm" />
+                          </View>
+                        ))}
+                      </View>
+                      <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                        Apply the split from the web app.
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
           </Card>
         ) : null}
 
@@ -1000,6 +1235,19 @@ export default function TransactionDetailScreen() {
           </View>
         </ScrollView>
       </BottomSheet>
+
+      {/* Add-receipt source picker — only reachable when the running native
+          build carries the camera permission strings (cameraCaptureAvailable);
+          otherwise the Add tile launches the library directly, no sheet. */}
+      <ActionSheet
+        isOpen={addReceiptSheetOpen}
+        onClose={() => setAddReceiptSheetOpen(false)}
+        title="Add a receipt"
+        actions={[
+          { label: "Take photo", onPress: () => void takeReceiptPhoto() },
+          { label: "Choose from library", onPress: () => void pickReceipt() },
+        ]}
+      />
 
       <ActionSheet
         isOpen={deleteAttachmentId !== null}

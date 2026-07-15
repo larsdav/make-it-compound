@@ -285,11 +285,25 @@ them safe and cheap.
 | Coach session brief | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `/coach/clients/[id]` | KV 4h |
 | Session note summary | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `GET /api/coach/clients/[clientId]/notes/[noteId]/summary` → notes page callout | KV 24h per (coach, note) |
 | Coach bulk outreach personalization | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `/coach/outreach` | No |
+| Receipt extraction (vision OCR) | `llama-4-scout-17b-16e-instruct` → fallback `llama-3.2-11b-vision-instruct` (ladder, ≤2 attempts each, temp 0, strict JSON + zod) | Attachment upload (`waitUntil` after the 201) + manual `POST /api/attachments/[id]/extract` re-scan (10/hr/user) — `lib/transactions/receipt-extract.ts` | No model cache; the EXTRACTION persists on the `transaction_attachments` row (0138); split/category suggestions are derived at read time by pure math (`computeReceiptSuggestions`, unit-tested) |
 | Ask Compound — classify | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 (`lib/ai/ask.ts`) | KV 1h per sha256(question + sorted category names) |
 | Ask Compound — answer | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile `ask.tsx` | No (per-user gated) |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | "Smart matches" panel on `/app/transactions` (`POST /api/app/transactions/search`) + coach mirror (`POST /api/coach/clients/[id]/transactions/search`) | Vectorize index; embed text gateway-cached 30d |
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Blog search box on `/blog` (`GET /api/search` — PUBLIC, no auth; 60/min/IP KV rate limit + 200-char query cap) | Vectorize index; query embed gateway-cached 30d |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
+
+**Receipt-extraction specifics (2026-07-15):** budget feature
+`receipt-extract`, accounted at 2 calls per run (the model ladder). Opt-out
+is checked for BOTH the uploader AND the transaction owner (either flag →
+status `skipped_opt_out`; receipts remain plain attachments — the
+deterministic fallback). PDFs and non-receipt images → `unsupported`.
+**Suggestions only, never auto-applied** — the split and category offers
+require an explicit user tap (manual always wins), which is also why a
+receipt-driven PER-TRANSACTION category suggestion is permitted for
+"everything-store" merchants that must never get blanket automap rules
+(the receipt says what THIS purchase was). Full behavior:
+[transactions-and-categorization.md](transactions-and-categorization.md)
+§Receipt attachments.
 
 **Content-search specifics (2026-07-14):** content lives in its own
 `compound-content` index (`VECTORIZE_CONTENT`, main worker only; helper

@@ -67,6 +67,7 @@ const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
     items: [
       "Connect unlimited bank accounts via Plaid",
       "Auto-categorize transactions with AI",
+      "Receipt capture with AI scanning",
       "Six budgeting methods — envelope, zero-based, 50/30/20, and more",
       "Monthly budgets with rollover and cover-from-category",
     ],

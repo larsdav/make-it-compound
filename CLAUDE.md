@@ -663,10 +663,16 @@ in the linked spec.
   handlers (login/signup) from attaching after hydration. Workaround: test auth
   flows in a production build (`npm run preview`) where the bundle differs; watch
   the Next changelog for a patch-level fix before relying on dev auth behavior.
-  **Sentry cost note (2026-06-24):** this error is filtered via `ignoreErrors`
-  in `lib/sentry-config.ts` (`/isAbsoluteUrl is not a function/`) so the
-  per-page-load browser throw can't flood the Sentry event quota — remove the
-  filter once the underlying Next bug is patched.
+  **Sentry cost note (2026-06-24; pattern widened 2026-07-15):** this error is
+  filtered via `ignoreErrors` in `lib/sentry-config.ts`
+  (`/isAbsoluteUrl\)? is not a function/` — the `\)?` matters: the browser
+  message contains `isAbsoluteUrl) is not a function`, so the original
+  paren-less pattern never matched it) so the per-page-load browser throw
+  can't flood the Sentry event quota. The same pattern also gates the
+  marketing-page Sentry LAZY-LOAD (`instrumentation-client.ts` pre-filters
+  errors before fetching the ~170 KB-gzip SDK chunk — without the match this
+  throw would pull the chunk on every marketing view). Remove the filter once
+  the underlying Next bug is patched.
 
 ---
 

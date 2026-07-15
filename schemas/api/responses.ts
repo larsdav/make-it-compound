@@ -183,6 +183,32 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
     contentType: z.string(),
     sizeBytes:   z.number(),
     createdAt:   z.string(),
+    /** Receipt intelligence (0138) — the vision pass's extraction plus
+     *  read-time-derived suggestions. Absent on pre-0138 rows/servers;
+     *  status-only while pending/failed/skipped/unsupported. SUGGESTIONS
+     *  ONLY — nothing is ever auto-applied; the user taps. */
+    extraction: z.object({
+      status: z.enum(["pending", "done", "failed", "skipped_opt_out", "unsupported"]),
+      merchant:   z.string().nullable().optional(),
+      date:       z.string().nullable().optional(),
+      totalCents: z.number().nullable().optional(),
+      /** Line items with the model's category guess resolved to the ledger. */
+      items: z.array(z.object({
+        name:         z.string(),
+        amountCents:  z.number(),
+        categoryId:   z.string().nullable(),
+        categoryName: z.string().nullable(),
+      })).optional(),
+      /** Extracted total vs the charge (±max($1, 2%)); null = no total read. */
+      totalMatch: z.boolean().nullable().optional(),
+      suggestedCategory: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+      /** Rows sum exactly to |amountCents| — ready for splitTransaction. */
+      suggestedSplit: z.array(z.object({
+        categoryId:   z.string().nullable(),
+        categoryName: z.string().nullable(),
+        amountCents:  z.number(),
+      })).nullable().optional(),
+    }).optional(),
   })).optional(),
   /** Same-merchant rollup over the trailing `windowMonths`, household-scoped.
    *  Null when the merchant is unidentifiable or this is its only row. */

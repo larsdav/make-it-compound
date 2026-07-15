@@ -118,6 +118,13 @@
         }
       ],
       "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Compound uses the camera to photograph receipts you attach to transactions.",
+          "photosPermission": "Compound uses your photo library to attach receipts to transactions."
+        }
+      ],
       "@react-native-community/datetimepicker",
       "@react-native-firebase/app",
       "@react-native-firebase/messaging",

@@ -1,5 +1,18 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-15 — receipt camera capture is NATIVE-BUILD-gated (> build 63).**
+> app.json now carries the expo-image-picker config plugin with camera +
+> photo-library permission strings, but those only take effect in the NEXT
+> NATIVE BUILD (iOS buildNumber > 63 / Android versionCode > 63 — the values
+> current when the plugin entry landed). The transaction-detail "Take photo"
+> option is version-gated in-app to builds ≥ 64 via
+> `Application.nativeBuildVersion` (expo-application; expo-constants'
+> `nativeBuildVersion` no longer exists in SDK 54); on older binaries the Add
+> tile goes straight to the photo library as before. **EAS Update alone will
+> NOT enable the camera** — the permission strings ride the native build, and
+> shipping the JS without the gate would crash iOS on camera launch (missing
+> NSCameraUsageDescription).
+
 > **2026-07-11 iOS release incident (builds 59/60 crash-on-open → build 61
 > fixed + submitted).** The iOS twin of the Android incident below, inverse
 > mechanism: the `expo-font@~14.0.12` pin was committed 2026-07-10 12:19, but

@@ -346,17 +346,17 @@ export async function getTransactionDetail(
 
   // Every enrichment is independent + best-effort; run the batch in parallel.
   const displayMerchant = (row.merchant_name ?? row.name).toLowerCase().trim();
-  const [account, category, splits, transferPair, merchantHistory, recurringBadges, tier, owner, attachments] =
+  const [account, allCategories, splits, transferPair, merchantHistory, recurringBadges, tier, owner, rawAttachments] =
     await Promise.all([
       loadAccount(env, row.account_id).catch((err) => {
         log.warn("detail_account_failed", { id, err }); return null;
       }),
-      (async () => {
-        if (!row.category_id) return null;
-        const cats = await getCategoriesForScope(scope.userIds, env);
-        const c = cats.find((x) => x.id === row.category_id);
-        return c ? { id: c.id, name: c.name, icon: c.icon, color: c.color } : null;
-      })().catch((err) => { log.warn("detail_category_failed", { id, err }); return null; }),
+      // Full (archived-inclusive) list — resolves the row's category AND
+      // feeds the receipt-suggestion math (active subset) below.
+      getCategoriesForScope(scope.userIds, env).catch((err) => {
+        log.warn("detail_category_failed", { id, err });
+        return [] as Awaited<ReturnType<typeof getCategoriesForScope>>;
+      }),
       loadSplits(env, scope, id).catch((err) => {
         log.warn("detail_splits_failed", { id, err }); return [];
       }),
@@ -377,6 +377,34 @@ export async function getTransactionDetail(
         return [] as import("@/lib/transactions/attachments").AttachmentMeta[];
       }),
     ]);
+
+  const categoryRow = row.category_id ? allCategories.find((x) => x.id === row.category_id) : undefined;
+  const category = categoryRow
+    ? { id: categoryRow.id, name: categoryRow.name, icon: categoryRow.icon, color: categoryRow.color }
+    : null;
+
+  // Receipt intelligence: derive per-attachment suggestions from the stored
+  // extraction (pure math — the model ran at upload time). Offers only
+  // ACTIVE categories, mirrors the picker contract.
+  const attachments = await (async () => {
+    try {
+      const { buildAttachmentWire } = await import("@/lib/transactions/receipt-extract");
+      const { pickerCategories } = await import("@/lib/categories-cache");
+      const active = pickerCategories(allCategories);
+      const txnCtx = {
+        amountCents: row.amount_cents,
+        categoryId: row.category_id,
+        hasSplits: splits.length > 0,
+      };
+      return rawAttachments.map((a) => buildAttachmentWire(a, txnCtx, active));
+    } catch (err) {
+      log.warn("detail_attachment_wire_failed", { id, err });
+      return rawAttachments.map((a) => ({
+        id: a.id, filename: a.filename, contentType: a.contentType,
+        sizeBytes: a.sizeBytes, createdAt: a.createdAt,
+      }));
+    }
+  })();
 
   // Stored-stream enrichment is Plus-gated (mirrors the bills read path).
   const recurringStream =

@@ -1,0 +1,125 @@
+/**
+ * computeReceiptSuggestions (lib/transactions/receipt-extract.ts) — the pure
+ * math the receipt-intelligence UI trusts:
+ *   1. Split rows sum EXACTLY to |amount| with tax/tip distributed pro-rata
+ *   2. No split suggestion for: already-split rows, income, single-category
+ *      receipts, or item totals wildly off the charge (wrong receipt)
+ *   3. Category suggestion needs ≥80% dominance by a REAL category and must
+ *      differ from the current category
+ *   4. totalMatch tolerance is ±max($1, 2%)
+ *   5. Unmatched model category names resolve to null (uncategorized group)
+ */
+
+import { computeReceiptSuggestions, type ReceiptExtraction } from "@/lib/transactions/receipt-extract";
+import type { CategoryLite } from "@/lib/categories-cache";
+
+const CATS: CategoryLite[] = [
+  { id: "cat-groc", name: "Groceries", icon: "🛒", color: "#0E5A41", is_income: false },
+  { id: "cat-house", name: "Household", icon: "🏠", color: "#1C8A64", is_income: false },
+  { id: "cat-fun", name: "Fun Money", icon: "🎉", color: "#F2BD55", is_income: false },
+];
+
+function extraction(items: ReceiptExtraction["items"], totalCents: number | null = null): ReceiptExtraction {
+  return { isReceipt: true, merchant: "COSTCO", date: "2026-07-12", totalCents, taxCents: null, items };
+}
+
+const UNSPLIT_EXPENSE = { amountCents: 10000, categoryId: null, hasSplits: false };
+
+describe("computeReceiptSuggestions — split suggestion", () => {
+  it("scales groups onto the full charge and sums exactly (tax distributed)", () => {
+    // Items: 60 groceries + 30 household = 9000; charge 10000 (tax 1000).
+    const s = computeReceiptSuggestions(
+      extraction([
+        { name: "MILK", amountCents: 6000, category: "Groceries" },
+        { name: "PAPER TOWELS", amountCents: 3000, category: "Household" },
+      ]),
+      UNSPLIT_EXPENSE,
+      CATS,
+    );
+    expect(s.suggestedSplit).not.toBeNull();
+    const rows = s.suggestedSplit!;
+    expect(rows.reduce((sum, r) => sum + r.amountCents, 0)).toBe(10000);
+    const groc = rows.find((r) => r.categoryId === "cat-groc")!;
+    const house = rows.find((r) => r.categoryId === "cat-house")!;
+    // 6000/9000 and 3000/9000 of 10000, rounded, drift pinned to largest.
+    expect(groc.amountCents).toBe(6667);
+    expect(house.amountCents).toBe(3333);
+  });
+
+  it("no suggestion when the receipt clearly isn't this charge (>30% off)", () => {
+    const s = computeReceiptSuggestions(
+      extraction([
+        { name: "A", amountCents: 1000, category: "Groceries" },
+        { name: "B", amountCents: 1000, category: "Household" },
+      ]),
+      UNSPLIT_EXPENSE, // charge 10000 vs items 2000
+      CATS,
+    );
+    expect(s.suggestedSplit).toBeNull();
+  });
+
+  it("no suggestion for single-category receipts, income, or already-split rows", () => {
+    const oneCat = extraction([
+      { name: "A", amountCents: 5000, category: "Groceries" },
+      { name: "B", amountCents: 5000, category: "Groceries" },
+    ]);
+    expect(computeReceiptSuggestions(oneCat, UNSPLIT_EXPENSE, CATS).suggestedSplit).toBeNull();
+
+    const twoCat = extraction([
+      { name: "A", amountCents: 6000, category: "Groceries" },
+      { name: "B", amountCents: 4000, category: "Household" },
+    ]);
+    expect(
+      computeReceiptSuggestions(twoCat, { ...UNSPLIT_EXPENSE, amountCents: -10000 }, CATS).suggestedSplit,
+    ).toBeNull(); // income
+    expect(
+      computeReceiptSuggestions(twoCat, { ...UNSPLIT_EXPENSE, hasSplits: true }, CATS).suggestedSplit,
+    ).toBeNull(); // already split
+  });
+
+  it("unknown category names group as uncategorized (null) rows", () => {
+    const s = computeReceiptSuggestions(
+      extraction([
+        { name: "A", amountCents: 6000, category: "Groceries" },
+        { name: "B", amountCents: 4000, category: "Mystery Dept" },
+      ]),
+      UNSPLIT_EXPENSE,
+      CATS,
+    );
+    expect(s.suggestedSplit).not.toBeNull();
+    expect(s.suggestedSplit!.some((r) => r.categoryId === null)).toBe(true);
+    expect(s.suggestedSplit!.reduce((sum, r) => sum + r.amountCents, 0)).toBe(10000);
+  });
+});
+
+describe("computeReceiptSuggestions — category suggestion", () => {
+  it("suggests the ≥80%-dominant category when it differs from the current one", () => {
+    const s = computeReceiptSuggestions(
+      extraction([
+        { name: "A", amountCents: 8500, category: "Groceries" },
+        { name: "B", amountCents: 1500, category: "Household" },
+      ]),
+      UNSPLIT_EXPENSE,
+      CATS,
+    );
+    expect(s.suggestedCategory).toEqual({ id: "cat-groc", name: "Groceries" });
+  });
+
+  it("no suggestion when already that category or when dominance is by the null group", () => {
+    const groc = extraction([{ name: "A", amountCents: 9000, category: "Groceries" }]);
+    expect(
+      computeReceiptSuggestions(groc, { ...UNSPLIT_EXPENSE, categoryId: "cat-groc" }, CATS).suggestedCategory,
+    ).toBeNull();
+    const unknown = extraction([{ name: "A", amountCents: 9000, category: "Nonsense" }]);
+    expect(computeReceiptSuggestions(unknown, UNSPLIT_EXPENSE, CATS).suggestedCategory).toBeNull();
+  });
+});
+
+describe("computeReceiptSuggestions — total verify", () => {
+  it("matches within max($1, 2%) and flags outside it; null with no total", () => {
+    const items = [{ name: "A", amountCents: 10000, category: "Groceries" }];
+    expect(computeReceiptSuggestions(extraction(items, 10150), UNSPLIT_EXPENSE, CATS).totalMatch).toBe(true);  // 1.5%
+    expect(computeReceiptSuggestions(extraction(items, 12000), UNSPLIT_EXPENSE, CATS).totalMatch).toBe(false); // 20%
+    expect(computeReceiptSuggestions(extraction(items, null), UNSPLIT_EXPENSE, CATS).totalMatch).toBeNull();
+  });
+});

@@ -528,6 +528,19 @@ export const api = {
      *  only (403 otherwise); an out-of-household id 404s indistinguishably. */
     deleteAttachment: (id: string) =>
       request<{ ok: true }>(`/api/attachments/${id}`, { method: "DELETE" }),
+    /** POST /api/attachments/[id]/extract — (re)run the receipt vision pass
+     *  (migration 0138) for one IMAGE attachment and return the refreshed
+     *  wire attachment (extraction + suggestions once it lands `done`). For
+     *  pre-0138 uploads (no extraction field) and `failed` retries; runs
+     *  INLINE server-side, so the response carries the final status.
+     *  Rate-limited 10/user/hour; a PDF gets 400 `extract_unsupported`.
+     *  Errors carry a user-ready `error` string — surface via the detail
+     *  screen's attachmentErrorMessage like the other attachment calls. */
+    scanAttachment: (id: string) =>
+      request<{ ok: true; attachment: NonNullable<TransactionDetail["attachments"]>[number] }>(
+        `/api/attachments/${id}/extract`,
+        { method: "POST" },
+      ),
     /**
      * Authed source for one attachment, shaped exactly for RN `<Image>` /
      * expo-image's `source` prop: `GET /api/attachments/[id]` streams from

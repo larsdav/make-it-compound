@@ -1,0 +1,342 @@
+/**
+ * Receipt intelligence (2026-07-15) — ONE Workers-AI vision pass per uploaded
+ * receipt image, whose stored extraction powers three read-time features:
+ *
+ *   1. SPLIT SUGGESTION — line items grouped by ledger category, scaled so
+ *      the rows sum EXACTLY to the transaction amount (tax/tip distributed
+ *      pro-rata) and ready for the existing splitTransaction action.
+ *   2. CATEGORY SUGGESTION — when one category dominates the item value
+ *      (≥80%), offer it for the whole transaction. This is the sanctioned
+ *      per-transaction answer for "everything-store" merchants
+ *      (Amazon/Walmart/…), which must never get blanket automap rules
+ *      (specs/transactions-and-categorization.md) — a receipt says what THIS
+ *      purchase actually was. SUGGESTION ONLY: nothing is ever auto-applied;
+ *      the user taps, manual always wins.
+ *   3. VERIFY — the extracted total vs the charge (mismatch is surfaced as a
+ *      factual line, e.g. tip added or wrong receipt attached).
+ *
+ * Contracts honored:
+ *   • AI opt-out: skipped (status `skipped_opt_out`, receipts stay dumb
+ *     attachments) when EITHER the uploader OR the transaction owner has
+ *     opted out — both parties' data feeds the prompt.
+ *   • Budget breaker: the model call runs under withAiBudget
+ *     ("receipt-extract"); exhausted budget → status `failed` (retryable via
+ *     POST /api/attachments/[id]/extract).
+ *   • PDFs and non-receipt images → `unsupported` (vision models read
+ *     images; a PDF page-render pipeline is deliberately out of v1 scope).
+ *   • Suggestions are DERIVED at read time from the stored extraction —
+ *     pure, deterministic, unit-tested math (`computeReceiptSuggestions`).
+ */
+
+import { z } from "zod";
+import type { CompoundEnv } from "@/lib/db/env";
+import { withAiBudget } from "@/lib/ai/budget";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { getAttachmentBody, type AttachmentMeta } from "@/lib/transactions/attachments";
+import type { CategoryLite } from "@/lib/categories-cache";
+import type { TransactionDetailResponse } from "@/schemas/api/responses";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "transactions.receipt-extract" });
+
+/** Model ladder for OCR reliability: strongest multimodal first, proven
+ *  vision fallback second. Each candidate gets one parse retry; the first
+ *  zod-valid extraction wins. Both run under the same budget feature. */
+export const RECEIPT_VISION_MODELS = [
+  "@cf/meta/llama-4-scout-17b-16e-instruct",
+  "@cf/meta/llama-3.2-11b-vision-instruct",
+] as const;
+
+/** Model output, zod-clamped. Money is integer CENTS everywhere. */
+const extractionSchema = z.object({
+  isReceipt: z.boolean(),
+  merchant:  z.string().max(120).nullish(),
+  /** YYYY-MM-DD when legible. */
+  date:      z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  totalCents: z.number().int().min(0).max(100_000_000).nullish(),
+  taxCents:   z.number().int().min(0).max(100_000_000).nullish(),
+  items: z.array(z.object({
+    name:       z.string().min(1).max(120),
+    amountCents: z.number().int().min(0).max(100_000_000),
+    /** One of the category names offered in the prompt, or null. */
+    category:   z.string().max(80).nullish(),
+  })).max(40).default([]),
+});
+export type ReceiptExtraction = z.infer<typeof extractionSchema>;
+
+export type ExtractionStatus = "pending" | "done" | "failed" | "skipped_opt_out" | "unsupported";
+
+/** Read-time suggestion bundle derived from a stored extraction. */
+export interface ReceiptSuggestions {
+  /** Items with the model's category guess resolved to a ledger category. */
+  items: { name: string; amountCents: number; categoryId: string | null; categoryName: string | null }[];
+  /** True/false when the extraction carried a total; null when it didn't. */
+  totalMatch: boolean | null;
+  suggestedCategory: { id: string; name: string } | null;
+  /** Rows sum EXACTLY to |txn amount|; null when no confident multi-category split. */
+  suggestedSplit: { categoryId: string | null; categoryName: string | null; amountCents: number }[] | null;
+}
+
+function buildPrompt(categoryNames: string[]): string {
+  return [
+    "You are reading a photo of a purchase receipt. Extract structured data.",
+    "Respond with ONLY a JSON object, no prose, matching exactly:",
+    '{"isReceipt": boolean, "merchant": string|null, "date": "YYYY-MM-DD"|null,',
+    ' "totalCents": integer|null, "taxCents": integer|null,',
+    ' "items": [{"name": string, "amountCents": integer, "category": string|null}]}',
+    "Rules:",
+    "- All money is integer CENTS (e.g. $12.34 -> 1234).",
+    "- items: each purchased line item with its price. Skip subtotal/tax/total/change lines.",
+    "- Negative or discount lines: subtract from the related item if obvious, otherwise skip.",
+    "- category: pick the best fit for each item from this exact list, or null if none fits:",
+    `  ${categoryNames.join(", ")}`,
+    '- If the image is not a purchase receipt at all: {"isReceipt": false, "merchant": null, "date": null, "totalCents": null, "taxCents": null, "items": []}',
+  ].join("\n");
+}
+
+/**
+ * Run the vision pass for one attachment and persist status + extraction.
+ * Fire-and-forget from the upload route (waitUntil) or awaited by the
+ * manual re-extract route. Never throws.
+ */
+export async function runReceiptExtraction(
+  env: CompoundEnv,
+  args: {
+    attachmentId: string;
+    r2Key: string;
+    contentType: string;
+    uploaderId: string;
+    txnOwnerId: string;
+    /** Active picker categories (names offered to the model). */
+    categories: CategoryLite[];
+  },
+): Promise<ExtractionStatus> {
+  const { attachmentId } = args;
+  const setStatus = async (status: ExtractionStatus, json?: ReceiptExtraction) => {
+    await env.DB_CORE
+      .prepare(`UPDATE transaction_attachments SET extraction_status = ?, extraction_json = ? WHERE id = ?`)
+      .bind(status, json ? JSON.stringify(json) : null, attachmentId)
+      .run()
+      .catch((err) => log.error("extract_status_write_failed", { attachmentId, err }));
+    return status;
+  };
+
+  try {
+    if (!args.contentType.startsWith("image/")) return await setStatus("unsupported");
+
+    // Opt-out: both parties' data feeds the prompt (uploader's image, the
+    // owner's ledger row context downstream) — either flag skips.
+    const [uploaderOut, ownerOut] = await Promise.all([
+      isAiOptedOut(args.uploaderId, env).catch(() => false),
+      args.txnOwnerId === args.uploaderId
+        ? Promise.resolve(false)
+        : isAiOptedOut(args.txnOwnerId, env).catch(() => false),
+    ]);
+    if (uploaderOut || ownerOut) return await setStatus("skipped_opt_out");
+
+    const body = await getAttachmentBody(env, args.r2Key);
+    if (!body) return await setStatus("failed");
+    const bytes = new Uint8Array(await body.arrayBuffer());
+
+    const categoryNames = args.categories
+      .filter((c) => !c.is_income)
+      .slice(0, 50)
+      .map((c) => c.name);
+
+    const parsed = await withAiBudget<ReceiptExtraction | null>(
+      env,
+      "receipt-extract",
+      async () => {
+        // workers-types lags the vision-model input shapes (same situation as
+        // the reranker in lib/ai/embeddings.ts) — cast the run signature.
+        const ai = env.AI as unknown as {
+          run: (model: string, input: Record<string, unknown>) => Promise<{ response?: unknown }>;
+        };
+        const prompt = buildPrompt(categoryNames);
+        const image = Array.from(bytes);
+
+        // Reliability ladder: each model gets up to 2 attempts (a vision
+        // model occasionally returns truncated/riffed JSON at temp 0 — one
+        // retry recovers most of those); an unknown-model error (older
+        // account catalog) falls through to the next candidate immediately.
+        for (const model of RECEIPT_VISION_MODELS) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await ai.run(model, {
+                prompt,
+                image,
+                max_tokens: 1500,
+                temperature: 0,
+              });
+              const raw = res?.response;
+              const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
+              const jsonMatch = text.match(/\{[\s\S]*\}/);
+              if (!jsonMatch) continue;
+              const candidate = extractionSchema.safeParse(JSON.parse(jsonMatch[0]));
+              if (candidate.success) return candidate.data;
+            } catch (err) {
+              log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
+              break; // model-level error (unknown model / input shape) — next candidate
+            }
+          }
+        }
+        return null;
+      },
+      () => null,
+      2, // budget-account the ladder honestly: up to ~2 real model calls typical
+    );
+
+    if (!parsed) return await setStatus("failed");
+    if (!parsed.isReceipt) return await setStatus("unsupported", parsed);
+    return await setStatus("done", parsed);
+  } catch (err) {
+    log.warn("receipt_extract_failed", { attachmentId, err });
+    return await setStatus("failed");
+  }
+}
+
+/**
+ * Map a stored attachment row to its wire shape, deriving the suggestion
+ * bundle when a done extraction exists. `txn` null (e.g. the upload route's
+ * immediate 201, where extraction is still pending) skips suggestion math.
+ */
+export function buildAttachmentWire(
+  meta: AttachmentMeta,
+  txn: { amountCents: number; categoryId: string | null; hasSplits: boolean } | null,
+  activeCategories: CategoryLite[],
+): NonNullable<TransactionDetailResponse["attachments"]>[number] {
+  const base = {
+    id: meta.id,
+    filename: meta.filename,
+    contentType: meta.contentType,
+    sizeBytes: meta.sizeBytes,
+    createdAt: meta.createdAt,
+  };
+  if (!meta.extractionStatus) return base; // pre-0138 row — no extraction field
+  // The column is free text at the D1 layer; anything unrecognized (never
+  // expected) degrades to "failed" so the wire enum stays honest.
+  const KNOWN: ExtractionStatus[] = ["pending", "done", "failed", "skipped_opt_out", "unsupported"];
+  const status: ExtractionStatus = (KNOWN as string[]).includes(meta.extractionStatus)
+    ? (meta.extractionStatus as ExtractionStatus)
+    : "failed";
+
+  const stored = status === "done" ? parseStoredExtraction(meta.extractionJson) : null;
+  if (!stored || !txn) {
+    return { ...base, extraction: { status } };
+  }
+  const s = computeReceiptSuggestions(stored, txn, activeCategories);
+  return {
+    ...base,
+    extraction: {
+      status,
+      merchant: stored.merchant ?? null,
+      date: stored.date ?? null,
+      totalCents: stored.totalCents ?? null,
+      items: s.items,
+      totalMatch: s.totalMatch,
+      suggestedCategory: s.suggestedCategory,
+      suggestedSplit: s.suggestedSplit,
+    },
+  };
+}
+
+/** Parse a stored extraction_json column value. Null-safe. */
+export function parseStoredExtraction(json: string | null | undefined): ReceiptExtraction | null {
+  if (!json) return null;
+  try {
+    const parsed = extractionSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Total-verify tolerance: a receipt "matches" within max($1, 2%). */
+function totalMatches(extractedCents: number, txnAbsCents: number): boolean {
+  return Math.abs(extractedCents - txnAbsCents) <= Math.max(100, Math.round(txnAbsCents * 0.02));
+}
+
+/**
+ * Pure, deterministic suggestion math (unit-tested — no model involved).
+ *
+ * Split suggestion invariants:
+ *   • only for an unsplit EXPENSE with ≥2 category groups of item value
+ *   • item total must be within 30% of the charge (else the receipt likely
+ *     doesn't correspond to this transaction — no suggestion)
+ *   • rows are the item groups scaled pro-rata onto the FULL charge
+ *     (distributing tax/tip/rounding), fixed-up so they sum EXACTLY to
+ *     |amount| with every row ≥ 1¢ — the shape splitTransaction demands
+ */
+export function computeReceiptSuggestions(
+  extraction: ReceiptExtraction,
+  txn: { amountCents: number; categoryId: string | null; hasSplits: boolean },
+  categories: CategoryLite[],
+): ReceiptSuggestions {
+  const byName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
+  const items = extraction.items.map((it) => {
+    const cat = it.category ? byName.get(it.category.toLowerCase()) ?? null : null;
+    return {
+      name: it.name,
+      amountCents: it.amountCents,
+      categoryId: cat?.id ?? null,
+      categoryName: cat?.name ?? null,
+    };
+  });
+
+  const txnAbs = Math.abs(txn.amountCents);
+  const match =
+    extraction.totalCents != null && txnAbs > 0 ? totalMatches(extraction.totalCents, txnAbs) : null;
+
+  // Group item value by resolved category (null = unmatched bucket).
+  const groups = new Map<string | null, number>();
+  for (const it of items) {
+    if (it.amountCents <= 0) continue;
+    groups.set(it.categoryId, (groups.get(it.categoryId) ?? 0) + it.amountCents);
+  }
+  const itemsSum = [...groups.values()].reduce((s, v) => s + v, 0);
+
+  // Category suggestion: one real category holds ≥80% of the item value and
+  // the transaction isn't already there (or is uncategorized). Split rows
+  // carry their own categories, so a split txn gets no suggestion.
+  let suggestedCategory: ReceiptSuggestions["suggestedCategory"] = null;
+  if (!txn.hasSplits && itemsSum > 0) {
+    for (const [catId, value] of groups) {
+      if (catId && value / itemsSum >= 0.8 && catId !== txn.categoryId) {
+        const c = categories.find((x) => x.id === catId);
+        if (c) suggestedCategory = { id: c.id, name: c.name };
+        break;
+      }
+    }
+  }
+
+  // Split suggestion.
+  let suggestedSplit: ReceiptSuggestions["suggestedSplit"] = null;
+  const realGroups = [...groups.entries()].filter(([, v]) => v > 0);
+  if (
+    !txn.hasSplits &&
+    txn.amountCents > 0 && // expense only
+    realGroups.length >= 2 &&
+    itemsSum > 0 &&
+    Math.abs(itemsSum - txnAbs) <= txnAbs * 0.3
+  ) {
+    // Scale each group onto the full charge, then pin exact-sum by handing
+    // the drift to the largest row (same penny logic as makeSplitRows).
+    const scaled = realGroups.map(([catId, value]) => ({
+      categoryId: catId,
+      amountCents: Math.round((value / itemsSum) * txnAbs),
+    }));
+    const drift = txnAbs - scaled.reduce((s, r) => s + r.amountCents, 0);
+    if (drift !== 0) {
+      const largest = scaled.reduce((a, b) => (b.amountCents > a.amountCents ? b : a));
+      largest.amountCents += drift;
+    }
+    if (scaled.every((r) => r.amountCents >= 1)) {
+      suggestedSplit = scaled.map((r) => {
+        const c = r.categoryId ? categories.find((x) => x.id === r.categoryId) ?? null : null;
+        return { categoryId: r.categoryId, categoryName: c?.name ?? null, amountCents: r.amountCents };
+      });
+    }
+  }
+
+  return { items, totalMatch: match, suggestedCategory, suggestedSplit };
+}

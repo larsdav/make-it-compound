@@ -74,9 +74,9 @@ export async function POST(
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");
   const txn = await ledgerForUser(user.id, env)
-    .prepare(`SELECT id FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`)
+    .prepare(`SELECT id, user_id FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`)
     .bind(id, ...sc.binds)
-    .first<{ id: string }>();
+    .first<{ id: string; user_id: string }>();
   if (!txn) return notFound("Transaction not found");
 
   if ((await countAttachments(env, id)) >= ATTACHMENT_MAX_PER_TXN) {
@@ -120,6 +120,7 @@ export async function POST(
 
   const attachmentId = crypto.randomUUID();
   const key = attachmentR2Key(user.id, id, attachmentId, stored.contentType);
+  const initialStatus = stored.contentType === "application/pdf" ? "unsupported" : "pending";
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },
@@ -133,6 +134,7 @@ export async function POST(
       contentType: stored.contentType,
       sizeBytes:
         stored.bytes instanceof Uint8Array ? stored.bytes.byteLength : stored.bytes.byteLength,
+      extractionStatus: initialStatus,
     });
   } catch (err) {
     log.error("attachment_store_failed", { userId: user.id, transactionId: id, err });
@@ -148,6 +150,31 @@ export async function POST(
     metadata:     { attachmentId, contentType: stored.contentType },
   });
 
-  const attachments = await listAttachments(env, id);
+  // Receipt intelligence (0138): fire the vision pass AFTER responding —
+  // the client shows the attachment immediately and picks the extraction up
+  // on its next detail refetch. Opt-out/budget checks live inside the runner.
+  if (initialStatus === "pending") {
+    const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
+    const { pickerCategories, getCategoriesForScope } = await import("@/lib/categories-cache");
+    const { waitUntil } = await import("@/lib/cf-context");
+    waitUntil(
+      (async () => {
+        const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
+        await runReceiptExtraction(env, {
+          attachmentId,
+          r2Key: key,
+          contentType: stored.contentType,
+          uploaderId: user.id,
+          txnOwnerId: txn.user_id,
+          categories: cats,
+        });
+      })().catch((err) => log.warn("receipt_extract_dispatch_failed", { attachmentId, err })),
+    );
+  }
+
+  // 201 maps status-only (extraction is at most `pending` this instant);
+  // the suggestion bundle arrives on the next detail read.
+  const { buildAttachmentWire } = await import("@/lib/transactions/receipt-extract");
+  const attachments = (await listAttachments(env, id)).map((a) => buildAttachmentWire(a, null, []));
   return NextResponse.json({ ok: true, attachments }, { status: 201 });
 }

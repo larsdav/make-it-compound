@@ -686,6 +686,10 @@ CREATE TABLE IF NOT EXISTS transaction_attachments (
   filename       TEXT NOT NULL,
   content_type   TEXT NOT NULL,
   size_bytes     INTEGER NOT NULL,
+  -- Receipt intelligence (migration 0138): pending|done|failed|
+  -- skipped_opt_out|unsupported; NULL = never attempted (pre-0138).
+  extraction_status TEXT,
+  extraction_json   TEXT,
   created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_txn_attachments_txn  ON transaction_attachments(transaction_id);

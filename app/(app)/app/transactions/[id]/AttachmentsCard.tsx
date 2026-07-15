@@ -13,21 +13,37 @@
  *   GET    /api/attachments/[attachmentId]     (streams bytes, same-origin
  *                                                cookies carry auth)
  *   DELETE /api/attachments/[attachmentId]
+ *   POST   /api/attachments/[attachmentId]/extract  (re-run the vision pass)
+ *
+ * Receipt intelligence (migration 0138): each attachment may carry an
+ * `extraction` object — status + merchant/date/total/line-items plus
+ * read-time-derived suggestions (suggestedCategory OR suggestedSplit).
+ * SUGGESTIONS ONLY — nothing is ever auto-applied; every write happens on an
+ * explicit button tap (splitTransaction / updateTransactionCategory, the
+ * same Server Actions the rest of the detail page uses).
  *
  * This component owns its own local list (seeded from the server-rendered
- * `initial` prop) rather than round-tripping through router.refresh() —
- * every mutation's response already carries the authoritative state.
+ * `initial` prop) — every mutation's response already carries the
+ * authoritative state. A pending extraction additionally schedules
+ * router.refresh() (~6s / ~14s) so the server-computed suggestions arrive
+ * without user action; the local list re-adopts `initial` only when its
+ * CONTENT changes (a fresh server render), so a parent re-render can't
+ * clobber a just-uploaded attachment.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
+import { splitTransaction, updateTransactionCategory } from "@/app/(app)/actions";
 import { logClientError } from "@/lib/log-client";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
 
 type AttachmentItem = NonNullable<TransactionDetailResponse["attachments"]>[number];
+type Extraction = NonNullable<AttachmentItem["extraction"]>;
+type SuggestedSplitRow = NonNullable<Extraction["suggestedSplit"]>[number];
 
 /** Mirrors ATTACHMENT_MAX_BYTES / ATTACHMENT_MAX_PER_TXN in
  *  lib/transactions/attachments.ts. Duplicated (not imported) so this client
@@ -37,20 +53,74 @@ type AttachmentItem = NonNullable<TransactionDetailResponse["attachments"]>[numb
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_PER_TXN = 3;
 
+/** Items lists longer than this start collapsed behind a "Show N items" toggle. */
+const ITEMS_COLLAPSE_THRESHOLD = 6;
+
 interface Props {
   transactionId: string;
   initial: AttachmentItem[];
+  /** Signed charge amount (transactions.amount_cents) — the receipt-total
+   *  mismatch note shows it so the comparison is concrete. */
+  txnAmountCents: number;
+  /** The page's resolved display name for this transaction — used for the
+   *  insights region's accessible label. */
+  merchantLabel: string;
 }
 
-export default function AttachmentsCard({ transactionId, initial }: Props) {
+function fmt(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Math.abs(cents) / 100);
+}
+
+function Spinner({ className }: { className: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+    </svg>
+  );
+}
+
+export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel }: Props) {
+  const router = useRouter();
   const [attachments, setAttachments] = useState<AttachmentItem[]>(initial);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [scanningId, setScanningId] = useState<string | null>(null);
+  const [applyingSplitId, setApplyingSplitId] = useState<string | null>(null);
+  const [settingCategoryId, setSettingCategoryId] = useState<string | null>(null);
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
 
   const confirmDeleteAttachment = attachments.find((a) => a.id === confirmDeleteId) ?? null;
   const lightboxAttachment = attachments.find((a) => a.id === lightboxId) ?? null;
+
+  // Re-adopt the server list only when its CONTENT changes (router.refresh()
+  // delivered fresh data — e.g. a pending extraction completed). Keyed on the
+  // serialized content, not the array identity: `detail.attachments ?? []`
+  // re-evaluates on every parent render, and adopting blindly would clobber a
+  // locally-merged upload/scan result with stale server state.
+  const serverKey = JSON.stringify(initial);
+  const lastServerKeyRef = useRef(serverKey);
+  useEffect(() => {
+    if (serverKey !== lastServerKeyRef.current) {
+      lastServerKeyRef.current = serverKey;
+      setAttachments(initial);
+    }
+  }, [serverKey, initial]);
+
+  // While any extraction is pending, pull the server-computed result in
+  // without user action (the vision pass typically lands well inside ~15s).
+  const hasPending = attachments.some((a) => a.extraction?.status === "pending");
+  useEffect(() => {
+    if (!hasPending) return;
+    const t1 = setTimeout(() => router.refresh(), 6_000);
+    const t2 = setTimeout(() => router.refresh(), 14_000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [hasPending, router]);
 
   async function handleFile(file: File) {
     if (file.size > MAX_BYTES) {
@@ -102,6 +172,100 @@ export default function AttachmentsCard({ transactionId, initial }: Props) {
       setDeletingId(null);
     }
   }
+
+  /** Re-run the vision pass for one attachment (failed rows + pre-0138
+   *  uploads with no extraction at all). Runs inline server-side — expect
+   *  ~5–15s; the returned attachment carries the fresh extraction. */
+  async function handleScan(id: string) {
+    setScanningId(id);
+    try {
+      const res = await fetch(`/api/attachments/${id}/extract`, { method: "POST" });
+      const body = (await res.json().catch(() => null)) as
+        | { ok?: boolean; attachment?: AttachmentItem; error?: string }
+        | null;
+      if (!res.ok || !body?.attachment) {
+        toast.error(body?.error ?? "Couldn't scan the receipt. Please try again.");
+        return;
+      }
+      const updated = body.attachment;
+      setAttachments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (e) {
+      logClientError("transactions.attachment_scan_failed", e, { module: "transactions.detail" });
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setScanningId(null);
+    }
+  }
+
+  /** Apply the receipt's suggested split via the same Server Action the
+   *  page's split editor uses. Rows sum exactly to |amountCents| by the
+   *  server's contract, so the action's balance check passes. */
+  async function handleApplySplit(attachmentId: string, rows: SuggestedSplitRow[]) {
+    setApplyingSplitId(attachmentId);
+    let result: Awaited<ReturnType<typeof splitTransaction>>;
+    try {
+      result = await splitTransaction(
+        transactionId,
+        rows.map((r) => ({
+          category_id: r.categoryId,
+          amount: (Math.abs(r.amountCents) / 100).toFixed(2),
+          note: "",
+        })),
+      );
+    } catch (e) {
+      logClientError("transactions.receipt_split_apply_failed", e, { module: "transactions.detail" });
+      setApplyingSplitId(null);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
+    setApplyingSplitId(null);
+    if (result?.error) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Split applied from receipt");
+    router.refresh();
+  }
+
+  /** Set the receipt's suggested category — explicit tap only. */
+  async function handleSetCategory(attachmentId: string, category: { id: string; name: string }) {
+    setSettingCategoryId(attachmentId);
+    let result: Awaited<ReturnType<typeof updateTransactionCategory>>;
+    try {
+      result = await updateTransactionCategory(transactionId, category.id);
+    } catch (e) {
+      logClientError("transactions.receipt_set_category_failed", e, { module: "transactions.detail" });
+      setSettingCategoryId(null);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
+    setSettingCategoryId(null);
+    const err = (result as { error?: string } | null)?.error;
+    if (err) {
+      toast.error(err);
+      return;
+    }
+    toast.success(`${category.name} set from receipt`);
+    router.refresh();
+  }
+
+  // Image attachments the user can (re)scan: a failed pass, or a pre-feature
+  // upload with no extraction field at all. skipped_opt_out and unsupported
+  // deliberately render nothing extra.
+  const scannable = attachments.filter(
+    (a) => a.contentType.startsWith("image/") && (!a.extraction || a.extraction.status === "failed"),
+  );
+
+  const doneAttachments = attachments.filter(
+    (a): a is AttachmentItem & { extraction: Extraction } => a.extraction?.status === "done",
+  );
+
+  const addTileClass = (extra: string) =>
+    `flex-col items-center justify-center gap-1 w-20 h-20 shrink-0 rounded-lg border border-dashed border-stone-200 dark:border-white/8 text-gray-400 dark:text-ink-50/50 transition-colors ${extra} ${
+      uploading
+        ? "cursor-not-allowed opacity-70"
+        : "cursor-pointer hover:text-brand-green hover:border-brand-green dark:hover:text-mint dark:hover:border-mint"
+    }`;
 
   return (
     <Card bordered className="p-5 sm:p-6">
@@ -162,18 +326,9 @@ export default function AttachmentsCard({ transactionId, initial }: Props) {
         })}
 
         {attachments.length < MAX_PER_TXN && (
-          <label
-            className={`flex flex-col items-center justify-center gap-1 w-20 h-20 shrink-0 rounded-lg border border-dashed border-stone-200 dark:border-white/8 text-gray-400 dark:text-ink-50/50 transition-colors ${
-              uploading
-                ? "cursor-not-allowed opacity-70"
-                : "cursor-pointer hover:text-brand-green hover:border-brand-green dark:hover:text-mint dark:hover:border-mint"
-            }`}
-          >
+          <label className={addTileClass("flex")}>
             {uploading ? (
-              <svg className="w-5 h-5 animate-spin text-brand-green dark:text-mint" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
+              <Spinner className="w-5 h-5 animate-spin text-brand-green dark:text-mint" />
             ) : (
               <>
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -196,12 +351,197 @@ export default function AttachmentsCard({ transactionId, initial }: Props) {
             />
           </label>
         )}
+
+        {/* Small screens only: a second add-affordance whose input opens the
+            camera directly on mobile browsers (capture="environment"). The
+            generic tile above stays for gallery/file picks on every size. */}
+        {attachments.length < MAX_PER_TXN && (
+          <label className={addTileClass("sm:hidden flex")}>
+            {uploading ? (
+              <Spinner className="w-5 h-5 animate-spin text-brand-green dark:text-mint" />
+            ) : (
+              <>
+                <span aria-hidden="true" className="text-xl leading-none">📷</span>
+                <span className="text-[10px] font-medium">Take photo</span>
+              </>
+            )}
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              disabled={uploading}
+              aria-label="Take a photo of a receipt"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleFile(file);
+              }}
+            />
+          </label>
+        )}
       </div>
 
       {attachments.length === 0 && (
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
           Attach a receipt, invoice, or photo (JPEG, PNG, WebP, or PDF — 5 MB max).
         </p>
+      )}
+
+      {/* Vision pass in flight — the effect above refreshes at ~6s/~14s so
+          the extracted details fill in without user action. */}
+      {hasPending && (
+        <p className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
+          <Spinner className="w-3.5 h-3.5 animate-spin text-brand-green dark:text-mint" />
+          Reading receipt…
+        </p>
+      )}
+
+      {/* Failed / never-scanned image attachments: explicit re-scan only. */}
+      {scannable.length > 0 && (
+        <div className="mt-3 space-y-1">
+          {scannable.map((a) => (
+            <div key={a.id} className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
+              <span className="truncate max-w-[14rem]">{a.filename}</span>
+              {scanningId === a.id ? (
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <Spinner className="w-3 h-3 animate-spin text-brand-green dark:text-mint" />
+                  Scanning…
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleScan(a.id)}
+                  disabled={scanningId !== null}
+                  className="shrink-0 font-medium text-gray-500 dark:text-ink-50/65 hover:text-brand-green dark:hover:text-mint transition-colors disabled:opacity-50"
+                >
+                  Scan receipt
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── Receipt intelligence (extraction status 'done') ──────────────── */}
+      {doneAttachments.length > 0 && (
+        <div className="mt-4 space-y-4" aria-label={`Receipt details for ${merchantLabel}`}>
+          {doneAttachments.map((a) => {
+            const ex = a.extraction;
+            const items = ex.items ?? [];
+            const suggestedSplit = ex.suggestedSplit ?? null;
+            const suggestedCategory = ex.suggestedCategory ?? null;
+            const collapsed = items.length > ITEMS_COLLAPSE_THRESHOLD && !expandedItems[a.id];
+            return (
+              <div key={a.id} className="pt-3 border-t border-stone-100 dark:border-white/8">
+                <p className="text-xs font-semibold text-brand-black dark:text-ink-50">
+                  Receipt: {ex.merchant ?? a.filename}
+                  {ex.totalCents != null && (
+                    <span className="font-normal text-gray-500 dark:text-ink-50/65"> · {fmt(ex.totalCents)}</span>
+                  )}
+                  {ex.totalMatch === true && (
+                    <span className="ml-2 font-medium text-brand-green dark:text-mint">✓ matches this charge</span>
+                  )}
+                </p>
+                {ex.totalMatch === false && ex.totalCents != null && (
+                  <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                    Receipt total {fmt(ex.totalCents)} differs from this charge ({fmt(txnAmountCents)}) — a tip or a
+                    different receipt?
+                  </p>
+                )}
+
+                {items.length > 0 && (
+                  <div className="mt-2">
+                    {collapsed ? (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedItems((prev) => ({ ...prev, [a.id]: true }))}
+                        className="text-xs font-medium text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+                      >
+                        Show {items.length} items
+                      </button>
+                    ) : (
+                      <>
+                        <div className="divide-y divide-stone-100 dark:divide-white/8">
+                          {items.map((it, i) => (
+                            <div key={i} className="py-1.5 flex items-center justify-between gap-3 text-xs">
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <span className="truncate text-gray-600 dark:text-ink-50/80">{it.name}</span>
+                                {it.categoryName && (
+                                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-500 dark:text-ink-50/65">
+                                    {it.categoryName}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 font-medium text-gray-600 dark:text-ink-50/80">
+                                {fmt(it.amountCents)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        {items.length > ITEMS_COLLAPSE_THRESHOLD && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedItems((prev) => ({ ...prev, [a.id]: false }))}
+                            className="mt-1 text-xs font-medium text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+                          >
+                            Hide items
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Suggested split — never shown together with the single-
+                    category suggestion, and never auto-applied. Two rows
+                    minimum: splitTransaction rejects fewer. */}
+                {suggestedSplit && suggestedSplit.length >= 2 && (
+                  <div className="mt-3 bg-stone-50 dark:bg-ink-750 rounded-lg p-3">
+                    <p className="text-xs font-medium text-brand-black dark:text-ink-50 mb-1.5">
+                      This receipt spans {suggestedSplit.length} categories:
+                    </p>
+                    <div className="space-y-0.5 mb-2.5">
+                      {suggestedSplit.map((r, i) => (
+                        <p key={i} className="text-xs text-gray-500 dark:text-ink-50/65">
+                          {r.categoryName ?? "Uncategorized"} — {fmt(r.amountCents)}
+                        </p>
+                      ))}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={applyingSplitId === a.id}
+                      disabled={applyingSplitId !== null || settingCategoryId !== null}
+                      onClick={() => void handleApplySplit(a.id, suggestedSplit)}
+                    >
+                      Apply split
+                    </Button>
+                  </div>
+                )}
+
+                {/* Single-category suggestion — only when there is NO split
+                    suggestion at all. */}
+                {suggestedSplit === null && suggestedCategory && (
+                  <div className="mt-3 bg-stone-50 dark:bg-ink-750 rounded-lg p-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <p className="text-xs text-brand-black dark:text-ink-50">Looks like {suggestedCategory.name}</p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={settingCategoryId === a.id}
+                      disabled={applyingSplitId !== null || settingCategoryId !== null}
+                      onClick={() => void handleSetCategory(a.id, suggestedCategory)}
+                    >
+                      Set category
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {/* Delete confirmation — shared dialog, keyed by confirmDeleteId. */}

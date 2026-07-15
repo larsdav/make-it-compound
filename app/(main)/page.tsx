@@ -444,6 +444,7 @@ const clientFeatureGroups: { label: string; items: string[] }[] = [
     items: [
       "Automatic bank sync via Plaid — checking, savings, cards, loans",
       "AI-categorized transactions you can correct in one tap",
+      "Attach receipts to transactions — AI reads them and suggests the category or a split",
       "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more",
     ],
   },

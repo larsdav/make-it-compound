@@ -235,6 +235,15 @@ when the field is absent (older server can't accept uploads). Spec:
 [transactions-and-categorization.md](transactions-and-categorization.md)
 §Receipt attachments.
 
+**Receipt intelligence wire (0138).** Each attachment may carry an optional
+`extraction` object (status enum + merchant/date/total + items + derived
+`totalMatch`/`suggestedCategory`/`suggestedSplit`) — all additive-optional.
+`POST /api/attachments/[id]/extract` re-runs the scan inline (images only,
+10/hr/user, `extract_unsupported`). Mobile applies the CATEGORY suggestion
+via the existing PATCH and renders the SPLIT suggestion read-only (split
+editing is a documented web-only non-goal). Suggestions are never
+auto-applied on either client.
+
 **Manual core-field edits over PATCH (2026-07-15).** `PATCH
 /api/transactions/[id]` additionally accepts optional `name` / `date` /
 `amount` (positive dollars string, like create) / `isIncome` — manual rows

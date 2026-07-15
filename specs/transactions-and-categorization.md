@@ -293,6 +293,23 @@ be confused.
   UPLOADER-prefixed, so a member's uploads onto a sibling's rows are erased
   with the uploader's account (and become unreadable to the sibling then —
   accepted v1 semantics). Audited as `attachment.add`/`attachment.delete`.
+- **Receipt intelligence (0138):** one vision pass per uploaded receipt
+  IMAGE (fired via `waitUntil` after the 201; PDFs `unsupported`) stores a
+  zod-clamped extraction (merchant/date/total/line items with category
+  guesses against the ACTIVE picker list) on the attachment row; status
+  `pending|done|failed|skipped_opt_out|unsupported` (NULL = pre-0138 →
+  re-scannable). Suggestions are DERIVED at read time by
+  `computeReceiptSuggestions` (pure, unit-tested): **split suggestion**
+  (unsplit expense, ≥2 category groups, item total within 30% of the
+  charge; rows scaled pro-rata onto the FULL charge — tax/tip distributed —
+  and pinned to sum EXACTLY to |amount|, the shape `splitTransaction`
+  demands), **category suggestion** (≥80% item-value dominance by a real
+  category ≠ current), and **total verify** (±max($1, 2%)). NEVER
+  auto-applied — user taps only; mobile shows the split suggestion
+  read-only (split editing stays web-only). Model ladder, budget + opt-out
+  rules: [ai-features.md](ai-features.md) §Receipt-extraction. Manual
+  re-scan: `POST /api/attachments/[id]/extract` (images only, 10/hr/user,
+  stable code `extract_unsupported`).
 
 ### Manual transaction edits (2026-07-15)
 - The CORE fields of a manual row (`name`, `date`, `amount` + `isIncome`) are

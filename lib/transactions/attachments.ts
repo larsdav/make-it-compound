@@ -47,6 +47,11 @@ export interface AttachmentMeta {
   contentType: string;
   sizeBytes:   number;
   createdAt:   string;
+  /** Receipt-intelligence state (0138). Null = pre-0138 row, never attempted. */
+  extractionStatus: string | null;
+  /** Raw stored ReceiptExtraction JSON — parse via
+   *  receipt-extract.ts, never exposed on the wire directly. */
+  extractionJson: string | null;
 }
 
 interface AttachmentRow {
@@ -115,17 +120,23 @@ export async function countAttachments(env: CompoundEnv, transactionId: string):
 export async function listAttachments(env: CompoundEnv, transactionId: string): Promise<AttachmentMeta[]> {
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT id, filename, content_type, size_bytes, created_at
+      `SELECT id, filename, content_type, size_bytes, created_at,
+              extraction_status, extraction_json
        FROM transaction_attachments WHERE transaction_id = ? ORDER BY created_at ASC, id ASC`,
     )
     .bind(transactionId)
-    .all<Pick<AttachmentRow, "id" | "filename" | "content_type" | "size_bytes" | "created_at">>();
+    .all<Pick<AttachmentRow, "id" | "filename" | "content_type" | "size_bytes" | "created_at"> & {
+      extraction_status: string | null;
+      extraction_json: string | null;
+    }>();
   return (results ?? []).map((r) => ({
     id:          r.id,
     filename:    r.filename,
     contentType: r.content_type,
     sizeBytes:   r.size_bytes,
     createdAt:   r.created_at,
+    extractionStatus: r.extraction_status,
+    extractionJson:   r.extraction_json,
   }));
 }
 
@@ -147,15 +158,18 @@ export async function insertAttachment(
     filename: string;
     contentType: AttachmentContentType;
     sizeBytes: number;
+    /** Receipt-intelligence seed (0138): "pending" for images (the upload
+     *  route fires the vision pass via waitUntil), "unsupported" for PDFs. */
+    extractionStatus: string | null;
   },
 ): Promise<void> {
   await env.DB_CORE
     .prepare(
       `INSERT INTO transaction_attachments
-         (id, transaction_id, user_id, r2_key, filename, content_type, size_bytes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (id, transaction_id, user_id, r2_key, filename, content_type, size_bytes, extraction_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(args.id, args.transactionId, args.uploaderId, args.r2Key, args.filename, args.contentType, args.sizeBytes)
+    .bind(args.id, args.transactionId, args.uploaderId, args.r2Key, args.filename, args.contentType, args.sizeBytes, args.extractionStatus)
     .run();
 }
 
