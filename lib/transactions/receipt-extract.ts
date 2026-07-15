@@ -234,7 +234,7 @@ export async function runReceiptExtraction(
         // but its ITEMS are stripped: merchant/date/total (and the verify
         // line) still land, garbage amounts never display.
         const correctiveNote = (sum: number, total: number) =>
-          `\n\nIMPORTANT: your previous answer's item amounts summed to ${sum} cents but the receipt total is ${total} cents — you likely computed package sizes/quantities as prices. Re-read the $-prefixed PRICES only.`;
+          `\n\nIMPORTANT: your previous answer's item amounts were wrong (they summed to ${sum} cents against a ${total}-cent receipt total, or most items had no price). Each item's amountCents must be ITS OWN $-prefixed price. Never compute amounts from package sizes/quantities, never assign a subtotal to one item, and OMIT any item whose price you cannot find.`;
 
         // Box, not a bare let: assignments happen only inside runLadder, and TS's
         // CFA would otherwise narrow a bare variable to its initial null at the
@@ -356,10 +356,22 @@ export function buildAttachmentWire(
  * items → nothing to check, treat as plausible.
  */
 export function itemsSumPlausible(extraction: ReceiptExtraction): boolean {
+  const all = extraction.items;
+  const priced = all.filter((i) => i.amountCents > 0);
+  // Zero-heavy multi-item lists are a pairing failure, not a real read —
+  // the 2026-07-15 follow-up: prices missing from the text layer, model
+  // dumped the subtotal on item 1 and zeroed six others (which PASSED the
+  // old sum check at 95% of total).
+  if (all.length >= 3 && priced.length * 2 < all.length) return false;
+  // Same failure shape: one item carrying essentially everything.
+  if (priced.length >= 3) {
+    const sum = priced.reduce((s, i) => s + i.amountCents, 0);
+    const max = Math.max(...priced.map((i) => i.amountCents));
+    if (max > sum * 0.9) return false;
+  }
   const total = extraction.totalCents;
-  const items = extraction.items.filter((i) => i.amountCents > 0);
-  if (!total || total <= 0 || items.length === 0) return true;
-  const sum = items.reduce((s, i) => s + i.amountCents, 0);
+  if (!total || total <= 0 || priced.length === 0) return true;
+  const sum = priced.reduce((s, i) => s + i.amountCents, 0);
   return sum >= total * 0.25 && sum <= total * 1.35;
 }
 
@@ -396,15 +408,19 @@ export function computeReceiptSuggestions(
   categories: CategoryLite[],
 ): ReceiptSuggestions {
   const byName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
-  const items = extraction.items.map((it) => {
-    const cat = it.category ? byName.get(it.category.toLowerCase()) ?? null : null;
-    return {
-      name: it.name,
-      amountCents: it.amountCents,
-      categoryId: cat?.id ?? null,
-      categoryName: cat?.name ?? null,
-    };
-  });
+  // Zero/negative-amount items are pairing noise (an item the model saw but
+  // couldn't price) — never display them.
+  const items = extraction.items
+    .filter((it) => it.amountCents > 0)
+    .map((it) => {
+      const cat = it.category ? byName.get(it.category.toLowerCase()) ?? null : null;
+      return {
+        name: it.name,
+        amountCents: it.amountCents,
+        categoryId: cat?.id ?? null,
+        categoryName: cat?.name ?? null,
+      };
+    });
 
   const txnAbs = Math.abs(txn.amountCents);
   const match =
