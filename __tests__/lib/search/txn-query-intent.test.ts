@@ -4,7 +4,7 @@
  * coverage here is the floor for what every user gets.
  */
 
-import { parseTxnQueryDeterministic, hasStructure } from "@/lib/search/txn-query-intent";
+import { parseTxnQueryDeterministic, parseTxnQueryAi, hasStructure } from "@/lib/search/txn-query-intent";
 import { hitMatchesIntent, mergeLegs } from "@/lib/search/transactions-smart";
 import type { TransactionSearchHit } from "@/lib/ai/embeddings";
 
@@ -129,5 +129,46 @@ describe("mergeLegs", () => {
   it("respects the limit", () => {
     const merged = mergeLegs([h("a"), h("b")], [h("c")], 2);
     expect(merged).toHaveLength(2);
+  });
+});
+
+describe("parseTxnQueryAi", () => {
+  const det = parse("coffee");
+  const envWith = (response: unknown) => ({
+    AI: { run: async () => ({ response }) },
+  });
+
+  it("parses a string response with surrounding prose", async () => {
+    const i = await parseTxnQueryAi(
+      envWith('Here you go: {"semantic_text":"coffee","date_from":"2026-06-01","date_to":"2026-06-30","amount_min":20,"amount_max":null,"direction":"spend"}'),
+      "coffee over $20 last month", NOW, det,
+    );
+    expect(i.source).toBe("ai");
+    expect(i.amountMinCents).toBe(2000);
+    expect(i.dateFrom).toBe("2026-06-01");
+    expect(i.semanticText).toBe("coffee");
+  });
+
+  it("parses a pre-parsed OBJECT response (the 2026-07-15 ai_intent_failed regression)", async () => {
+    const i = await parseTxnQueryAi(
+      envWith({ semantic_text: "gym", date_from: null, date_to: null, amount_min: null, amount_max: null, direction: "spend" }),
+      "that thing we keep paying for at the gym", NOW, det,
+    );
+    expect(i.source).toBe("ai");
+    expect(i.semanticText).toBe("gym");
+    expect(i.direction).toBe("spend");
+  });
+
+  it("falls back to deterministic on garbage, schema mismatch, or empty answers", async () => {
+    expect(await parseTxnQueryAi(envWith("no json here"), "coffee", NOW, det)).toBe(det);
+    expect(await parseTxnQueryAi(envWith('{"direction":"sideways"}'), "coffee", NOW, det)).toBe(det);
+    expect(await parseTxnQueryAi(envWith(42), "coffee", NOW, det)).toBe(det);
+    expect(await parseTxnQueryAi(envWith(null), "coffee", NOW, det)).toBe(det);
+    expect(await parseTxnQueryAi({}, "coffee", NOW, det)).toBe(det);
+  });
+
+  it("falls back when the model throws instead of rejecting the whole search", async () => {
+    const env = { AI: { run: async () => { throw new Error("model down"); } } };
+    expect(await parseTxnQueryAi(env, "coffee", NOW, det)).toBe(det);
   });
 });

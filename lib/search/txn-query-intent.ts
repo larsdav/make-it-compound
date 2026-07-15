@@ -251,8 +251,13 @@ export async function parseTxnQueryAi(
         messages: [{ role: "user", content: prompt }],
         max_tokens: 200,
         temperature: 0,
-      })) as { response?: string };
-      const text = res?.response ?? "";
+      })) as { response?: unknown };
+      // Workers AI sometimes returns `response` as a pre-parsed object (not a
+      // string) when the whole reply is valid JSON — stringify so both shapes
+      // flow through the same extraction.
+      const raw = res?.response;
+      const text =
+        typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) return deterministic;
       const parsed = aiIntentSchema.safeParse(JSON.parse(jsonMatch[0]));
