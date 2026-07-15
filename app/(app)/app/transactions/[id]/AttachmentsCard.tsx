@@ -128,6 +128,27 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     };
   }, [hasPending, router]);
 
+  // Staged copy while pending — the extraction is genuinely multi-step
+  // (text layer → page render → vision), so advancing the label with
+  // elapsed time is honest AND reads as progress instead of a stall. The
+  // clock is client-side (from when this component first saw the pending
+  // row), which is close enough: the queue picks work up within seconds.
+  const [pendingElapsed, setPendingElapsed] = useState(0);
+  useEffect(() => {
+    if (!hasPending) {
+      setPendingElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const tick = setInterval(() => setPendingElapsed(Date.now() - started), 3_000);
+    return () => clearInterval(tick);
+  }, [hasPending]);
+  const pendingLabel =
+    pendingElapsed < 10_000 ? "Reading receipt…"
+    : pendingElapsed < 35_000 ? "Pulling out the merchant, total, and items…"
+    : pendingElapsed < 65_000 ? "Taking a closer look at the numbers…"
+    : "Almost done — double-checking the math…";
+
   async function handleFile(file: File) {
     if (file.size > MAX_BYTES) {
       toast.error("File is too large (5 MB max).");
@@ -415,7 +436,7 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
       {hasPending && (
         <p className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
           <Spinner className="w-3.5 h-3.5 animate-spin text-brand-green dark:text-mint" />
-          Reading receipt…
+          {pendingLabel}
         </p>
       )}
 

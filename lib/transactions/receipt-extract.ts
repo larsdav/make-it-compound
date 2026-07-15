@@ -342,12 +342,17 @@ export async function runReceiptExtraction(
         const runLadder = async (
           models: readonly string[],
           inputFor: (feedback: string, model: string) => Record<string, unknown>,
+          // Sub-budget for a ladder that has a fallback modality behind it
+          // (the PDF text pass) — without it, four doomed text calls on a
+          // price-less text layer ate the whole deadline and raster+vision
+          // never ran (2026-07-15).
+          until: number = deadline,
         ): Promise<ReceiptExtraction | null> => {
           for (const model of models) {
             let feedback = "";
             let modelErrored = false;
             for (let attempt = 0; attempt < 2; attempt++) {
-              if (Date.now() > deadline) return null;
+              if (Date.now() > until) return null;
               try {
                 const res = await ai.run(model, inputFor(feedback, model), gw);
                 const candidate = tryParse(res?.response);
@@ -407,19 +412,29 @@ export async function runReceiptExtraction(
 
         let result: ReceiptExtraction | null = null;
         if (isPdf) {
+          // Kick the rasterization off CONCURRENTLY with the text attempt —
+          // when the text pass fails (broken-font PDFs, scans) the raster is
+          // already done instead of adding its ~10-25s serially. When the
+          // text pass succeeds, one wasted Browser Rendering call is cheap.
+          const rasterPromise = rasterizePdfFirstPage(env, bytes, attachmentId).catch(() => null);
           if (pdfText) {
-            result = await runLadder(RECEIPT_TEXT_MODELS, (feedback) => ({
-              prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
-              max_tokens: 1500,
-              temperature: 0,
-            }));
+            result = await runLadder(
+              RECEIPT_TEXT_MODELS,
+              (feedback) => ({
+                prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
+                max_tokens: 1500,
+                temperature: 0,
+              }),
+              // Reserve most of the deadline for raster+vision behind it.
+              Math.min(deadline, Date.now() + 30_000),
+            );
           }
           if (!result) {
             // Raster→vision fallback: no text layer (scan), a text layer
             // missing its price column (broken font encoding — the
             // 2026-07-15 Costco print-to-PDF), or a text read that never
             // passed arithmetic. Pixels always carry the prices.
-            const raster = await rasterizePdfFirstPage(env, bytes, attachmentId);
+            const raster = await rasterPromise;
             if (raster) {
               bestInsane.v = null; // a fresh modality — don't inherit text-path garbage
               result = await visionOn(raster, "image/png");

@@ -65,6 +65,7 @@ import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limi
 import { sendViaCloudflare, isCfRecipientSuppressed } from "@/lib/email/cloudflare-send";
 import { getEmailSuppression } from "@/lib/email/bounce-suppression";
 import { bumpOpsCounter } from "@/lib/ops-counters";
+import { extractPdfTextLines } from "./pdf-text";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -373,7 +374,7 @@ const consumerWorker = {
       return handleExtractPdfText(request, env);
     }
     if (request.method === "POST" && url.pathname === "/__run-receipt-extract") {
-      return handleRunReceiptExtract(request, env, ctx, url);
+      return handleRunReceiptExtract(request, env);
     }
     if (request.method === "POST" && url.pathname === "/__sentry-forward") {
       return handleSentryForward(request, env);
@@ -2200,8 +2201,6 @@ async function handleWsUpgrade(
 async function handleRunReceiptExtract(
   request: Request,
   env: ConsumerEnv,
-  ctx: ExecutionContext,
-  url: URL,
 ): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
   if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
@@ -2216,22 +2215,22 @@ async function handleRunReceiptExtract(
   if (!body?.attachmentId || !body.r2Key?.startsWith("receipts/") || !body.contentType || !body.uploaderId || !body.txnOwnerId) {
     return new Response("bad body", { status: 400 });
   }
-  const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
-  const envWithSelf = Object.assign(Object.create(Object.getPrototypeOf(env) ?? Object.prototype), env, {
-    CONSUMER_WORKER_URL: url.origin,
-  }) as typeof env;
-  ctx.waitUntil(
-    runReceiptExtraction(envWithSelf as unknown as Parameters<typeof runReceiptExtraction>[0], {
-      attachmentId: body.attachmentId,
-      r2Key: body.r2Key,
-      contentType: body.contentType,
-      uploaderId: body.uploaderId,
-      txnOwnerId: body.txnOwnerId,
-      categories: body.categories ?? [],
-      table: body.table ?? "transaction_attachments",
-      extractPdfTextLocal: extractPdfTextLines,
-    }).catch((err) => console.error("run_receipt_extract_failed", err)),
-  );
+  // Enqueue, don't waitUntil: the full ladder (PDF text + raster + vision,
+  // up to ~75s wall) outlives the post-response waitUntil window — the
+  // runtime killed it silently mid-run, leaving rows stuck 'pending' with
+  // no status write and no log (2026-07-15). The fanout consumer gets
+  // minutes of budget per message plus retries + DLQ for free.
+  const msg: import("@/schemas/domain/fanout-queue").FanoutQueueMessage = {
+    kind:         "receipt_extract",
+    attachmentId: body.attachmentId,
+    r2Key:        body.r2Key,
+    contentType:  body.contentType,
+    uploaderId:   body.uploaderId,
+    txnOwnerId:   body.txnOwnerId,
+    categories:   body.categories ?? [],
+    table:        body.table ?? "transaction_attachments",
+  };
+  await env.FANOUT_QUEUE.send(msg);
   return new Response(JSON.stringify({ ok: true }), { status: 202, headers: { "Content-Type": "application/json" } });
 }
 
@@ -2246,33 +2245,9 @@ async function handleRunReceiptExtract(
  * { text } (trimmed, capped 8k) or { text: null } when there's no
  * meaningful text layer (scanned PDF).
  */
-/** Layout-aware PDF text (shared by the HTTP endpoint and the in-process
- *  receipt-extract executor — a Worker cannot fetch its own hostname). */
-async function extractPdfTextLines(bytes: Uint8Array): Promise<string | null> {
-  const { getDocumentProxy } = await import("unpdf");
-  const pdf = await getDocumentProxy(bytes);
-  const lines: string[] = [];
-  const maxPages = Math.min(pdf.numPages, 4);
-  for (let p = 1; p <= maxPages; p++) {
-    const page = await pdf.getPage(p);
-    const tc = await page.getTextContent();
-    const rows = new Map<number, { x: number; s: string }[]>();
-    for (const item of tc.items as { str?: string; transform?: number[] }[]) {
-      const s = item.str?.trim();
-      if (!s || !item.transform) continue;
-      const key = Math.round((item.transform[5] ?? 0) / 3);
-      const cell = { x: item.transform[4] ?? 0, s };
-      const row = rows.get(key);
-      if (row) row.push(cell);
-      else rows.set(key, [cell]);
-    }
-    for (const [, cells] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
-      lines.push(cells.sort((a, b) => a.x - b.x).map((c) => c.s).join(" "));
-    }
-  }
-  const merged = lines.join("\n").trim();
-  return merged.length >= 40 ? merged.slice(0, 8000) : null;
-}
+// Layout-aware PDF text now lives in ./pdf-text (shared by the HTTP endpoint
+// below and the receipt_extract fanout handler — a Worker cannot fetch its
+// own hostname, so in-process work imports the function directly).
 
 async function handleExtractPdfText(request: Request, env: ConsumerEnv): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");

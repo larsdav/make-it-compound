@@ -383,6 +383,26 @@ export default function TransactionDetailScreen() {
     return () => timeouts.forEach((t) => clearTimeout(t));
   }, [pendingExtractionIds, id]);
 
+  // Staged copy while pending (mirrors web AttachmentsCard): the extraction
+  // is genuinely multi-step (text layer → page render → vision), so
+  // advancing the label with elapsed time is honest AND reads as progress
+  // instead of a stall. Client-side clock — the queue picks up in seconds.
+  const [pendingElapsed, setPendingElapsed] = useState(0);
+  useEffect(() => {
+    if (!pendingExtractionIds) {
+      setPendingElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const tick = setInterval(() => setPendingElapsed(Date.now() - started), 3_000);
+    return () => clearInterval(tick);
+  }, [pendingExtractionIds]);
+  const pendingLabel =
+    pendingElapsed < 10_000 ? "Reading receipt…"
+    : pendingElapsed < 35_000 ? "Pulling out the merchant, total, and items…"
+    : pendingElapsed < 65_000 ? "Taking a closer look at the numbers…"
+    : "Almost done — double-checking the math…";
+
   // Manual re-scan for a pre-0138 attachment (no extraction field) or a
   // `failed` one. The route runs the vision pass INLINE, so the returned
   // attachment carries the final status — merge it into the local list for
@@ -996,7 +1016,7 @@ export default function TransactionDetailScreen() {
                     key={`${att.id}-pending`}
                     className="mt-2 font-sans text-xs text-muted-foreground"
                   >
-                    Reading receipt…
+                    {pendingLabel}
                   </Text>
                 );
               }

@@ -116,6 +116,23 @@ export type FanoutQueueMessage =
       // turned off between scan and processing is respected.
       kind:      "coach_session_brief";
       cadenceId: string;
+    }
+  | {
+      // One receipt-extraction run (transaction attachment OR inbox receipt).
+      // Moved off /__run-receipt-extract's ctx.waitUntil (2026-07-15): the
+      // full ladder (PDF text + raster + vision, up to ~75s wall) outlives
+      // the post-response waitUntil window and the runtime killed it
+      // silently — no status write, no log, rows stuck 'pending' forever.
+      // Queue delivery gets minutes of budget plus retries + DLQ. The
+      // runner is idempotent (terminal status overwrites 'pending').
+      kind:         "receipt_extract";
+      attachmentId: string;
+      r2Key:        string;
+      contentType:  string;
+      uploaderId:   string;
+      txnOwnerId:   string;
+      categories:   { id: string; name: string; icon: string; color: string; is_income: boolean }[];
+      table:        "transaction_attachments" | "receipt_inbox";
     };
 
 export const FANOUT_QUEUE_NAME = "compound-fanout-queue";
