@@ -14,7 +14,7 @@ import {
   type Transaction,
   type TransactionDetail,
 } from "@compound/shared";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { trackEvent } from "@/lib/analytics";
@@ -26,9 +26,13 @@ import { MethodBucketCard } from "@/components/MethodBucketCard";
 import {
   ActionSheet,
   Badge,
+  BottomSheet,
   Button,
   Card,
+  Chip,
   CurrencyDisplay,
+  CurrencyInput,
+  DateField,
   ErrorState,
   Input,
   MerchantAvatar,
@@ -39,6 +43,55 @@ import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const NOTE_LIMIT = 500;
+
+/** "2026-07-15" (device-local, never UTC-shifted) — mirrors the manual-add
+ *  sheet's `isoDate` in transactions/index.tsx. */
+function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** One merchant-history mini-chart bar. */
+interface MerchantMonthlyBar {
+  /** "YYYY-MM" key. */
+  key: string;
+  spendCents: number;
+}
+
+/**
+ * Trailing `windowMonths` YYYY-MM keys ending with the CURRENT month, each
+ * paired with its spend (0 for a month absent from `monthly`). Pure
+ * year/month integer arithmetic — never `new Date("YYYY-MM-DD")`
+ * string-parsing, which reads as UTC midnight and shifts a day west of UTC.
+ */
+function buildMerchantMonthlyBars(
+  monthly: { month: string; spendCents: number }[],
+  windowMonths: number,
+): MerchantMonthlyBar[] {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth(); // 0-indexed
+  const byMonth = new Map(monthly.map((m) => [m.month, m.spendCents]));
+  const bars: MerchantMonthlyBar[] = [];
+  for (let i = windowMonths - 1; i >= 0; i--) {
+    let year = currentYear;
+    let month = currentMonth - i;
+    while (month < 0) {
+      month += 12;
+      year -= 1;
+    }
+    const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+    bars.push({ key, spendCents: byMonth.get(key) ?? 0 });
+  }
+  return bars;
+}
+
+/** "2026-08" → "Aug". */
+function monthAbbrev(key: string): string {
+  const [yearStr, monthStr] = key.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  return new Intl.DateTimeFormat("en-US", { month: "short" }).format(new Date(year, month - 1, 1));
+}
 
 function formatFullDate(t: Transaction): string {
   const date = parseApiDate(t.date);
@@ -98,6 +151,14 @@ export default function TransactionDetailScreen() {
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  // Manual core-field edit sheet (2026-07-15) — name/date/amount/isIncome,
+  // owner-only + is_manual-only (mirrors the manual-add sheet's fields).
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editDate, setEditDate] = useState<Date>(new Date());
+  const [editAmountCents, setEditAmountCents] = useState<number | null>(null);
+  const [editIsIncome, setEditIsIncome] = useState(false);
+
   const detailKey = queryKeys.transactions.detail(id);
   const txnQuery = useQuery({
     queryKey: detailKey,
@@ -131,9 +192,29 @@ export default function TransactionDetailScreen() {
   });
 
   const update = useMutation({
-    mutationFn: (patch: { categoryId?: string; notes?: string; excludedFromRate?: boolean; createRule?: boolean }) =>
-      api.transactions.update(id, patch),
+    mutationFn: (patch: {
+      categoryId?: string;
+      notes?: string;
+      excludedFromRate?: boolean;
+      createRule?: boolean;
+      // Manual core-field edits (2026-07-15) — see api.transactions.update's
+      // TransactionUpdatePatch doc comment for the full contract.
+      name?: string;
+      date?: string;
+      amount?: string;
+      isIncome?: boolean;
+    }) => api.transactions.update(id, patch),
     onMutate: async (patch) => {
+      // Core-field edits (name/date/amount/isIncome) skip optimistic cache
+      // patching — the amount/sign interplay and the downstream aggregates
+      // (budget, dashboard) aren't safe to hand-patch here. onSuccess below
+      // invalidates everything instead once the server confirms the write.
+      const isCoreFieldEdit =
+        patch.name !== undefined ||
+        patch.date !== undefined ||
+        patch.amount !== undefined ||
+        patch.isIncome !== undefined;
+      if (isCoreFieldEdit) return { previous: undefined };
       await queryClient.cancelQueries({ queryKey: detailKey });
       const previous = queryClient.getQueryData<TransactionDetail>(detailKey);
       queryClient.setQueryData<TransactionDetail>(detailKey, (old) =>
@@ -150,7 +231,15 @@ export default function TransactionDetailScreen() {
     },
     onError: (err, _vars, ctx) => {
       if (ctx?.previous) queryClient.setQueryData(detailKey, ctx.previous);
-      toast.show({ message: messageForError(err), variant: "error" });
+      // messageForError has no mapping for the amount-edit-specific
+      // `has_splits` code (only the shared budget/coach/plaid slugs are
+      // registered there, and 409 isn't one of its HTTP-class fallbacks) —
+      // for that one stable code, use the ApiError's own `message`, which
+      // already carries the server's user-ready sentence ("This transaction
+      // is split — remove the split before changing the amount.").
+      const message =
+        err instanceof ApiError && err.code === "has_splits" ? err.message : messageForError(err);
+      toast.show({ message, variant: "error" });
     },
     onSuccess: (_data, vars) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -172,6 +261,17 @@ export default function TransactionDetailScreen() {
           message: "Rule saved — applied to matching transactions.",
           variant: "success",
         });
+      }
+      if (
+        vars.name !== undefined ||
+        vars.date !== undefined ||
+        vars.amount !== undefined ||
+        vars.isIncome !== undefined
+      ) {
+        void queryClient.invalidateQueries({ queryKey: detailKey });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+        toast.show({ message: "Transaction updated", variant: "success" });
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
     },
@@ -226,6 +326,20 @@ export default function TransactionDetailScreen() {
       ? Math.round(
           calcPercentUsed(t.amountCents, budgetRow.amountCents + budgetRow.rolloverCents),
         )
+      : null;
+
+  // Merchant spend mini-chart (2026-07-15) — only when there's enough signal
+  // to bother charting; a single active month is just the total restated.
+  const merchantActiveMonths = (t.merchantHistory?.monthly ?? []).filter((m) => m.spendCents > 0);
+  const showMerchantChart = merchantActiveMonths.length >= 2;
+  const merchantBars =
+    showMerchantChart && t.merchantHistory?.monthly
+      ? buildMerchantMonthlyBars(t.merchantHistory.monthly, t.merchantHistory.windowMonths)
+      : [];
+  const merchantMaxSpendCents = Math.max(1, ...merchantBars.map((b) => b.spendCents));
+  const merchantAvgCents =
+    showMerchantChart && t.merchantHistory
+      ? Math.round(t.merchantHistory.spendCents / merchantActiveMonths.length)
       : null;
 
   return (
@@ -427,10 +541,33 @@ export default function TransactionDetailScreen() {
                 Next expected: {formatDate(t.recurringStream.nextDate, "medium")}
               </Text>
             ) : null}
+            {/* Expense-only cross-link (income has no place in Subscriptions). */}
+            {t.amountCents > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View in Subscriptions"
+                onPress={() => router.push("/(app)/subscriptions")}
+                className="mt-2 flex-row items-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-sm font-semibold text-primary">View in Subscriptions →</Text>
+              </Pressable>
+            ) : null}
           </Card>
         ) : t.isRecurring ? (
           <Card style={{ marginBottom: 12 }}>
             <Text className="font-sans text-sm text-foreground">↻ This merchant charges you regularly.</Text>
+            {t.amountCents > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View in Subscriptions"
+                onPress={() => router.push("/(app)/subscriptions")}
+                className="mt-2 flex-row items-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-sm font-semibold text-primary">View in Subscriptions →</Text>
+              </Pressable>
+            ) : null}
           </Card>
         ) : null}
 
@@ -444,7 +581,37 @@ export default function TransactionDetailScreen() {
             <Text className="mt-1 font-sans text-xs text-muted-foreground">
               {t.merchantHistory.count} transactions in the last {t.merchantHistory.windowMonths} months ·{" "}
               {formatCurrency(t.merchantHistory.spendCents)} total
+              {merchantAvgCents !== null ? ` · ~${formatCurrency(merchantAvgCents)}/mo` : ""}
             </Text>
+            {/* Merchant spend mini-chart — 12 zero-filled monthly bars, plain
+                Views (no chart lib). Only when there's enough signal to chart
+                (≥2 active months). */}
+            {showMerchantChart ? (
+              <View style={{ marginTop: 12 }}>
+                <View style={{ flexDirection: "row", alignItems: "flex-end", height: 56, gap: 3 }}>
+                  {merchantBars.map((b) => (
+                    <View
+                      key={b.key}
+                      style={{
+                        flex: 1,
+                        borderTopLeftRadius: 3,
+                        borderTopRightRadius: 3,
+                        height: Math.max(3, (b.spendCents / merchantMaxSpendCents) * 56),
+                        backgroundColor: b.spendCents > 0 ? colors.primary : colors.muted,
+                      }}
+                    />
+                  ))}
+                </View>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}>
+                  <Text className="font-sans text-xs text-muted-foreground">
+                    {monthAbbrev(merchantBars[0]!.key)}
+                  </Text>
+                  <Text className="font-sans text-xs text-muted-foreground">
+                    {monthAbbrev(merchantBars[merchantBars.length - 1]!.key)}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
             <View className="mt-3 gap-1">
               {t.merchantHistory.recent.slice(0, 5).map((r) => (
                 <Pressable
@@ -490,12 +657,25 @@ export default function TransactionDetailScreen() {
           </Button>
         ) : null}
 
-        {/* Delete — manual transactions only (Plaid-synced rows are immutable),
-            and owner-only: a household member can edit a sibling's metadata
-            (category/note/one-off above) but not delete their row, so hide it
-            when `owner` is set (the server enforces this too). */}
+        {/* Edit details + Delete — manual transactions only (Plaid-synced rows
+            are immutable), and owner-only: a household member can edit a
+            sibling's metadata (category/note/one-off above) but not the core
+            fields or delete their row, so hide both when `owner` is set (the
+            server enforces this too). */}
         {t.isManual && !t.owner ? (
-          <View className="mt-3">
+          <View className="mt-3 gap-2">
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setEditName(t.name);
+                setEditDate(parseApiDate(t.date));
+                setEditAmountCents(Math.abs(t.amountCents));
+                setEditIsIncome(t.amountCents < 0);
+                setEditOpen(true);
+              }}
+            >
+              Edit details
+            </Button>
             <Button variant="danger" loading={remove.isPending} onPress={() => setConfirmDelete(true)}>
               Delete transaction
             </Button>
@@ -528,6 +708,53 @@ export default function TransactionDetailScreen() {
           },
         ]}
       />
+
+      {/* Manual core-field edit sheet (2026-07-15) — mirrors the manual-add
+          sheet's Description/Amount/Expense-Income/Date fields. BottomSheet
+          already renders its own <ToastOutlet /> (see components/ui/
+          BottomSheet.tsx), so the has_splits/generic error toast from the
+          `update` mutation's onError shows correctly on top of this sheet. */}
+      <BottomSheet isOpen={editOpen} onClose={() => setEditOpen(false)} snapPoints={[0.6, 0.9]}>
+        <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Edit transaction</Text>
+          <Input
+            label="Description"
+            value={editName}
+            onChangeText={setEditName}
+            placeholder="e.g. Farmers market"
+            maxLength={200}
+          />
+          <View className="mt-3">
+            <CurrencyInput label="Amount" valueCents={editAmountCents} onChangeCents={setEditAmountCents} />
+          </View>
+          <View className="mt-3 flex-row gap-2">
+            <Chip label="Expense" selected={!editIsIncome} onPress={() => setEditIsIncome(false)} />
+            <Chip label="Income" selected={editIsIncome} onPress={() => setEditIsIncome(true)} />
+          </View>
+          <View className="mt-4">
+            <DateField label="Date" value={editDate} maximumDate={new Date()} onChange={setEditDate} />
+          </View>
+          <View className="mt-5 pb-8">
+            <Button
+              loading={update.isPending}
+              disabled={editName.trim().length === 0 || !editAmountCents || editAmountCents <= 0}
+              onPress={() => {
+                update.mutate(
+                  {
+                    name: editName.trim(),
+                    date: isoDate(editDate),
+                    amount: (editAmountCents! / 100).toFixed(2),
+                    isIncome: editIsIncome,
+                  },
+                  { onSuccess: () => setEditOpen(false) },
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </View>
+        </ScrollView>
+      </BottomSheet>
     </Screen>
   );
 }

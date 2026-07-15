@@ -18,6 +18,7 @@ import {
   dbBulkDelete,
   dbBulkSetExcludedFromRate,
   dbCreateManualTransaction,
+  dbUpdateManualTransactionFields,
 } from "@/lib/mutations";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
@@ -384,6 +385,81 @@ export async function deleteTransaction(id: string) {
     return { error: "Transaction not found." };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
+  await invalidateRecurringCaches(user.id, env);
+  await flushBookmark(ledger);
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
+const manualEditSchema = z.object({
+  name:     z.string().min(1).max(200).optional(),
+  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Positive dollars-and-cents string, same shape the create form sends. */
+  amount:   z.string().regex(/^\d*\.?\d{0,2}$/).optional(),
+  isIncome: z.boolean().optional(),
+});
+
+/**
+ * Edit the core fields (name / date / amount) of a MANUAL transaction —
+ * owner-only, is_manual=1 only, via the shared dbUpdateManualTransactionFields
+ * (the REST PATCH calls the same helper — specs/mobile-and-api.md). Amount
+ * arrives as a positive string + isIncome flag, exactly like create; income
+ * stores negative. Amount edits are refused while splits exist
+ * (`has_splits`) since the split rows would no longer sum to the parent.
+ */
+export async function updateManualTransaction(
+  id: string,
+  fields: z.infer<typeof manualEditSchema>,
+) {
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const parsed = manualEditSchema.safeParse(fields);
+  if (!parsed.success) return { error: "Invalid fields" };
+  const { name, date, amount, isIncome } = parsed.data;
+
+  let amountCents: number | undefined;
+  if (amount !== undefined) {
+    const cents = Math.round(parseFloat(amount || "0") * 100);
+    if (!Number.isFinite(cents) || cents <= 0) return { error: "Enter an amount greater than zero." };
+    amountCents = isIncome ? -cents : cents;
+  }
+  if (name === undefined && date === undefined && amountCents === undefined) return {};
+
+  const user = await requireRequestUser();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
+
+  let res: Awaited<ReturnType<typeof dbUpdateManualTransactionFields>>;
+  try {
+    res = await dbUpdateManualTransactionFields(core, ledger, {
+      userId: user.id,
+      transactionId: id,
+      name,
+      date,
+      amountCents,
+    });
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  if ("error" in res) {
+    if (res.error === "has_splits") {
+      return { error: "This transaction is split — remove the split before changing the amount." };
+    }
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+    return { error: "Transaction not found." };
+  }
+
+  void auditAction({
+    userId: user.id,
+    action: "transaction.update",
+    resourceType: "transaction",
+    resourceId: id,
+    success: true,
+    metadata: { fields: Object.keys(parsed.data), manualEdit: true },
+  });
+  // Amount/date shifts move recurring detection, savings rate, and the
+  // dashboard cash-flow aggregates — same busting as delete.
   await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");

@@ -290,6 +290,80 @@ describe("PATCH /api/transactions/[id]", () => {
     expect(res.status).toBe(200);
     expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
+
+  // ── Manual core-field edits (2026-07-15) ─────────────────────────────────
+
+  function mockFreshRow() {
+    env.DB_LEDGER._stmt.first.mockResolvedValue({
+      id: TX, user_id: USER_A, date: "2026-05-20", merchant_name: "Coffee", name: "Coffee",
+      amount_cents: 450, category_id: CAT, account_id: ACCT, notes: null,
+      pending: 0, merchant_logo_url: null, created_at: "2026-05-20T00:00:00Z",
+      excluded_from_rate: 0, is_manual: 1,
+    });
+  }
+
+  it("manual edit: owner-scoped is_manual=1 UPDATE, name tracks merchant_name", async () => {
+    mockFreshRow();
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { name: "Rent", date: "2026-05-01", amount: "950.00" }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(200);
+    const upd = calls.find((c) => c.sql.includes("is_manual = 1") && c.sql.startsWith("UPDATE"));
+    expect(upd).toBeDefined();
+    expect(upd!.sql).toContain("merchant_name = ?");
+    // Owner-only scope: bare (id, user_id) — never the household IN clause.
+    expect(upd!.sql).toContain("user_id = ?");
+    expect(upd!.bindings).toEqual(expect.arrayContaining(["Rent", "2026-05-01", 95000, TX, USER_A]));
+    expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
+  });
+
+  it("manual edit: income stores negative and clears the one-off flag", async () => {
+    mockFreshRow();
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { amount: "10.00", isIncome: true }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(200);
+    const upd = calls.find((c) => c.sql.includes("is_manual = 1") && c.sql.startsWith("UPDATE"));
+    expect(upd!.bindings).toContain(-1000);
+    expect(upd!.sql).toContain("excluded_from_rate = 0");
+  });
+
+  it("manual edit: 409 has_splits when a split exists and the amount changes", async () => {
+    const coreStmt = env.DB_CORE._stmt;
+    coreStmt.first.mockImplementation(async () => ({ hit: 1 })); // split row found
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { amount: "25.00" }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(409);
+    const body = await res.json() as { code?: string };
+    expect(body.code).toBe("has_splits");
+  });
+
+  it("manual edit: 404 (+anomaly signal) when the row is synced or not the caller's", async () => {
+    env.DB_LEDGER._stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { name: "Nope" }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(404);
+    expect(anomalyMock).toHaveBeenCalled();
+  });
+
+  it("manual edit: 400 on a zero amount", async () => {
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { amount: "0" }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(400);
+  });
 });
 
 // ── POST /api/transactions/bulk ──────────────────────────────────────────

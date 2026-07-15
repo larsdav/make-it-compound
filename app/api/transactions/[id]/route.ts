@@ -28,7 +28,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { r2Url } from "@/lib/r2-public-url";
-import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { apiError, unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
 import { invalidateRecurringCaches } from "@/lib/recurring";
@@ -47,6 +47,15 @@ const patchSchema = z.object({
   /** Learn a category_rule from this merchant and back-apply it (requires a
    *  non-null categoryId in the same request). */
   createRule:       z.boolean().optional(),
+  // ── Manual-row core-field edits (2026-07-15) ─────────────────────────────
+  // Owner-only + is_manual=1 only, via the shared
+  // dbUpdateManualTransactionFields (same helper as the web Server Action —
+  // specs/mobile-and-api.md). Amount is a positive dollars string + isIncome
+  // flag, exactly like POST create; income stores negative.
+  name:     z.string().min(1).max(200).optional(),
+  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  amount:   z.string().regex(/^\d*\.?\d{0,2}$/).optional(),
+  isIncome: z.boolean().optional(),
 });
 
 interface TransactionRow {
@@ -163,15 +172,52 @@ export async function PATCH(
 
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
-  const { categoryId, notes, excludedFromRate, createRule } = parsed.data;
-  if (categoryId === undefined && notes === undefined && excludedFromRate === undefined) {
-    return badRequest("At least one of categoryId, notes, excludedFromRate must be provided");
+  const { categoryId, notes, excludedFromRate, createRule, name, date, amount, isIncome } = parsed.data;
+  const hasMetadata = categoryId !== undefined || notes !== undefined || excludedFromRate !== undefined;
+  const hasManualFields = name !== undefined || date !== undefined || amount !== undefined;
+  if (!hasMetadata && !hasManualFields) {
+    return badRequest("At least one field must be provided");
   }
   if (createRule && !categoryId) {
     return badRequest("createRule requires a non-null categoryId in the same request");
   }
 
+  let manualAmountCents: number | undefined;
+  if (amount !== undefined) {
+    const cents = Math.round(parseFloat(amount || "0") * 100);
+    if (!Number.isFinite(cents) || cents <= 0) return badRequest("Amount must be greater than zero");
+    manualAmountCents = isIncome ? -cents : cents;
+  }
+
   const env = await getEnvAsync();
+
+  // Manual core-field edits run FIRST and fail the whole request on error —
+  // never a half-applied PATCH where the note saved but the amount didn't.
+  // Stable codes: 409 `has_splits`; a non-manual / non-owned row 404s
+  // indistinguishably from a missing one (same no-leak rule as GET).
+  if (hasManualFields) {
+    const { dbUpdateManualTransactionFields } = await import("@/lib/mutations");
+    let manualRes: Awaited<ReturnType<typeof dbUpdateManualTransactionFields>>;
+    try {
+      manualRes = await dbUpdateManualTransactionFields(env.DB_CORE, ledgerForUser(user.id, env), {
+        userId: user.id,
+        transactionId: id,
+        name,
+        date,
+        amountCents: manualAmountCents,
+      });
+    } catch (err) {
+      log.error("manual_edit_failed", { userId: user.id, transactionId: id, err });
+      return serverError();
+    }
+    if ("error" in manualRes) {
+      if (manualRes.error === "has_splits") {
+        return apiError(409, "This transaction is split — remove the split before changing the amount.", { code: "has_splits" });
+      }
+      void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+      return notFound("Transaction not found");
+    }
+  }
 
   // Household edit scope: category / note / one-off are shared budget metadata
   // — any household member may set them on a sibling's row (matches the web
@@ -182,10 +228,11 @@ export async function PATCH(
   const sc = householdScopeSql(scope, "user_id");
 
   // Build the partial UPDATE. The household scope is enforced regardless of
-  // which columns the client wants to change.
+  // which columns the client wants to change. Skipped entirely for a
+  // manual-fields-only PATCH (handled above, owner-scoped).
   const sets: string[] = [];
   const args: unknown[] = [];
-  if (categoryId !== undefined) {
+  if (hasMetadata && categoryId !== undefined) {
     // Mirrors the web Server Action's inline UPDATE (both build their own SQL
     // here rather than calling a shared single-row helper — the old
     // dbUpdateTransactionCategory was deleted 2026-07-01 as dead code with no
@@ -212,23 +259,25 @@ export async function PATCH(
     sets.push("excluded_from_rate = CASE WHEN amount_cents > 0 THEN ? ELSE excluded_from_rate END");
     args.push(excludedFromRate ? 1 : 0);
   }
-  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
-  args.push(id, ...sc.binds);
+  if (hasMetadata) {
+    sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+    args.push(id, ...sc.binds);
 
-  try {
-    const res = await ledgerForUser(user.id, env)
-      .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND ${sc.whereClause}`)
-      .bind(...args)
-      .run();
+    try {
+      const res = await ledgerForUser(user.id, env)
+        .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND ${sc.whereClause}`)
+        .bind(...args)
+        .run();
 
-    if ((res.meta?.changes ?? 0) === 0) {
-      // Either the row doesn't exist OR it belongs to someone outside the
-      // caller's household — same 404 for both so we don't leak existence.
-      return notFound("Transaction not found");
+      if ((res.meta?.changes ?? 0) === 0) {
+        // Either the row doesn't exist OR it belongs to someone outside the
+        // caller's household — same 404 for both so we don't leak existence.
+        return notFound("Transaction not found");
+      }
+    } catch (err) {
+      log.error("update_failed", { userId: user.id, transactionId: id, err });
+      return serverError();
     }
-  } catch (err) {
-    log.error("update_failed", { userId: user.id, transactionId: id, err });
-    return serverError();
   }
 
   void auditAction({

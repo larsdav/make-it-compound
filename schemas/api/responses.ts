@@ -184,6 +184,13 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
     /** Sum of positive (outflow) amounts in the window. */
     spendCents:    z.number(),
     firstDate:     z.string().nullable(),
+    /** Per-month spend buckets (YYYY-MM, ascending) for the merchant
+     *  mini-chart — only months WITH activity; clients zero-fill the window.
+     *  `.optional()` for wire-compat: absent on servers predating 2026-07-15b. */
+    monthly: z.array(z.object({
+      month:      z.string(),
+      spendCents: z.number(),
+    })).optional(),
     /** Most recent other rows from this merchant, newest first. */
     recent: z.array(z.object({
       id:          z.string(),

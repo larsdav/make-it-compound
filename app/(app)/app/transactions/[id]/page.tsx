@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getTransactionDetail } from "@/lib/transactions/detail";
-import { getHouseholdReadScope } from "@/lib/household";
+import { getHouseholdReadScope, sharedResourceWhere } from "@/lib/household";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { resolveTransactionMapping, listAssignableBuckets } from "@/lib/budget-methods/mapping";
@@ -12,7 +12,7 @@ import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
-import TransactionDetailClient, { type MethodProps } from "./TransactionDetailClient";
+import TransactionDetailClient, { type MethodProps, type BudgetImpact } from "./TransactionDetailClient";
 
 export const metadata: Metadata = {
   title: "Transaction",
@@ -85,6 +85,41 @@ export default async function TransactionDetailPage({
     };
   }
 
+  // Budget-impact line (2026-07-15): "This used X% of your <category> budget
+  // for <month>." Only meaningful for a single-category expense that still
+  // counts toward the budget — skip income, unmapped, one-off, and split
+  // rows (split legs each carry their own category, no single % applies).
+  // Best-effort — a lookup failure just omits the line, never fails the page.
+  let budgetImpact: BudgetImpact | null = null;
+  if (
+    detail.amountCents > 0 &&
+    detail.categoryId &&
+    !detail.excludedFromRate &&
+    !(detail.splits?.length)
+  ) {
+    const monthStart = `${detail.date.slice(0, 7)}-01`;
+    const bScope = sharedResourceWhere(scope.householdId, user.id);
+    const row = await env.DB_CORE
+      .prepare(
+        `SELECT amount_cents, rollover_cents FROM budgets WHERE ${bScope.sql} AND month = ? AND category_id = ? LIMIT 1`,
+      )
+      .bind(...bScope.binds, monthStart, detail.categoryId)
+      .first<{ amount_cents: number; rollover_cents: number }>()
+      .catch(() => null);
+    const envelope = row ? row.amount_cents + row.rollover_cents : 0;
+    if (row && envelope > 0) {
+      const [y, m] = monthStart.split("-").map(Number);
+      const monthLabel =
+        y && m
+          ? new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1))
+          : monthStart;
+      budgetImpact = {
+        percent: Math.round((detail.amountCents / envelope) * 100),
+        monthLabel,
+      };
+    }
+  }
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader
@@ -93,7 +128,12 @@ export default async function TransactionDetailPage({
         backHref="/app/transactions"
         backLabel="Back to transactions"
       />
-      <TransactionDetailClient detail={detail} categories={categories} methodProps={methodProps} />
+      <TransactionDetailClient
+        detail={detail}
+        categories={categories}
+        methodProps={methodProps}
+        budgetImpact={budgetImpact}
+      />
     </PageShell>
   );
 }

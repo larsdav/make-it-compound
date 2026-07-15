@@ -306,6 +306,23 @@ export interface ProfilePatch {
   grossIncomeCents?:   number | null;
 }
 
+/**
+ * PATCH /api/transactions/[id] body (2026-07-15 widen). Adds manual-row
+ * CORE-FIELD edits on top of the shared metadata patch (categoryId/notes/
+ * excludedFromRate/createRule): `name`, `date` ("YYYY-MM-DD"), `amount`
+ * (positive dollars STRING — "12.34", same shape as `create`), and
+ * `isIncome` (the server negates for income, exactly like `create`). These
+ * four are owner-only and apply to `is_manual=1` rows only — a synced/
+ * foreign row 404s. Changing the amount of a split transaction returns 409
+ * with the stable code `has_splits` and a user-ready `error` message.
+ */
+export type TransactionUpdatePatch = TransactionPatch & {
+  name?: string;
+  date?: string;
+  amount?: string;
+  isIncome?: boolean;
+};
+
 export interface TransactionListParams {
   limit?: number;
   cursor?: string;
@@ -462,7 +479,7 @@ export const api = {
      *  same-merchant history. Every added field is optional — an older
      *  server response still parses as a plain Transaction. */
     get: (id: string) => request<TransactionDetail>(`/api/transactions/${id}`),
-    update: (id: string, patch: TransactionPatch) =>
+    update: (id: string, patch: TransactionUpdatePatch) =>
       request<{ transaction: Transaction }>(`/api/transactions/${id}`, {
         method: "PATCH",
         body: patch as Json,

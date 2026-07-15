@@ -170,15 +170,27 @@ describe("getTransactionDetail", () => {
         if (sql.includes("COUNT(*)")) return { cnt: 4, spend: 2460, first_date: "2026-01-05" };
         return null;
       },
-      all: (sql) =>
-        sql.includes("ORDER BY date DESC")
-          ? [{ id: TX2, date: "2026-06-20", amount_cents: 615, pending: 0 }]
-          : [],
+      all: (sql) => {
+        if (sql.includes("ORDER BY date DESC")) {
+          return [{ id: TX2, date: "2026-06-20", amount_cents: 615, pending: 0 }];
+        }
+        if (sql.includes("GROUP BY")) {
+          return [
+            { month: "2026-01", spend: 615 },
+            { month: "2026-06", spend: 1845 },
+          ];
+        }
+        return [];
+      },
     });
     const d = await getTransactionDetail(env, USER_A, TX);
     expect(d!.merchantHistory).toEqual({
       merchantLabel: "Starbucks", windowMonths: 12, count: 4, spendCents: 2460,
       firstDate: "2026-01-05",
+      monthly: [
+        { month: "2026-01", spendCents: 615 },
+        { month: "2026-06", spendCents: 1845 },
+      ],
       recent: [{ id: TX2, date: "2026-06-20", amountCents: 615, pending: false }],
     });
     // The recent query must exclude the transaction itself.

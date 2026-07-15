@@ -254,7 +254,12 @@
       "Bash(curl -s \"https://makeitcompound.com/blog\" -H \"User-Agent: Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0.0.0 Safari/537.36\" -H \"Accept: text/html,application/xhtml+xml\" -o /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/4f832b19-b5ab-4e0f-8284-5c0d548984bb/scratchpad/blog.html -w \"HTTP %{http_code}, %{size_download} bytes\\\\n\")",
       "Bash(curl -s \"https://makeitcompound.com/api/blog/posts?offset=13&limit=12\" -H \"User-Agent: Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0.0.0 Safari/537.36\")",
       "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\('api posts:', len\\(d['posts']\\), 'hasMore:', d['hasMore']\\)\")",
-      "Bash(git commit -m 'Transaction detail: decrypt the account mask \\(was rendering enc:v1: ciphertext\\) *)"
+      "Bash(git commit -m 'Transaction detail: decrypt the account mask \\(was rendering enc:v1: ciphertext\\) *)",
+      "Bash(curl -s -o /dev/null -w \"detail-page: %{http_code} -> %{redirect_url}\\\\n\" \"https://makeitcompound.com/app/transactions/11111111-1111-4111-8111-111111111111\")",
+      "Bash(curl -s -o /dev/null -w \"api-detail unauth: %{http_code}\\\\n\" \"https://makeitcompound.com/api/transactions/11111111-1111-4111-8111-111111111111\")",
+      "Bash(curl -s -o /dev/null -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -w 'detail-page: %{http_code} -> %{redirect_url}\\\\n' https://makeitcompound.com/app/transactions/11111111-1111-4111-8111-111111111111)",
+      "Bash(curl -s -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -o /dev/null -w 'api unauth: %{http_code}\\\\n' https://makeitcompound.com/api/transactions/11111111-1111-4111-8111-111111111111)",
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export2)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

@@ -224,7 +224,7 @@ async function loadMerchantHistory(
   const floor = historyFloor();
   const ledger = ledgerForUser(callerId, env);
 
-  const [agg, recent] = await Promise.all([
+  const [agg, recent, monthly] = await Promise.all([
     ledger
       .prepare(
         `SELECT COUNT(*) AS cnt,
@@ -244,6 +244,18 @@ async function loadMerchantHistory(
       )
       .bind(...sc.binds, match.bind, floor, row.id)
       .all<{ id: string; date: string; amount_cents: number; pending: number }>(),
+    // Per-month spend buckets for the mini-chart. Only months with activity
+    // come back — clients zero-fill the window so gaps render as empty bars.
+    ledger
+      .prepare(
+        `SELECT substr(date, 1, 7) AS month,
+                SUM(CASE WHEN amount_cents > 0 THEN amount_cents ELSE 0 END) AS spend
+         FROM transactions
+         WHERE ${sc.whereClause} AND ${match.clause} AND date >= ?
+         GROUP BY substr(date, 1, 7) ORDER BY month ASC`,
+      )
+      .bind(...sc.binds, match.bind, floor)
+      .all<{ month: string; spend: number | null }>(),
   ]);
 
   const count = agg?.cnt ?? 0;
@@ -255,6 +267,10 @@ async function loadMerchantHistory(
     count,
     spendCents:    agg?.spend ?? 0,
     firstDate:     agg?.first_date ?? null,
+    monthly: (monthly.results ?? []).map((m) => ({
+      month:      m.month,
+      spendCents: m.spend ?? 0,
+    })),
     recent: (recent.results ?? []).map((r) => ({
       id:          r.id,
       date:        r.date,

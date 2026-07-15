@@ -62,6 +62,79 @@ export async function dbCreateManualTransaction(
 }
 
 /**
+ * Edit the CORE fields of a manual transaction (name / date / amount) —
+ * the single write path for both the web Server Action and the REST PATCH
+ * (2026-07-15), so the two surfaces can't drift.
+ *
+ * Deliberately OWNER-only (`user_id = ?`, mirroring DELETE) — unlike
+ * category/note/one-off metadata, which is household-editable, the core
+ * facts of a manual entry belong to whoever typed them. The bare user_id
+ * scope here is BY DESIGN, not the household-regression trap the file
+ * header warns about. Plaid-synced rows are immutable: `is_manual = 1`
+ * sits in the WHERE, so a forged id never edits a synced row.
+ *
+ * Guards:
+ *   • `has_splits` — amount edits are refused while a split exists (the
+ *     split rows would no longer sum to the parent); unsplit first.
+ *   • Flipping to income (negative) clears `excluded_from_rate` — the
+ *     one-off flag is expense-only (spec: transactions-and-categorization).
+ *   • `merchant_name` tracks `name`, matching dbCreateManualTransaction.
+ *
+ * Caller owns validation (zod), sign resolution (income → negative),
+ * cache invalidation, and audit.
+ */
+export async function dbUpdateManualTransactionFields(
+  core: D1Queryable,
+  ledger: D1Queryable,
+  args: {
+    userId: string;
+    transactionId: string;
+    name?: string;
+    date?: string;
+    /** SIGNED cents (positive = expense, negative = income). */
+    amountCents?: number;
+  },
+): Promise<{ ok: true } | { error: "not_found" | "has_splits" }> {
+  const { userId, transactionId, name, date, amountCents } = args;
+
+  if (amountCents !== undefined) {
+    const split = await core
+      .prepare(`SELECT 1 AS hit FROM transaction_splits WHERE transaction_id = ? LIMIT 1`)
+      .bind(transactionId)
+      .first<{ hit: number }>();
+    if (split) return { error: "has_splits" };
+  }
+
+  const sets: string[] = [];
+  const binds: unknown[] = [];
+  if (name !== undefined) {
+    sets.push("name = ?", "merchant_name = ?");
+    binds.push(name, name);
+  }
+  if (date !== undefined) {
+    sets.push("date = ?");
+    binds.push(date);
+  }
+  if (amountCents !== undefined) {
+    sets.push("amount_cents = ?");
+    binds.push(amountCents);
+    if (amountCents < 0) sets.push("excluded_from_rate = 0");
+  }
+  if (sets.length === 0) return { ok: true };
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+
+  const res = await ledger
+    .prepare(
+      `UPDATE transactions SET ${sets.join(", ")}
+       WHERE id = ? AND user_id = ? AND is_manual = 1`,
+    )
+    .bind(...binds, transactionId, userId)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return { error: "not_found" };
+  return { ok: true };
+}
+
+/**
  * Bulk-categorize a set of transactions (by ID list).
  * Scoped to a WHERE clause so household members can categorize each other's rows.
  *

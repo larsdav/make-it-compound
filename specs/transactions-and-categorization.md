@@ -257,6 +257,34 @@ be confused.
   ("View full details"), merchant-history rows, and transfer counterpart links
   all navigate here — it is the stable deep-link target for a single
   transaction.
+- **Round 2 (2026-07-15b):** merchant history carries per-month spend buckets
+  (`merchantHistory.monthly`, activity-months only, clients zero-fill — the
+  mini bar chart + "~$X per active month"); the web page shows the same
+  budget-impact line mobile always had ("used N% of your <category> budget
+  for <month>" — envelope = `amount_cents + rollover_cents` for the TXN's
+  month, `sharedResourceWhere` scope, suppressed for income/one-offs/splits);
+  splits are editable in place on the web detail page (same
+  `splitTransaction`/`unsplitTransaction` actions as the list row); recurring
+  cards cross-link to `/app/subscriptions` (expenses only).
+
+### Manual transaction edits (2026-07-15)
+- The CORE fields of a manual row (`name`, `date`, `amount` + `isIncome`) are
+  editable via `dbUpdateManualTransactionFields`
+  ([lib/mutations/transactions.ts](../lib/mutations/transactions.ts)) — the
+  single write path behind BOTH the `updateManualTransaction` Server Action
+  and the widened `PATCH /api/transactions/[id]`.
+- **Owner-only + `is_manual = 1` in the WHERE** (mirrors DELETE — unlike
+  category/note/one-off metadata, which stays household-editable). A synced
+  or foreign row 404s indistinguishably; the amount arrives as a positive
+  dollars string + `isIncome` flag exactly like create (income stores
+  negative).
+- Guards: an amount edit is REFUSED while splits exist (stable code
+  `has_splits`, 409 on REST — split rows would no longer sum to the parent;
+  unsplit first); flipping to income clears `excluded_from_rate` (the one-off
+  flag is expense-only); `merchant_name` tracks `name` (matching create). In
+  a mixed PATCH, manual fields apply FIRST and a failure fails the whole
+  request — never a half-applied edit. Amount/date changes bust the
+  transaction-derived caches (`invalidateRecurringCaches`).
 
 ### Import (CSV / QFX / OFX)
 - `app/(app)/app/transactions/CsvImport.tsx` accepts CSV (papaparse, manual

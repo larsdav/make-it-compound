@@ -47,6 +47,7 @@ export type { AccountData } from "./accounts";
 
 export {
   dbCreateManualTransaction,
+  dbUpdateManualTransactionFields,
   dbBulkCategorize,
   dbBulkDelete,
   dbBulkSetExcludedFromRate,

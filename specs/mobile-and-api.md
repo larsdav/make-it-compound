@@ -224,6 +224,16 @@ PATCH response is unchanged (base `transactionSchema`). Full behavior:
 [transactions-and-categorization.md](transactions-and-categorization.md)
 §Transaction detail.
 
+**Manual core-field edits over PATCH (2026-07-15).** `PATCH
+/api/transactions/[id]` additionally accepts optional `name` / `date` /
+`amount` (positive dollars string, like create) / `isIncome` — manual rows
+only, OWNER-only, via the same `dbUpdateManualTransactionFields` helper as
+the web Server Action. Stable codes: 409 `has_splits` when an amount edit
+hits a split row; non-manual/foreign rows 404. Manual fields apply before
+any metadata fields in the same request and a failure fails the whole PATCH.
+Spec: [transactions-and-categorization.md](transactions-and-categorization.md)
+§Manual transaction edits.
+
 ## API conventions (all `/api/*`)
 
 - Bearer or cookie auth → verified `user_id`. Zod-validated input. `{ error, code?,
