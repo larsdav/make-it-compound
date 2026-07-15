@@ -118,25 +118,46 @@ async function rasterizePdfFirstPage(
   const b64 = toBase64(pdfBytes);
 
   const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174";
-  const html = `<!doctype html><html><body style="margin:0">
-<canvas id="c"></canvas>
+  // Three hard-won rules in this page (2026-07-15, the "confident blank"
+  // incident — the model was sent an empty white screenshot and correctly
+  // answered isReceipt:false, which persisted as `unsupported`):
+  //  1. FAILURE MUST NOT PLANT #done. The old catch still appended the
+  //     marker, so a failed render screenshotted a blank page instead of
+  //     timing out — waitForSelector's timeout → API error → null →
+  //     `failed` (retryable) is the correct degrade.
+  //  2. The pdf.js WORKER is preloaded as a plain <script> tag (defines the
+  //     `pdfjsWorker` global that pdf.js's fake-worker path uses directly).
+  //     Never load it via fetch()/Worker(): the rendered page has an OPAQUE
+  //     origin, so fetch() of the CDN fails outright ("Failed to fetch" —
+  //     verified against the live endpoint) and cross-origin Worker()
+  //     construction is what failed intermittently in production. Classic
+  //     script tags are exempt from both restrictions.
+  //  3. Render up to 3 PAGES stacked (one canvas each, fullPage shot) —
+  //     multi-page email receipts put the items on page 1 and the
+  //     tax/tip/total summary on the LAST page; page 1 alone can't verify.
+  const html = `<!doctype html><html><body style="margin:0;background:#fff">
 <script src="${PDFJS}/pdf.min.js"></script>
+<script src="${PDFJS}/pdf.worker.min.js"></script>
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc = "${PDFJS}/pdf.worker.min.js";
 const raw = atob("${b64}");
 const arr = new Uint8Array(raw.length);
 for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-pdfjsLib.getDocument({ data: arr }).promise.then(async (pdf) => {
-  const page = await pdf.getPage(1);
-  const base = page.getViewport({ scale: 1 });
-  const vp = page.getViewport({ scale: 1600 / base.width });
-  const c = document.getElementById("c");
-  c.width = vp.width; c.height = vp.height;
-  await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
-  const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d);
-}).catch(() => {
-  const d = document.createElement("div"); d.id = "done"; d.dataset.failed = "1"; document.body.appendChild(d);
-});
+pdfjsLib.getDocument({ data: arr }).promise
+  .then(async (pdf) => {
+    const pages = Math.min(pdf.numPages, 3);
+    for (let i = 1; i <= pages; i++) {
+      const page = await pdf.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 1600 / base.width });
+      const c = document.createElement("canvas");
+      c.style.display = "block";
+      c.width = vp.width; c.height = vp.height;
+      document.body.appendChild(c);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+    }
+    const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d);
+  });
 </script></body></html>`;
 
   try {
@@ -148,7 +169,7 @@ pdfjsLib.getDocument({ data: arr }).promise.then(async (pdf) => {
         body: JSON.stringify({
           html,
           viewport: { width: 1600, height: 2200 },
-          waitForSelector: { selector: "#done", timeout: 20000 },
+          waitForSelector: { selector: "#done", timeout: 25000 },
           screenshotOptions: { fullPage: true },
         }),
       },
