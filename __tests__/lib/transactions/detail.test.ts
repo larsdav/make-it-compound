@@ -46,6 +46,14 @@ jest.mock("@/lib/billing/tier", () => ({
   resolvePlanTier: (...a: unknown[]) => mockTier(...a),
 }));
 
+// Account masks are encrypted at rest — the helper must route them through
+// decryptAccountMask (regression: the card rendered raw `enc:v1:…` on dev,
+// 2026-07-15). Identity-with-marker so the assertion can see the call.
+const mockDecryptMask = jest.fn((v: string) => `dec(${v})`);
+jest.mock("@/lib/encryption", () => ({
+  decryptAccountMask: (v: string) => mockDecryptMask(v),
+}));
+
 import { getTransactionDetail } from "@/lib/transactions/detail";
 
 /** Base transactions row the ledger returns for the main SELECT. */
@@ -129,7 +137,9 @@ describe("getTransactionDetail", () => {
     expect(d!.isRecurring).toBe(true);
     expect(d!.recurringStream).toBeNull();
     expect(seen.some((c) => c.sql.includes("recurring_streams"))).toBe(false);
-    expect(d!.account).toEqual({ id: ACCT, name: "Checking", mask: "1234", institutionName: "Chase" });
+    // Mask is decrypted, never the raw stored value (enc:v1:… regression).
+    expect(d!.account).toEqual({ id: ACCT, name: "Checking", mask: "dec(1234)", institutionName: "Chase" });
+    expect(mockDecryptMask).toHaveBeenCalledWith("1234");
   });
 
   it("plus tier: surfaces the stored stream", async () => {

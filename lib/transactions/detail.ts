@@ -36,6 +36,7 @@ import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } fro
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getRecurringMerchantBadges } from "@/lib/recurring";
 import { resolvePlanTier } from "@/lib/billing/tier";
+import { decryptAccountMask } from "@/lib/encryption";
 import { r2Url } from "@/lib/r2-public-url";
 import { logger } from "@/lib/log";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
@@ -98,7 +99,11 @@ async function resolveOwner(
   }
 }
 
-/** Account name/mask/institution for the detail card. Single PK lookup. */
+/** Account name/mask/institution for the detail card. Single PK lookup.
+ *  `mask` is encrypted at rest (field-level, lib/encryption.ts) — decrypt it
+ *  exactly like the accounts-lite cache does, or the card renders the raw
+ *  `enc:v1:…` ciphertext (the 2026-07-15 dev sighting). `decrypt` passes
+ *  legacy plaintext through and degrades to the stored value on failure. */
 async function loadAccount(
   env: CompoundEnv,
   accountId: string,
@@ -108,7 +113,12 @@ async function loadAccount(
     .bind(accountId)
     .first<{ id: string; name: string; mask: string | null; institution_name: string | null }>();
   if (!a) return null;
-  return { id: a.id, name: a.name, mask: a.mask, institutionName: a.institution_name };
+  return {
+    id: a.id,
+    name: a.name,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+    institutionName: a.institution_name,
+  };
 }
 
 /** Split breakdown with category names resolved from the v4 cache (which
