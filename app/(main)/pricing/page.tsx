@@ -98,6 +98,7 @@ const PLUS_EXTRAS = [
   "Precision bill tracking — exact due dates and amounts straight from your bank",
   "Automatic home value tracking, refreshed monthly",
   "Year-end tax summary export for your accountant",
+  "Tax receipts download — every receipt on a tax-relevant transaction, zipped for your CPA",
 ];
 
 const PRIVACY_POINTS = [

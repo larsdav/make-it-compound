@@ -237,6 +237,36 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
   }).nullable().optional(),
 });
 
+// ── Receipt inbox (0139) ─────────────────────────────────────────────────────
+// Capture-first receipts awaiting a user-confirmed transaction match.
+// GET /api/receipts/inbox; POST .../[id]/match {transactionId}; DELETE
+// .../[id] dismisses. Candidates are server-suggested (amount ±max($1,2%),
+// date ±3d) — matching is always an explicit user tap.
+
+export const receiptInboxItemSchema = z.object({
+  id:          z.string(),
+  filename:    z.string(),
+  contentType: z.string(),
+  createdAt:   z.string(),
+  /** Same status enum as attachment extraction; summary fields only. */
+  extraction: z.object({
+    status:     z.string(),
+    merchant:   z.string().nullable().optional(),
+    date:       z.string().nullable().optional(),
+    totalCents: z.number().nullable().optional(),
+  }).optional(),
+  candidates: z.array(z.object({
+    transactionId: z.string(),
+    date:          z.string(),
+    name:          z.string(),
+    amountCents:   z.number(),
+    accountId:     z.string(),
+  })),
+});
+export const receiptInboxResponseSchema = z.object({
+  receipts: z.array(receiptInboxItemSchema),
+});
+
 // ── Transfer pairs (suggested-transfer review) ──────────────────────────────
 //
 // Plaid sync + the heuristic pairing pass insert `transfer_pairs` rows as
@@ -2279,6 +2309,8 @@ export type PlaidLinkTokenResponse = z.infer<typeof plaidLinkTokenResponseSchema
 export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
 export type TransactionDetailResponse = z.infer<typeof transactionDetailResponseSchema>;
+export type ReceiptInboxItem     = z.infer<typeof receiptInboxItemSchema>;
+export type ReceiptInboxResponse = z.infer<typeof receiptInboxResponseSchema>;
 export type BucketTransactionRow          = z.infer<typeof bucketTransactionRowSchema>;
 export type BucketTransactionsResponse    = z.infer<typeof bucketTransactionsResponseSchema>;
 export type TransferPairLegResponse       = z.infer<typeof transferPairLegSchema>;

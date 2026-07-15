@@ -106,6 +106,7 @@ import type {
   ProgressResponse,
   GettingStartedResponse,
   RoundupResponse,
+  ReceiptInboxResponse,
 } from "@compound/shared";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
@@ -603,6 +604,62 @@ export const api = {
         method: "POST",
         body: body as Json,
       }),
+  },
+
+  /** Receipt inbox (migration 0139) — capture-first receipts uploaded with NO
+   *  transaction chosen; the server suggests up to 3 candidate matches
+   *  (amount within ±max($1,2%), date ±3 days) and the user confirms via
+   *  `match`. See app/api/receipts/inbox/route.ts + [inboxId]/route.ts +
+   *  [inboxId]/match/route.ts for the full contract. */
+  receiptInbox: {
+    list: () => request<ReceiptInboxResponse>("/api/receipts/inbox"),
+    /** Multipart `file` upload mirroring `transactions.uploadAttachment`'s RN
+     *  FormData pattern (field name "file"). 20 unmatched per household max
+     *  (409 `inbox_full`, user-ready `error` string). Returns the newly
+     *  created inbox row (extraction still pending server-side — the caller
+     *  should invalidate + poll the list like the detail screen's
+     *  attachment flow). */
+    upload: async (
+      uri: string,
+      mimeType: string,
+      filename: string,
+    ): Promise<{ ok: true; receipt: ReceiptInboxResponse["receipts"][number] }> => {
+      const token = await getAccessToken();
+      const form = new FormData();
+      form.append("file", { uri, name: filename, type: mimeType } as unknown as Blob);
+      const response = await fetch(`${BASE_URL}/api/receipts/inbox`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!response.ok) {
+        let body: { error?: string; code?: string } = {};
+        try { body = (await response.json()) as typeof body; } catch { /* non-JSON */ }
+        throw new ApiError(response.status, body.code ?? "unknown", body.error ?? `HTTP ${response.status}`);
+      }
+      return (await response.json()) as { ok: true; receipt: ReceiptInboxResponse["receipts"][number] };
+    },
+    /** Attach an inbox receipt to a transaction (usually one of the server's
+     *  candidates, but any household transaction id is accepted). Stable
+     *  error code: attachment_limit. */
+    match: (id: string, transactionId: string) =>
+      request<{ ok: true; attachmentId: string; transactionId: string }>(
+        `/api/receipts/inbox/${id}/match`,
+        { method: "POST", body: { transactionId } },
+      ),
+    /** Hard-deletes the R2 object + row — removes it from the inbox for good. */
+    dismiss: (id: string) =>
+      request<{ ok: true }>(`/api/receipts/inbox/${id}`, { method: "DELETE" }),
+    /** Authed source for one inbox receipt's bytes, shaped for RN <Image> /
+     *  expo-image's `source` prop — mirrors `transactions.attachmentSource`
+     *  (private-bucket route, requires a bearer token). */
+    source: async (id: string): Promise<{ uri: string; headers: Record<string, string> }> => {
+      const token = await getAccessToken();
+      return {
+        uri: `${BASE_URL}/api/receipts/inbox/${id}`,
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      };
+    },
   },
 
   categories: {

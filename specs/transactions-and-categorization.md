@@ -311,6 +311,38 @@ be confused.
   re-scan: `POST /api/attachments/[id]/extract` (images only, 10/hr/user,
   stable code `extract_unsupported`).
 
+### Receipt inbox (2026-07-15, migration 0139)
+- Capture-FIRST receipts: upload/photograph with no transaction chosen
+  (`POST /api/receipts/inbox`, same sniff→webp pipeline via
+  `prepareReceiptUpload` — the ONE upload path both routes share). The 0138
+  vision pass runs on it; `GET /api/receipts/inbox` returns the household's
+  unmatched receipts each with ≤3 server-suggested matches (expenses,
+  |amount| within ±max($1, 2%) of the extracted total, date ±3 days,
+  under the attachment cap). **Matching is always a user tap** —
+  `POST /api/receipts/inbox/[id]/match {transactionId}` (any household
+  transaction accepted, not just candidates) creates the
+  `transaction_attachments` row pointing at the SAME R2 object with the
+  extraction carried over; the inbox row flips to `matched` (kept, never
+  re-listed). Dismiss (`DELETE`) hard-deletes object + row. Caps: 20
+  unmatched/household (`inbox_full`), 20 uploads/hr/user.
+- Objects live under `receipts/<userId>/inbox/<id>.<ext>` — inside the
+  deletion sweep's existing prefix; rows cascade off profiles. Read path:
+  `GET /api/receipts/inbox/[id]` (streams, household-scoped — same rules as
+  `/api/attachments/[id]`).
+- Surfaces: web strip atop `/app/transactions`
+  (`ReceiptInboxStrip`) + list-row quick-attach (📎 in the expanded panel,
+  paperclip badge via `countAttachmentsForTransactions`); mobile
+  `ReceiptInboxCard` on the transactions screen with camera/library capture.
+
+### Tax receipts bundle (2026-07-15, Plus)
+- `GET /api/tax-summary/receipts?year=YYYY` — one store-only ZIP
+  ([lib/zip.ts](../lib/zip.ts)) of every attachment on the year's tax-line
+  transactions (same universe as the CPA CSV), entries named
+  `<date>_<merchant>_$<amount>[_n].<ext>`. Plus-gated like the CSV export
+  (402 `plus_required`); 404 `no_tax_receipts` when empty; bounded ≤200
+  files / ≤80 MB (413 `tax_receipts_too_large`). Audited as
+  `data_export.completed`.
+
 ### Manual transaction edits (2026-07-15)
 - The CORE fields of a manual row (`name`, `date`, `amount` + `isIncome`) are
   editable via `dbUpdateManualTransactionFields`

@@ -109,6 +109,10 @@ interface Props {
   /** Ledger-category→bucket links for the resolved method (migration 0098):
    *  category_id → bucket target id. */
   categoryLinks?: Record<string, string>;
+  /** Receipt-attachment counts (migration 0137) — transaction id → number of
+   *  attached receipts. Drives each row's 📎 badge. Plain object (not a Map)
+   *  so it survives the RSC → client-component serialization boundary. */
+  attachmentCounts?: Record<string, number>;
 }
 
 function fmt(cents: number) {
@@ -124,7 +128,7 @@ function formatDateHeader(iso: string) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberInfo = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberInfo = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCounts = {} }: Props) {
   const router = useRouter();
   // Evaluated on each render so "today" is never stale past midnight.
   const today = new Date().toISOString().split("T")[0]!;
@@ -552,6 +556,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       methodKey={methodKey}
                       methodLabel={methodLabel ?? null}
                       categoryLinks={categoryLinks}
+                      attachmentCount={attachmentCounts[t.id] ?? 0}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows
                       // can't be mutated by anyone but their owner —

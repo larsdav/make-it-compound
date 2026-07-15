@@ -108,6 +108,74 @@ export function attachmentR2Key(
   return `receipts/${uploaderId}/${transactionId}/${attachmentId}.${EXT[contentType]}`;
 }
 
+/** Receipt images: readable text needs more width than an avatar, but full
+ *  12MP camera frames are waste — scale-down to 1600px, quality 82. */
+const IMAGE_MAX_WIDTH = 1600;
+const IMAGE_QUALITY = 82;
+
+/**
+ * Shared upload pipeline for BOTH the per-transaction attachments route and
+ * the receipt-inbox route: magic-byte sniff → images re-encoded to webp via
+ * IMAGES (EXIF/GPS + active content stripped) → PDFs stored as sniffed.
+ * Returns null with a user-ready `error` when the file isn't acceptable.
+ */
+export async function prepareReceiptUpload(
+  env: CompoundEnv,
+  file: File,
+): Promise<
+  | { ok: true; bytes: ArrayBuffer | Uint8Array; contentType: "image/webp" | "application/pdf"; sizeBytes: number }
+  | { ok: false; error: string; code: "attachment_too_large" | "attachment_type" | "attachment_empty" | "processing_failed" }
+> {
+  if (file.size === 0) return { ok: false, error: "Empty file", code: "attachment_empty" };
+  if (file.size > ATTACHMENT_MAX_BYTES) {
+    return { ok: false, error: "File is too large (5 MB max).", code: "attachment_too_large" };
+  }
+  const original = new Uint8Array(await file.arrayBuffer());
+  const sniffed = sniffAttachmentType(original);
+  if (!sniffed) {
+    return { ok: false, error: "Only JPEG, PNG, WebP images and PDF files are supported", code: "attachment_type" };
+  }
+  if (sniffed === "application/pdf") {
+    return { ok: true, bytes: original, contentType: "application/pdf", sizeBytes: original.byteLength };
+  }
+  try {
+    const result = await env.IMAGES
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .input(new Blob([original as BlobPart]).stream() as any)
+      .transform({ width: IMAGE_MAX_WIDTH, fit: "scale-down" })
+      .output({ format: "image/webp", quality: IMAGE_QUALITY });
+    const bytes = await result.response().arrayBuffer();
+    return { ok: true, bytes, contentType: "image/webp", sizeBytes: bytes.byteLength };
+  } catch (err) {
+    log.error("images_transform_failed", { err });
+    return { ok: false, error: "Failed to process image", code: "processing_failed" };
+  }
+}
+
+/** Batched attachment counts for a page of transactions — one grouped query
+ *  (drives the list rows' paperclip badge). Empty input → empty map. */
+export async function countAttachmentsForTransactions(
+  env: CompoundEnv,
+  transactionIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (transactionIds.length === 0) return out;
+  // D1 bound-param headroom (~90) — chunk like the budget route does.
+  for (let i = 0; i < transactionIds.length; i += 80) {
+    const chunk = transactionIds.slice(i, i + 80);
+    const ph = chunk.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT transaction_id, COUNT(*) AS cnt FROM transaction_attachments
+         WHERE transaction_id IN (${ph}) GROUP BY transaction_id`,
+      )
+      .bind(...chunk)
+      .all<{ transaction_id: string; cnt: number }>();
+    for (const r of results ?? []) out.set(r.transaction_id, r.cnt);
+  }
+  return out;
+}
+
 export async function countAttachments(env: CompoundEnv, transactionId: string): Promise<number> {
   const row = await env.DB_CORE
     .prepare(`SELECT COUNT(*) AS cnt FROM transaction_attachments WHERE transaction_id = ?`)

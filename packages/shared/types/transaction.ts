@@ -10,6 +10,8 @@
 export type {
   TransactionResponse as Transaction,
   TransactionDetailResponse as TransactionDetail,
+  ReceiptInboxItem,
+  ReceiptInboxResponse,
   TransactionsResponse,
   BucketTransactionRow,
   BucketTransactionsResponse,

@@ -28,6 +28,15 @@ and total-verify — behavioral contract in
 Camera capture code + permissions ship dark pending the next NATIVE mobile
 build (version-gated in-app).
 
+**Round 3 shipped same day (0139):** Receipt Inbox (capture-first,
+server-suggested matches, user-confirmed), list-row quick-attach + paperclip
+badges, receipt metadata + extractions folded into the GDPR export
+(registry updated), and the Plus tax-receipts ZIP
+(`GET /api/tax-summary/receipts?year=` via the store-only
+[lib/zip.ts](../lib/zip.ts)). Contracts:
+[specs/transactions-and-categorization.md](../specs/transactions-and-categorization.md)
+§Receipt inbox + §Tax receipts bundle.
+
 Original plan follows.
 
 ## Why

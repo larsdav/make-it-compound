@@ -36,6 +36,7 @@ import { SuggestedTransfersCard } from "@/components/SuggestedTransfersCard";
 import { SmartSearchSection } from "@/components/transactions/SmartSearchSection";
 import { SmartSearchExampleChips } from "@/components/transactions/SmartSearchExampleChips";
 import { isSmartSearchEligible } from "@/components/transactions/smart-search";
+import { ReceiptInboxCard } from "@/components/transactions/ReceiptInboxCard";
 import {
   ActionSheet,
   BottomSheet,
@@ -704,6 +705,12 @@ export default function TransactionsScreen() {
       </View>
       </>
       )}
+
+      {/* Receipt inbox — capture-first receipts awaiting a confirmed
+          transaction match (migration 0139). Always mounted (its own compact
+          "Add receipt" row shows even with an empty inbox); sits above the
+          list, below the search/filter chips. */}
+      <ReceiptInboxCard />
 
       {/* List */}
       {txns.isLoading ? (

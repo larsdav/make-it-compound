@@ -28,6 +28,7 @@
  */
 
 import type { LogFields } from "@/lib/log";
+import { ensureSentryClient } from "@/lib/sentry-client";
 
 /**
  * Capture a handled client-side error.
@@ -49,13 +50,16 @@ export function logClientError(event: string, err: unknown, fields?: LogFields):
     // never let logging throw
   }
 
-  // Forward to Sentry as an Issue. Lazy dynamic import so this module stays
-  // cheap to import from hot paths and never drags the SDK into a bundle that
-  // doesn't already have it. Best-effort: if the SDK isn't present or init was
-  // a no-op (empty DSN), captureException simply does nothing.
+  // Forward to Sentry as an Issue. Routes through the shared lazy loader
+  // (lib/sentry-client.ts) so this module stays cheap to import from hot
+  // paths, never drags the SDK into an eager bundle, AND is guaranteed an
+  // init'd SDK — since the 2026-07-15 lazy-init change, marketing pages don't
+  // init at boot, so a raw import here would captureException into a dead
+  // client and silently drop the event. Best-effort: if the SDK can't load or
+  // init was a no-op (empty DSN), captureException simply does nothing.
   void (async () => {
     try {
-      const Sentry = await import("@sentry/nextjs").catch(() => null);
+      const Sentry = await ensureSentryClient();
       if (!Sentry || typeof Sentry.captureException !== "function") return;
 
       const { module: mod, ...rest } = (fields ?? {}) as { module?: unknown } & LogFields;

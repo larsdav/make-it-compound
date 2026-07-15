@@ -311,6 +311,8 @@ export type ResourceType =
   | "household"
   | "account"
   | "transaction"
+  | "receipt_inbox"
+  | "tax_receipts"
   | "budget"
   | "goal"
   | "debt"

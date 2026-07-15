@@ -235,6 +235,16 @@ when the field is absent (older server can't accept uploads). Spec:
 [transactions-and-categorization.md](transactions-and-categorization.md)
 §Receipt attachments.
 
+**Receipt inbox (0139).** REST-only like attachments:
+`GET/POST /api/receipts/inbox`, `GET/DELETE /api/receipts/inbox/[id]`,
+`POST /api/receipts/inbox/[id]/match`. Wire shape
+`receiptInboxResponseSchema` (candidates are server-suggested; the match is
+always an explicit user action). Stable codes: `inbox_full` (409) +
+the shared upload codes. The Plus tax bundle
+(`GET /api/tax-summary/receipts?year=` → zip; `no_tax_receipts`,
+`tax_receipts_too_large`) is web-first — mobile defers the download surface
+(binary zip; note in web-parity-gaps if demanded).
+
 **Receipt intelligence wire (0138).** Each attachment may carry an optional
 `extraction` object (status enum + merchant/date/total + items + derived
 `totalMatch`/`suggestedCategory`/`suggestedSplit`) — all additive-optional.

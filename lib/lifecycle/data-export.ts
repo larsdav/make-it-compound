@@ -75,6 +75,12 @@ export const TABLES: TableSpec[] = [
     columns: "id, account_id, category_id, date, amount_cents, merchant_name, name, pending, notes, created_at" },
   { table: "transaction_splits",          db: "core",   label: "transaction_splits",       filter: "user_id_eq",
     columns: "id, transaction_id, category_id, amount_cents, note, created_at" },
+  // Receipt metadata + the vision extraction (0137/0138). The FILES stay
+  // downloadable in-app via GET /api/attachments/[id] (this export is a
+  // single JSON/CSV document, not an archive); the extraction JSON carries
+  // everything the model read off each receipt.
+  { table: "transaction_attachments",     db: "core",   label: "receipt_attachments",      filter: "user_id_eq",
+    columns: "id, transaction_id, filename, content_type, size_bytes, extraction_status, extraction_json, created_at" },
   { table: "transaction_monthly_summary", db: "ledger", label: "transaction_summaries",    filter: "user_id_eq",
     columns: "user_id, month, category_key, txn_count, total_cents" },
   { table: "budgets",                     db: "core",   label: "budgets",                  filter: "user_id_eq",

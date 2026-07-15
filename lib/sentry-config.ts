@@ -98,8 +98,13 @@ export const sharedSentryOptions = {
   // traffic scales — one Issue group, but billed per event. Server-side the
   // export resolves fine, so this only matters for the client bundle. The rest
   // are third-party/extension/network noise the app can't act on.
+  // The pattern tolerates the CJS-interop call shape — the browser message is
+  // "(0 , _utils.isAbsoluteUrl) is not a function", paren included, so a bare
+  // /isAbsoluteUrl is not a function/ would never match it. Also load-bearing
+  // for the marketing lazy-load gate (instrumentation-client.ts pre-filters
+  // with these same patterns before fetching the SDK chunk).
   ignoreErrors: [
-    /isAbsoluteUrl is not a function/,
+    /isAbsoluteUrl\)? is not a function/,
     // Browser extension + injected-script noise.
     /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/,
     "Non-Error promise rejection captured",
@@ -120,8 +125,9 @@ export const sharedSentryOptions = {
   // Captures 100% of sessions where an error fires so you can see exactly
   // what the user was doing. 1% of clean sessions for baseline UX review.
   // NOTE (2026-07-10): the replay INTEGRATION only mounts on portal routes
-  // (/app, /coach, /admin, /auth — see instrumentation-client.ts), so these
-  // rates never spend replay quota on anonymous marketing traffic.
+  // (/app, /coach, /admin, /auth — see lib/sentry-client.ts, the lazy
+  // loader that owns browser init since 2026-07-15), so these rates never
+  // spend replay quota on anonymous marketing traffic.
   replaysOnErrorSampleRate: 1.0,
   replaysSessionSampleRate: 0.01,
 

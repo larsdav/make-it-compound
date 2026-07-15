@@ -12,7 +12,13 @@
 import { logClientError } from "@/lib/log-client";
 
 const mockCapture = jest.fn();
+// logClientError routes through lib/sentry-client's ensureSentryClient, which
+// dynamic-imports the SDK and calls init() before handing it back — the mock
+// must provide init (and replayIntegration for product-surface paths) or the
+// loader resolves null and capture is skipped.
 jest.mock("@sentry/nextjs", () => ({
+  init: jest.fn(),
+  replayIntegration: jest.fn(() => ({ name: "Replay" })),
   captureException: (...args: unknown[]) => mockCapture(...args),
 }));
 

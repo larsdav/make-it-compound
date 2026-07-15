@@ -34,6 +34,9 @@ export const queryKeys = {
     /** GET /api/transactions/transfer-pairs — suggested pairs awaiting review. */
     transferPairs: ["transactions", "transfer-pairs"] as const,
   },
+  /** GET /api/receipts/inbox — capture-first receipts awaiting a
+   *  user-confirmed transaction match (migration 0139). */
+  receiptInbox: ["receipt-inbox"] as const,
   goals: {
     all: ["goals"] as const,
     detail: (id: string) => ["goals", id] as const,

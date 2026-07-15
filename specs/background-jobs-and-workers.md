@@ -814,11 +814,20 @@ runs off the request path so user requests never block.
 
 - **"item not found" dead-letters** are skipped, not retried — orphaned Items from
   a failed initial link. See [plaid-integration.md](plaid-integration.md).
-- **Client-side Sentry is live** — `instrumentation-client.ts` calls
-  `Sentry.init(sharedSentryOptions)` (browser bundle is separate from the worker
-  bundle, so no OpenNext esbuild conflict). Empty `NEXT_PUBLIC_SENTRY_DSN` makes
-  it a no-op; `app/global-error.tsx` + per-segment `error.tsx` digests remain a
-  fallback surface.
+- **Client-side Sentry is live but LAZY (2026-07-15)** — the browser SDK
+  (~170 KB gzip, previously the largest chunk on every marketing page) loads
+  only via the dynamic-import loader `lib/sentry-client.ts`, the sole
+  browser-side `Sentry.init` site (browser bundle is separate from the worker
+  bundle, so no OpenNext esbuild conflict). Product surfaces
+  (`/app|/coach|/admin|/auth`) load + init at boot, with Session Replay;
+  marketing pages fetch nothing until the first non-`ignoreErrors` window
+  error / unhandled rejection (buffered, captured post-init) or a router
+  transition into a product surface. Handled errors (`lib/log-client.ts`)
+  route through the same loader so `captureException` never runs against an
+  un-init'd SDK. A new eager `import * from "@sentry/nextjs"` in client code
+  is a review defect. Empty `NEXT_PUBLIC_SENTRY_DSN` short-circuits
+  everything; `app/global-error.tsx` + per-segment `error.tsx` digests remain
+  a fallback surface. Pinned by `__tests__/lib/sentry-client-lazy.test.ts`.
 - **The 0xC0000409 prod deploy crash** during static gen is transient memory
   pressure — retry once with a clean `.open-next` (CLAUDE.md).
 

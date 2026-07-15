@@ -25,6 +25,12 @@ import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/varia
 import { recordRecentCategory } from "@/lib/ui/category-sort";
 import { logClientError } from "@/lib/log-client";
 
+/** Mirrors ATTACHMENT_MAX_BYTES in lib/transactions/attachments.ts. Duplicated
+ *  (not imported) so this client bundle never pulls in the server-only
+ *  R2/D1 attachments module — same pattern as AttachmentsCard. The server
+ *  remains the sole enforcement point; this only avoids a wasted round trip. */
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
 interface Category {
   id: string;
   name: string;
@@ -103,6 +109,9 @@ interface Props {
    *  category_id → bucket target id. Fuels the chip's "Always put <category>
    *  in <bucket>" offer and the category-change auto-assign toast copy. */
   categoryLinks?: Record<string, string>;
+  /** Receipt-attachment count (migration 0137) — drives the 📎 badge next to
+   *  the pending/recurring badges. 0/undefined renders nothing. */
+  attachmentCount?: number;
 }
 
 function fmt(cents: number) {
@@ -134,7 +143,7 @@ export function ownerInitials(name: string): string {
   return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, owner, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, owner, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCount = 0 }: Props) {
   // Household members may now edit each other's transaction METADATA (category,
   // note, split, one-off) — the server authorizes household-wide. The `owner`
   // chip still shows whose row it is; it no longer locks editing. Only delete
@@ -154,6 +163,13 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const [splits, setSplits] = useState<SplitInput[]>(() => makeSplitRows(t.amount_cents));
   const [splitSaving, setSplitSaving] = useState(false);
   const [unsplitConfirmOpen, setUnsplitConfirmOpen] = useState(false);
+
+  // Quick-attach: a receipt uploaded straight from the row's expanded panel
+  // (no need to open the full detail page). Same REST route + upload
+  // pipeline as AttachmentsCard; this row doesn't track the resulting
+  // attachment list, so a successful upload just refreshes the page (which
+  // recomputes attachmentCount server-side).
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   const cat = allCategories.find(c => c.id === categoryId) ?? (t.categories as Category | null);
   const acct = t.accounts as { name: string; mask: string | null } | null;
@@ -405,6 +421,31 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     router.refresh();
   }
 
+  async function handleQuickAttach(file: File) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      toast.error("File is too large (5 MB max).");
+      return;
+    }
+    setUploadingAttachment(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`/api/transactions/${t.id}/attachments`, { method: "POST", body: fd });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(body?.error ?? "Couldn't upload the receipt. Please try again.");
+        return;
+      }
+      toast.success("Receipt attached — scan starts automatically");
+      router.refresh();
+    } catch (e) {
+      logClientError("transactions.quick_attach_failed", e, { module: "transactions.row" });
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setUploadingAttachment(false);
+    }
+  }
+
   const splitTotal = splits.reduce((s, r) => s + Math.round(parseFloat(r.amount || "0") * 100), 0);
   const txnCents = Math.abs(t.amount_cents);
   const splitDiff = splitTotal - txnCents;
@@ -473,6 +514,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
+            {attachmentCount > 0 && (
+              <span
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
+                title="Receipts attached"
+              >
+                📎{attachmentCount > 1 ? ` ${attachmentCount}` : ""}
+              </span>
+            )}
             {methodKey && (methodBucket || methodBucketOptions.length > 0) && (
               <MethodBucketChip
                 transactionId={t.id}
@@ -706,6 +755,30 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     </svg>
                     {excludedFromRate ? "Count this in my budget again" : "Mark as a one-off"}
                   </button>
+                )}
+                {!readOnly && (
+                  <label
+                    onClick={(e) => e.stopPropagation()}
+                    className={`flex items-center gap-1.5 text-xs transition-colors ${
+                      uploadingAttachment
+                        ? "text-gray-400 dark:text-ink-50/40 cursor-not-allowed"
+                        : "text-gray-500 dark:text-ink-50/65 hover:text-brand-green dark:hover:text-mint cursor-pointer"
+                    }`}
+                  >
+                    {uploadingAttachment ? "Uploading…" : "📎 Attach receipt"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      className="hidden"
+                      disabled={uploadingAttachment}
+                      aria-label="Attach a receipt"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void handleQuickAttach(file);
+                      }}
+                    />
+                  </label>
                 )}
                 <Link
                   href={`/app/transactions/${t.id}`}

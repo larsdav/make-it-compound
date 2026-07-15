@@ -17,6 +17,7 @@ import Alert from "@/components/ui/Alert";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import SmartSearchResults from "./SmartSearchResults";
+import ReceiptInboxStrip from "./ReceiptInboxStrip";
 import ActionsMenu from "./ActionsMenu";
 import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
@@ -28,6 +29,7 @@ import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-co
 import { resolveTransactionMappings, listAssignableBuckets } from "@/lib/budget-methods/mapping";
 import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import { countAttachmentsForTransactions } from "@/lib/transactions/attachments";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -326,6 +328,10 @@ export default async function TransactionsPage({
   // is nulled on split, so the row would otherwise look uncategorized.
   type RawSplit = { transaction_id: string; category_id: string | null; amount_cents: number; note: string | null };
   const pageTxnIds = txnsBase.map((t) => t.id);
+  // Batched receipt-attachment counts for the page's rows — drives each
+  // row's 📎 badge. Best-effort: a failure just means no badges this render,
+  // never a page error (mirrors the other .catch(() => …) fallbacks above).
+  const attachmentCountsPromise = countAttachmentsForTransactions(env, pageTxnIds).catch(() => new Map<string, number>());
   const splitsPromise = (async () => {
     const byTxn: Record<string, TxnSplit[]> = {};
     if (pageTxnIds.length === 0) return byTxn;
@@ -377,15 +383,19 @@ export default async function TransactionsPage({
     pageMethod === "fifty_thirty_twenty" ||
     pageMethod === "custom" ||
     pageMethod === "envelope";
-  const [splitsByTxn, mappings, bucketsAndLinks] = await Promise.all([
+  const [splitsByTxn, mappings, bucketsAndLinks, attachmentCounts] = await Promise.all([
     splitsPromise,
     isMappingMethod
       ? resolveTransactionMappings(env, methodCtx.budgetOwnerId, pageTxnIds, pageMethod)
           .catch(() => new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>())
       : Promise.resolve(new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>()),
     bucketsAndLinksPromise,
+    attachmentCountsPromise,
   ]);
   const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
+  // Plain object so it serializes cleanly across the RSC boundary into the
+  // client TransactionList (a Map isn't a valid prop value).
+  const attachmentCountsObj = Object.fromEntries(attachmentCounts);
 
   const methodBuckets: Record<string, string> = {};
   // Current assignment TARGET ids (what the chip's picker preselects) and
@@ -611,6 +621,12 @@ export default async function TransactionsPage({
         activeTo={to ?? ""}
       />
 
+      {/* Receipt inbox — capture-first receipts awaiting a transaction
+          match. Self-contained (fetches its own data); renders nothing
+          during its own initial load, then either the empty-state "Add
+          receipt" row or the full card. See the component doc comment. */}
+      <ReceiptInboxStrip />
+
       {/* Smart (AI) search — always rendered; idle state is example chips,
           not gated on `q` (see the component doc comment). Sits outside
           AttentionStack on purpose, see the comment above attentionItems. */}
@@ -634,6 +650,7 @@ export default async function TransactionsPage({
             currentUserId={userId}
             memberInfo={memberInfo}
             suggestedTransferIds={new Set()}
+            attachmentCounts={attachmentCountsObj}
           />
           <Card bordered className="mt-4">
             {rangeIsArchived ? (
@@ -699,6 +716,7 @@ export default async function TransactionsPage({
             methodKey={isMappingMethod ? pageMethod : null}
             methodLabel={methodLabel}
             categoryLinks={categoryLinks}
+            attachmentCounts={attachmentCountsObj}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native

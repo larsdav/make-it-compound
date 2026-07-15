@@ -106,18 +106,23 @@ export async function runReceiptExtraction(
     r2Key: string;
     contentType: string;
     uploaderId: string;
+    /** Equals uploaderId for inbox receipts (no transaction yet). */
     txnOwnerId: string;
     /** Active picker categories (names offered to the model). */
     categories: CategoryLite[];
+    /** Which store the status/extraction persist to. Default: attachments.
+     *  Fixed identifiers, never interpolated user input. */
+    table?: "transaction_attachments" | "receipt_inbox";
   },
 ): Promise<ExtractionStatus> {
   const { attachmentId } = args;
+  const table = args.table ?? "transaction_attachments";
   const setStatus = async (status: ExtractionStatus, json?: ReceiptExtraction) => {
     await env.DB_CORE
-      .prepare(`UPDATE transaction_attachments SET extraction_status = ?, extraction_json = ? WHERE id = ?`)
+      .prepare(`UPDATE ${table} SET extraction_status = ?, extraction_json = ? WHERE id = ?`)
       .bind(status, json ? JSON.stringify(json) : null, attachmentId)
       .run()
-      .catch((err) => log.error("extract_status_write_failed", { attachmentId, err }));
+      .catch((err) => log.error("extract_status_write_failed", { attachmentId, table, err }));
     return status;
   };
 

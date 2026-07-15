@@ -28,14 +28,13 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { requirePrivateR2, type R2SplitEnv } from "@/lib/r2-private";
 import {
-  ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_PER_TXN,
   attachmentR2Key,
   countAttachments,
   insertAttachment,
   listAttachments,
+  prepareReceiptUpload,
   sanitizeFilename,
-  sniffAttachmentType,
 } from "@/lib/transactions/attachments";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
@@ -45,11 +44,6 @@ import { logger } from "@/lib/log";
 const log = logger.child({ module: "api.transactions.attachments" });
 
 const idSchema = z.string().uuid();
-
-/** Receipt images: readable text needs more width than an avatar, but full
- *  12MP camera frames are waste — scale-down to 1600px, quality 82. */
-const IMAGE_MAX_WIDTH = 1600;
-const IMAGE_QUALITY = 82;
 
 export async function POST(
   req: NextRequest,
@@ -90,32 +84,13 @@ export async function POST(
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) return badRequest("Missing 'file' field");
-  if (file.size === 0)         return badRequest("Empty file");
-  if (file.size > ATTACHMENT_MAX_BYTES) {
-    return apiError(413, "File is too large (5 MB max).", { code: "attachment_too_large" });
-  }
 
-  const original = new Uint8Array(await file.arrayBuffer());
-  const sniffed = sniffAttachmentType(original);
-  if (!sniffed) return badRequest("Only JPEG, PNG, WebP images and PDF files are supported");
-
-  // Images: re-encode to webp (EXIF/GPS + any active content dropped).
-  // PDFs: stored as sniffed.
-  let stored: { bytes: ArrayBuffer | Uint8Array; contentType: "image/webp" | "application/pdf" };
-  if (sniffed === "application/pdf") {
-    stored = { bytes: original, contentType: "application/pdf" };
-  } else {
-    try {
-      const result = await env.IMAGES
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .input(new Blob([original as BlobPart]).stream() as any)
-        .transform({ width: IMAGE_MAX_WIDTH, fit: "scale-down" })
-        .output({ format: "image/webp", quality: IMAGE_QUALITY });
-      stored = { bytes: await result.response().arrayBuffer(), contentType: "image/webp" };
-    } catch (err) {
-      log.error("images_transform_failed", { userId: user.id, transactionId: id, err });
-      return serverError("Failed to process image");
-    }
+  // Shared sniff → webp/PDF pipeline (same path as the receipt inbox).
+  const stored = await prepareReceiptUpload(env, file);
+  if (!stored.ok) {
+    if (stored.code === "attachment_too_large") return apiError(413, stored.error, { code: stored.code });
+    if (stored.code === "processing_failed")    return serverError(stored.error);
+    return badRequest(stored.error);
   }
 
   const attachmentId = crypto.randomUUID();
@@ -132,8 +107,7 @@ export async function POST(
       r2Key: key,
       filename: sanitizeFilename(file.name || "receipt"),
       contentType: stored.contentType,
-      sizeBytes:
-        stored.bytes instanceof Uint8Array ? stored.bytes.byteLength : stored.bytes.byteLength,
+      sizeBytes: stored.sizeBytes,
       extractionStatus: initialStatus,
     });
   } catch (err) {

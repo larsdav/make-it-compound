@@ -695,6 +695,27 @@ CREATE TABLE IF NOT EXISTS transaction_attachments (
 CREATE INDEX IF NOT EXISTS idx_txn_attachments_txn  ON transaction_attachments(transaction_id);
 CREATE INDEX IF NOT EXISTS idx_txn_attachments_user ON transaction_attachments(user_id);
 
+-- ── receipt_inbox (migration 0139) ──────────────────────────────────────────
+-- Capture-first receipts awaiting a transaction match; objects under
+-- receipts/<userId>/inbox/. Matched rows point at the transaction_attachments
+-- row created from them; dismissed rows are hard-deleted at dismiss time.
+CREATE TABLE IF NOT EXISTS receipt_inbox (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  r2_key            TEXT NOT NULL,
+  filename          TEXT NOT NULL,
+  content_type      TEXT NOT NULL,
+  size_bytes        INTEGER NOT NULL,
+  extraction_status TEXT,
+  extraction_json   TEXT,
+  status            TEXT NOT NULL DEFAULT 'unmatched'
+                      CHECK (status IN ('unmatched','matched','dismissed')),
+  matched_attachment_id TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_receipt_inbox_user_status
+  ON receipt_inbox(user_id, status, created_at DESC);
+
 -- ── plaid_items ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS plaid_items (
   id                     TEXT PRIMARY KEY,

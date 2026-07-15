@@ -289,7 +289,8 @@
       "Bash(git -C /run/media/merlinsstaff/F/make-it-compound diff --stat -- \"app/\\(app\\)/app/transactions/[id]/\")",
       "Bash(node -e \"JSON.parse\\(require\\('fs'\\).readFileSync\\('mobile/app.json','utf8'\\)\\); console.log\\('app.json valid'\\)\")",
       "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export4)",
-      "Bash(git commit -m 'Receipt intelligence: one vision pass powers splits, categories, and verification \\(0138\\) *)"
+      "Bash(git commit -m 'Receipt intelligence: one vision pass powers splits, categories, and verification \\(0138\\) *)",
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export5)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
