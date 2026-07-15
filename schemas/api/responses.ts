@@ -111,6 +111,89 @@ export const transactionsResponseSchema = z.object({
   nextCursor:   z.string().nullable(),
 });
 
+/** GET /api/transactions/[id] — the single-transaction DETAIL shape
+ *  (2026-07-15), assembled by lib/transactions/detail.ts and shared by the
+ *  web `/app/transactions/[id]` page and mobile's detail screen. Every field
+ *  beyond the base row is additive + optional/nullable by contract: each is
+ *  a best-effort enrichment the server may omit, and an older mobile build
+ *  must keep parsing. Internal ids (merchant_entity_id etc.) stay server-side. */
+export const transactionDetailResponseSchema = transactionSchema.extend({
+  /** Plaid Enrich's cleaned merchant name; `name` (base schema) stays the
+   *  raw bank-statement descriptor — the detail page shows both. */
+  merchantNameNormalized: z.string().nullable().optional(),
+  /** How the category was decided — drives the "why is it categorized this
+   *  way" line. Same enum as the DB CHECK on transactions.category_source. */
+  categorySource: z.enum(["system", "rule", "pfc", "ai", "user"]).nullable().optional(),
+  aiConfidence:   z.enum(["high", "medium", "low"]).nullable().optional(),
+  account: z.object({
+    id:              z.string(),
+    name:            z.string(),
+    mask:            z.string().nullable(),
+    institutionName: z.string().nullable(),
+  }).nullable().optional(),
+  /** Resolved category (includes archived — id→name resolution contract). */
+  category: z.object({
+    id:    z.string(),
+    name:  z.string(),
+    icon:  z.string().nullable(),
+    color: z.string().nullable(),
+  }).nullable().optional(),
+  /** Split breakdown; non-empty ⇒ the parent's categoryId is null. */
+  splits: z.array(z.object({
+    id:           z.string(),
+    categoryId:   z.string().nullable(),
+    categoryName: z.string().nullable(),
+    categoryIcon: z.string().nullable(),
+    amountCents:  z.number(),
+    note:         z.string().nullable(),
+  })).optional(),
+  /** This row is one leg of a detected account-to-account transfer.
+   *  `counterpart` is null when the other leg is missing/deleted. */
+  transferPair: z.object({
+    id:        z.string(),
+    status:    z.enum(["confirmed", "suggested"]),
+    direction: z.enum(["out", "in"]),
+    counterpart: z.object({
+      id:          z.string(),
+      date:        z.string(),
+      name:        z.string(),
+      amountCents: z.number(),
+      accountName: z.string().nullable(),
+    }).nullable(),
+  }).nullable().optional(),
+  /** Heuristic recurring-merchant badge (all tiers — same set as the list). */
+  isRecurring: z.boolean().optional(),
+  /** Stored Plaid recurring stream (Plus only — base builds never see it;
+   *  the server tier-gates the lookup, mirroring the bills read path). */
+  recurringStream: z.object({
+    frequency:          z.string(),
+    averageAmountCents: z.number(),
+    lastAmountCents:    z.number(),
+    nextDate:           z.string().nullable(),
+    lastDate:           z.string().nullable(),
+    status:             z.string(),
+    streamType:         z.enum(["outflow", "inflow"]),
+  }).nullable().optional(),
+  /** Same-merchant rollup over the trailing `windowMonths`, household-scoped.
+   *  Null when the merchant is unidentifiable or this is its only row. */
+  merchantHistory: z.object({
+    merchantLabel: z.string(),
+    windowMonths:  z.number(),
+    /** Row count in the window (includes this transaction). */
+    count:         z.number(),
+    /** Sum of positive (outflow) amounts in the window. */
+    spendCents:    z.number(),
+    firstDate:     z.string().nullable(),
+    /** Most recent other rows from this merchant, newest first. */
+    recent: z.array(z.object({
+      id:          z.string(),
+      date:        z.string(),
+      amountCents: z.number(),
+      pending:     z.boolean(),
+    })),
+  }).nullable().optional(),
+});
+
 // ── Transfer pairs (suggested-transfer review) ──────────────────────────────
 //
 // Plaid sync + the heuristic pairing pass insert `transfer_pairs` rows as
@@ -2152,6 +2235,7 @@ export type AccountsResponse       = z.infer<typeof accountsResponseSchema>;
 export type PlaidLinkTokenResponse = z.infer<typeof plaidLinkTokenResponseSchema>;
 export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
+export type TransactionDetailResponse = z.infer<typeof transactionDetailResponseSchema>;
 export type BucketTransactionRow          = z.infer<typeof bucketTransactionRowSchema>;
 export type BucketTransactionsResponse    = z.infer<typeof bucketTransactionsResponseSchema>;
 export type TransferPairLegResponse       = z.infer<typeof transferPairLegSchema>;

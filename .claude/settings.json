@@ -239,7 +239,12 @@
       "Bash(curl -s -X POST -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -H 'Content-Type: application/json' --data '{\"query\":\"how do I cancel my subscription?\"}' https://makeitcompound.com/api/search/answer)",
       "Bash(git commit --no-verify -m 'One search: de-brand the smart panel into the single search experience *)",
       "Bash(git commit --no-verify -m 'OmniSearch: fix quick-links to real routes \\(no /app/debts or /app/net-worth\\) *)",
-      "Bash(git commit --no-verify -m 'Smart search: visible no-matches state instead of vanishing *)"
+      "Bash(git commit --no-verify -m 'Smart search: visible no-matches state instead of vanishing *)",
+      "Bash(xargs -I{} grep -l \"getTransactionDetail\" {})",
+      "Bash(grep -i \"transactions\\\\[id\\\\]\\\\|transactions/\\\\${\")",
+      "Bash(tee /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/tsc-out.txt)",
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export)",
+      "Bash(git commit -m 'Transaction detail page: one shared read behind web, REST, and mobile *)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

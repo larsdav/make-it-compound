@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   updateTransactionCategory,
@@ -706,6 +707,13 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     {excludedFromRate ? "Count this in my budget again" : "Mark as a one-off"}
                   </button>
                 )}
+                <Link
+                  href={`/app/transactions/${t.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-xs text-brand-green dark:text-mint hover:underline"
+                >
+                  View full details →
+                </Link>
               </div>
               {onDelete && (
                 <button

@@ -1,8 +1,13 @@
 /**
  * /api/transactions/[id]
  *
- *   GET    — fetch a single transaction (household-scoped read; a sibling
- *            member's row carries `owner` for the attribution chip)
+ *   GET    — fetch the single-transaction DETAIL payload (household-scoped
+ *            read; a sibling member's row carries `owner` for the
+ *            attribution chip). Assembled by the shared
+ *            lib/transactions/detail.ts helper — the same read the web
+ *            /app/transactions/[id] page renders — and shaped by
+ *            transactionDetailResponseSchema (all enrichments additive +
+ *            optional, so older mobile builds keep parsing).
  *   PATCH  — update category and/or note. Body: { categoryId?, notes?,
  *            excludedFromRate?, createRule? }. `createRule: true` with a
  *            real categoryId additionally learns a household category_rule
@@ -120,29 +125,13 @@ export async function GET(
   // Household-scoped read: a member can open a sibling's transaction detail
   // (the list shows it). The write paths below gate per-field (metadata edits
   // allowed household-wide; delete owner-only via the client `owner` check).
-  const scope = await getHouseholdReadScope(user.id, env);
-  const sc = householdScopeSql(scope, "user_id");
-  const row = await ledgerForUser(user.id, env)
-    .prepare(
-      `SELECT ${TXN_COLUMNS}
-       FROM transactions
-       WHERE id = ? AND ${sc.whereClause} LIMIT 1`,
-    )
-    .bind(id, ...sc.binds)
-    .first<TransactionRow>();
-
-  if (!row) return notFound("Transaction not found");
+  const { getTransactionDetail } = await import("@/lib/transactions/detail");
+  const body = await getTransactionDetail(env, user.id, id);
+  if (!body) return notFound("Transaction not found");
 
   // Method bucket (parity with the list route): the detail screen's manual
   // bucket picker needs the current assignment. Mapping rows persist under
   // the budget OWNER's user_id (Gap 2). Best-effort — never fails the GET.
-  const body = serialize(row);
-
-  // Household attribution (parity with the list route): a sibling member's row
-  // carries `owner` so the client renders the chip + gates the delete button.
-  if (row.user_id !== user.id) {
-    body.owner = await resolveOwner(row.user_id, env);
-  }
   try {
     const { getMethodPageContext, framedMethod } = await import("@/lib/budget-methods/page-context");
     const methodCtx = await getMethodPageContext(env, user.id);

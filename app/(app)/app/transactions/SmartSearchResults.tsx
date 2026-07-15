@@ -32,6 +32,10 @@
  *    mirroring lib/search/txn-query-intent.ts's own patterns) and re-runs
  *    the search via the same URL hand-off.
  *
+ * Each result row (2026-07-15) is a Link to /app/transactions/[id] — the
+ * single-transaction detail page — so a hit is a destination, not just a
+ * preview; cmd/ctrl-click opens it in a new tab like any other link.
+ *
  * Strictly an enhancement throughout: any fetch failure renders nothing
  * (idle/loading states are the only guaranteed UI) and the keyword results
  * below always stand alone.
@@ -39,6 +43,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { TransactionSearchResponse, TransactionSearchResult } from "@/schemas/api/responses";
 import Card from "@/components/ui/Card";
@@ -147,27 +152,33 @@ interface SearchState {
 
 function ResultRow({ t }: { t: TransactionSearchResult }) {
   return (
-    <li className="px-5 py-2.5 flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
-          {t.merchantName ?? t.name}
-        </p>
-        <p className="text-xs text-gray-400 dark:text-ink-50/50">
-          {t.date}
-          {t.category ? ` · ${t.category.name}` : ""}
-        </p>
-      </div>
-      {t.bucketOrCategory && (
-        <span
-          className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80 shrink-0 max-w-[10rem] truncate"
-          title={t.budgetMethod ? `${BUDGET_METHOD_INFO[t.budgetMethod].name} · ${t.bucketOrCategory}` : t.bucketOrCategory}
-        >
-          {t.bucketOrCategory}
+    <li>
+      <Link
+        href={`/app/transactions/${t.id}`}
+        className="px-5 py-2.5 flex items-center gap-3 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
+            {t.merchantName ?? t.name}
+          </p>
+          <p className="text-xs text-gray-400 dark:text-ink-50/50">
+            {t.date}
+            {t.category ? ` · ${t.category.name}` : ""}
+          </p>
+        </div>
+        {t.bucketOrCategory && (
+          <span
+            className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80 shrink-0 max-w-[10rem] truncate"
+            title={t.budgetMethod ? `${BUDGET_METHOD_INFO[t.budgetMethod].name} · ${t.bucketOrCategory}` : t.bucketOrCategory}
+          >
+            {t.bucketOrCategory}
+          </span>
+        )}
+        <span className={`text-sm font-semibold shrink-0 ${t.amountCents < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-brand-black dark:text-ink-50"}`}>
+          {t.amountCents < 0 ? "+" : ""}{fmt(t.amountCents)}
         </span>
-      )}
-      <span className={`text-sm font-semibold shrink-0 ${t.amountCents < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-brand-black dark:text-ink-50"}`}>
-        {t.amountCents < 0 ? "+" : ""}{fmt(t.amountCents)}
-      </span>
+        <span className="text-gray-300 dark:text-ink-50/40 shrink-0" aria-hidden="true">›</span>
+      </Link>
     </li>
   );
 }

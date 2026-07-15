@@ -6,10 +6,13 @@ import * as Haptics from "expo-haptics";
 import {
   calcPercentUsed,
   currentMonthKey,
+  formatCurrency,
+  formatDate,
   monthLabel,
   parseApiDate,
   type Category,
   type Transaction,
+  type TransactionDetail,
 } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
@@ -51,6 +54,40 @@ function formatFullDate(t: Transaction): string {
     ? null
     : new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(created);
   return timeStr ? `${dateStr} at ${timeStr}` : dateStr;
+}
+
+/** Source-aware caption for the category card (2026-07-15 detail widen).
+ *  `source`/`confidence` are optional wire fields — undefined/null falls
+ *  back to the original two-state copy so an older server payload renders
+ *  identically to before. */
+function categoryCaption(hasCategory: boolean, source?: string | null, confidence?: string | null): string {
+  switch (source) {
+    case "user":
+      return "Set by you";
+    case "rule":
+      return "Applied automatically by your rule";
+    case "ai":
+      return `Categorized by AI${confidence ? ` (${confidence} confidence)` : ""}`;
+    case "pfc":
+      return "Suggested from your bank's data";
+    case "system":
+      return "Set automatically";
+    default:
+      return hasCategory ? "Manually categorized" : "Not categorized yet";
+  }
+}
+
+/** Recurring-stream cadence → plain-English label (informational only, no
+ *  advice/hype copy per the project-wide AI/notification rule). */
+const FREQUENCY_LABELS: Record<string, string> = {
+  WEEKLY: "weekly",
+  BIWEEKLY: "every 2 weeks",
+  SEMI_MONTHLY: "twice a month",
+  MONTHLY: "monthly",
+  ANNUALLY: "yearly",
+};
+function frequencyLabel(frequency: string): string {
+  return FREQUENCY_LABELS[frequency] ?? "on a regular schedule";
 }
 
 export default function TransactionDetailScreen() {
@@ -98,8 +135,8 @@ export default function TransactionDetailScreen() {
       api.transactions.update(id, patch),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: detailKey });
-      const previous = queryClient.getQueryData<Transaction>(detailKey);
-      queryClient.setQueryData<Transaction>(detailKey, (old) =>
+      const previous = queryClient.getQueryData<TransactionDetail>(detailKey);
+      queryClient.setQueryData<TransactionDetail>(detailKey, (old) =>
         old
           ? {
               ...old,
@@ -179,6 +216,10 @@ export default function TransactionDetailScreen() {
   const t = txnQuery.data;
   const category = t.categoryId ? catById.get(t.categoryId) : undefined;
   const account = (accountsQuery.data?.accounts ?? []).find((a) => a.id === t.accountId);
+  const hasSplits = (t.splits?.length ?? 0) > 0;
+  // Plaid Enrich's cleaned merchant name wins for display when present; the
+  // raw bank descriptor (`t.name`) still shows below it when it differs.
+  const displayName = t.merchantNameNormalized ?? t.merchantName ?? t.name;
   const budgetRow = (budgetQuery.data?.budgets ?? []).find((b) => b.categoryId === t.categoryId);
   const budgetPct =
     budgetRow && budgetRow.amountCents + budgetRow.rolloverCents > 0 && t.amountCents > 0
@@ -197,45 +238,66 @@ export default function TransactionDetailScreen() {
           </View>
           <CurrencyDisplay amountCents={-t.amountCents} size="display" colorCoded showSign={t.amountCents < 0} />
           <Text className="mt-2 text-center font-sans text-xl font-semibold text-foreground">
-            {t.merchantName ?? t.name}
+            {displayName}
           </Text>
+          {/* Best-effort merchant cleanup can differ from the raw bank line —
+              show both when they disagree so the statement match is obvious. */}
+          {t.name !== displayName ? (
+            <Text className="mt-0.5 text-center font-sans text-xs text-muted-foreground">
+              On your statement: “{t.name}”
+            </Text>
+          ) : null}
           <Text className="mt-1 font-sans text-sm text-muted-foreground">{formatFullDate(t)}</Text>
         </View>
 
-        {/* Account */}
+        {/* Account — the server-resolved account (name/mask/institution) wins;
+            fall back to the accounts-list lookup for an older server. */}
         <Card style={{ marginBottom: 12 }}>
           <Text className="font-sans text-xs text-muted-foreground">Account</Text>
           <Text className="mt-1 font-sans text-base text-foreground">
-            {account
-              ? `${account.institutionName ?? account.name}${account.mask ? ` ••${account.mask}` : ""}`
-              : "—"}
+            {t.account
+              ? `${t.account.institutionName ?? t.account.name}${t.account.mask ? ` ••${t.account.mask}` : ""}`
+              : account
+                ? `${account.institutionName ?? account.name}${account.mask ? ` ••${account.mask}` : ""}`
+                : "—"}
           </Text>
         </Card>
 
-        {/* Category */}
+        {/* Category — hidden Change control when this transaction is split;
+            the parent category is null by design and the split rows below
+            carry the real breakdown. */}
         <Card style={{ marginBottom: 12 }}>
           <Text className="font-sans text-xs text-muted-foreground">Category</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Change category"
-            onPress={() => setPickerOpen(true)}
-            className="mt-2 flex-row items-center justify-between active:opacity-70"
-            style={{ minHeight: MIN_TOUCH_TARGET }}
-          >
-            <View className="flex-row items-center gap-2">
-              <Text className="text-xl">{category?.icon ?? "💳"}</Text>
-              <Badge
-                label={category?.name ?? "Uncategorized"}
-                variant={category ? "info" : "warning"}
-                size="md"
-              />
+          {hasSplits ? (
+            <View className="mt-2 flex-row items-center gap-2">
+              <Text className="text-xl">💳</Text>
+              <Badge label="Split across categories" variant="info" size="md" />
             </View>
-            <Text className="font-sans text-sm font-semibold text-primary">Change</Text>
-          </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Change category"
+              onPress={() => setPickerOpen(true)}
+              className="mt-2 flex-row items-center justify-between active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET }}
+            >
+              <View className="flex-row items-center gap-2">
+                <Text className="text-xl">{category?.icon ?? "💳"}</Text>
+                <Badge
+                  label={category?.name ?? "Uncategorized"}
+                  variant={category ? "info" : "warning"}
+                  size="md"
+                />
+              </View>
+              <Text className="font-sans text-sm font-semibold text-primary">Change</Text>
+            </Pressable>
+          )}
           <Text className="mt-2 font-sans text-xs text-muted-foreground">
-            {category ? "Manually categorized" : "Not categorized yet"}
+            {hasSplits
+              ? "This transaction is split; its category comes from the split rows."
+              : categoryCaption(!!category, t.categorySource, t.aiConfidence)}
           </Text>
-          {category ? (
+          {!hasSplits && category ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Always use ${category.name} for ${t.merchantName ?? t.name}`}
@@ -289,6 +351,120 @@ export default function TransactionDetailScreen() {
             {(noteDraft ?? t.notes ?? "").length}/{NOTE_LIMIT}
           </Text>
         </Card>
+
+        {/* Splits — a non-empty list means the parent categoryId is null by
+            design (handled above in the Category card). */}
+        {hasSplits ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="mb-2 font-sans text-xs text-muted-foreground">Split across categories</Text>
+            <View className="gap-3">
+              {(t.splits ?? []).map((s) => (
+                <View key={s.id}>
+                  <View className="flex-row items-center justify-between">
+                    <View className="mr-2 flex-1 flex-row items-center gap-2">
+                      <Text className="text-lg">{s.categoryIcon ?? "💳"}</Text>
+                      <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={1}>
+                        {s.categoryName ?? "Uncategorized"}
+                      </Text>
+                    </View>
+                    <CurrencyDisplay amountCents={-s.amountCents} size="sm" />
+                  </View>
+                  {s.note ? (
+                    <Text className="mt-0.5 font-sans text-xs text-muted-foreground">{s.note}</Text>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Transfer pairing — this row is one leg of a detected account-to-
+            account transfer. The counterpart is a live link when it's still
+            around (it may have been deleted). */}
+        {t.transferPair ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-sm font-semibold text-foreground">
+              {t.transferPair.status === "confirmed" ? "Transfer between your accounts" : "Looks like a transfer"}
+            </Text>
+            <Text className="mt-1 font-sans text-sm text-muted-foreground">
+              {t.transferPair.direction === "out"
+                ? "Money moved out of this account."
+                : "Money moved into this account."}
+            </Text>
+            {t.transferPair.counterpart ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View the other leg of this transfer"
+                onPress={() => router.push(`/(app)/transactions/${t.transferPair!.counterpart!.id}`)}
+                className="mt-2 flex-row items-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="flex-1 font-sans text-sm font-medium text-primary">
+                  Other leg: {t.transferPair.counterpart.name}
+                  {t.transferPair.counterpart.accountName ? ` · ${t.transferPair.counterpart.accountName}` : ""}
+                  {" · "}
+                  {formatDate(t.transferPair.counterpart.date, "short")}
+                </Text>
+              </Pressable>
+            ) : null}
+          </Card>
+        ) : null}
+
+        {/* Recurring — the stored Plaid stream (Plus only) wins with real
+            cadence/amount/next-date; everyone else gets the plain heuristic
+            badge. Copy is factual only — no advice/hype (project rule). */}
+        {t.recurringStream ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-sm font-semibold text-foreground">
+              ↻ Recurring {t.recurringStream.streamType === "inflow" ? "income" : "charge"}
+            </Text>
+            <Text className="mt-1 font-sans text-sm text-muted-foreground">
+              Usually about {formatCurrency(t.recurringStream.averageAmountCents)}{" "}
+              {frequencyLabel(t.recurringStream.frequency)}
+            </Text>
+            {t.recurringStream.nextDate ? (
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                Next expected: {formatDate(t.recurringStream.nextDate, "medium")}
+              </Text>
+            ) : null}
+          </Card>
+        ) : t.isRecurring ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-sm text-foreground">↻ This merchant charges you regularly.</Text>
+          </Card>
+        ) : null}
+
+        {/* Merchant history — same-merchant rollup over the trailing window,
+            household-scoped. Absent for a merchant with no other rows. */}
+        {t.merchantHistory ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-sm font-semibold text-foreground">
+              History with {t.merchantHistory.merchantLabel}
+            </Text>
+            <Text className="mt-1 font-sans text-xs text-muted-foreground">
+              {t.merchantHistory.count} transactions in the last {t.merchantHistory.windowMonths} months ·{" "}
+              {formatCurrency(t.merchantHistory.spendCents)} total
+            </Text>
+            <View className="mt-3 gap-1">
+              {t.merchantHistory.recent.slice(0, 5).map((r) => (
+                <Pressable
+                  key={r.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View transaction from ${formatDate(r.date, "short")}`}
+                  onPress={() => router.push(`/(app)/transactions/${r.id}`)}
+                  className="flex-row items-center justify-between active:opacity-70"
+                  style={{ minHeight: MIN_TOUCH_TARGET }}
+                >
+                  <View className="flex-row items-center gap-2">
+                    <Text className="font-sans text-sm text-foreground">{formatDate(r.date, "short")}</Text>
+                    {r.pending ? <Badge label="Pending" variant="warning" /> : null}
+                  </View>
+                  <CurrencyDisplay amountCents={-r.amountCents} size="sm" />
+                </Pressable>
+              ))}
+            </View>
+          </Card>
+        ) : null}
 
         {/* Budget impact — hidden for one-offs, which don't count against the
             category envelope. */}

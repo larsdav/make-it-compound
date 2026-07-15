@@ -9,6 +9,7 @@
 
 export type {
   TransactionResponse as Transaction,
+  TransactionDetailResponse as TransactionDetail,
   TransactionsResponse,
   BucketTransactionRow,
   BucketTransactionsResponse,

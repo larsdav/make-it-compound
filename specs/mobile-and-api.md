@@ -211,6 +211,19 @@ edit the other's rows (splits too, on web). **Delete stays owner-only** —
 only on the caller's own manual rows). Solo users collapse to `user_id = self`
 with no `owner`. Edits are audited under the actor (caller).
 
+**Transaction detail payload (2026-07-15).** `GET /api/transactions/[id]`
+returns the widened `transactionDetailResponseSchema` — the base row plus
+`merchantNameNormalized`, `categorySource`/`aiConfidence`, `account`,
+`category`, `splits`, `transferPair` (+counterpart), `isRecurring`,
+`recurringStream` (Plus-gated server-side), and `merchantHistory` — assembled
+by the shared `lib/transactions/detail.ts` helper that ALSO renders the web
+`/app/transactions/[id]` page, so the surfaces can't drift. Every new field is
+additive + `.optional()`/nullable by contract (older app builds keep parsing);
+each is a best-effort enrichment the server may omit on lookup failure. The
+PATCH response is unchanged (base `transactionSchema`). Full behavior:
+[transactions-and-categorization.md](transactions-and-categorization.md)
+§Transaction detail.
+
 ## API conventions (all `/api/*`)
 
 - Bearer or cookie auth → verified `user_id`. Zod-validated input. `{ error, code?,

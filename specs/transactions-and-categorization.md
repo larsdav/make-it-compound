@@ -223,6 +223,41 @@ be confused.
 - Text search via FTS5; **semantic** search via `bge-base-en-v1.5` + Vectorize
   (user-isolated filter mandatory — see [ai-features.md](ai-features.md)).
 
+### Transaction detail (2026-07-15)
+- One transaction's full story lives at **`/app/transactions/[id]`** (web) and
+  the mobile detail screen, both fed by the SAME shared read —
+  `getTransactionDetail` in [lib/transactions/detail.ts](../lib/transactions/detail.ts)
+  — which also backs `GET /api/transactions/[id]`
+  (`transactionDetailResponseSchema`). The two clients can't drift because
+  there is exactly one assembly point.
+- Beyond the list-row fields it exposes: the RAW bank descriptor (`name`) next
+  to the cleaned merchant name; **how the category was decided**
+  (`category_source` + `ai_confidence` — "Set by you" / rule / AI-with-
+  confidence / bank-suggested); account name+mask+institution; the split
+  breakdown; **transfer-pair membership** with a link to the counterpart leg
+  (confirmed beats suggested; rejected never shows); recurring status; and a
+  **12-month same-merchant history** (count, spend total, recent rows —
+  household-scoped, keyed on the indexed `merchant_entity_id` when present,
+  normalized-name fallback; omitted when the merchant is unidentifiable or
+  this is its only row).
+- **Recurring is tier-split:** the heuristic badge (`isRecurring`, same set as
+  the list) is all-tiers; the stored Plaid stream card (`recurringStream` —
+  frequency / average / next expected date) is **Plus-gated server-side**
+  (`resolvePlanTier`), mirroring the bills read path so a downgrade's stale
+  streams never surface as authoritative dates.
+- **Every enrichment is best-effort and additive-optional** on the wire: a
+  section lookup failure logs and omits the section (never fails the read),
+  and an older mobile build parses fine and renders less. Internal identifiers
+  (`merchant_entity_id`, `counterparty_entity_id`, `plaid_transaction_id`)
+  are never exposed.
+- Household rules match the list: read + metadata edits household-wide, delete
+  owner-only (own manual rows). Row lookups outside the household 404
+  indistinguishably from missing rows.
+- Entry points: smart-search result rows, the transactions-list expanded panel
+  ("View full details"), merchant-history rows, and transfer counterpart links
+  all navigate here — it is the stable deep-link target for a single
+  transaction.
+
 ### Import (CSV / QFX / OFX)
 - `app/(app)/app/transactions/CsvImport.tsx` accepts CSV (papaparse, manual
   column mapping, "negative = income" heuristic) and OFX/QFX (`lib/import/ofx.ts`,
@@ -273,7 +308,9 @@ be confused.
 - `lib/dashboard-agg-cache.ts` — KV-cached dashboard cash-flow + prev-3-month
   aggregates (`dash-cf:`/`dash-prevagg:` keys); busted via
   `invalidateRecurringCaches`
-- `lib/transactions/` — transaction logic, splits, `transferExclusionClause`
+- `lib/transactions/` — transaction logic, splits, `transferExclusionClause`;
+  `detail.ts` — the shared single-transaction detail assembly behind the web
+  `[id]` page and `GET /api/transactions/[id]` (2026-07-15)
 - `lib/transfers/` — transfer pairing (0038)
 - `lib/onboarding/default-category-rules.ts` — default rule seed
 - `app/api/transactions/*`, `app/api/categories/*`, `app/api/transaction-links/*`
@@ -282,3 +319,7 @@ be confused.
 
 - `__tests__/` transaction/category/splits suites (jest); `slug.test.ts` for coach
   slug is unrelated
+- `__tests__/lib/transactions/detail.test.ts` — detail-assembly contract: null
+  on missing/out-of-household rows, Plus-gated stream lookup (base never
+  queries `recurring_streams`), merchant-history presence/omission +
+  entity-id-first matching, transfer-pair direction

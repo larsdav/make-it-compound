@@ -91,6 +91,7 @@ import type {
   SessionNotesResponse,
   SpendingInsightsResponse,
   Transaction,
+  TransactionDetail,
   TransactionsResponse,
   BucketTransactionsResponse,
   TransferPairsResponse,
@@ -455,7 +456,12 @@ export const api = {
       notes?: string;
       isIncome?: boolean;
     }) => request<{ id: string }>("/api/transactions", { method: "POST", body: body as Json }),
-    get: (id: string) => request<Transaction>(`/api/transactions/${id}`),
+    /** GET detail — widened beyond the list row (2026-07-15): merchant
+     *  normalization, category source/confidence, resolved account/category,
+     *  splits, transfer-pair membership, recurring badge/stream, and
+     *  same-merchant history. Every added field is optional — an older
+     *  server response still parses as a plain Transaction. */
+    get: (id: string) => request<TransactionDetail>(`/api/transactions/${id}`),
     update: (id: string, patch: TransactionPatch) =>
       request<{ transaction: Transaction }>(`/api/transactions/${id}`, {
         method: "PATCH",
