@@ -95,7 +95,7 @@ export async function POST(
 
   const attachmentId = crypto.randomUUID();
   const key = attachmentR2Key(user.id, id, attachmentId, stored.contentType);
-  const initialStatus = stored.contentType === "application/pdf" ? "unsupported" : "pending";
+  const initialStatus = "pending"; // images AND digital PDFs (text-layer path) both scan now
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },

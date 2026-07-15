@@ -48,8 +48,10 @@ export async function POST(
   const scope = await getHouseholdReadScope(user.id, env);
   if (!scope.userIds.includes(row.user_id)) return notFound("Attachment not found");
 
-  if (!row.content_type.startsWith("image/")) {
-    return apiError(400, "Only image receipts can be scanned.", { code: "extract_unsupported" });
+  // Images AND PDFs are both scannable (2026-07-15b: digital PDFs go
+  // through the text-layer path; scanned PDFs come back `unsupported`).
+  if (!row.content_type.startsWith("image/") && row.content_type !== "application/pdf") {
+    return apiError(400, "This file type can't be scanned.", { code: "extract_unsupported" });
   }
 
   const txn = await ledgerForUser(user.id, env)

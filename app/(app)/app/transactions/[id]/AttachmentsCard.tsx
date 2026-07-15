@@ -249,12 +249,28 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     router.refresh();
   }
 
-  // Image attachments the user can (re)scan: a failed pass, or a pre-feature
-  // upload with no extraction field at all. skipped_opt_out and unsupported
-  // deliberately render nothing extra.
+  // Attachments the user can (re)scan: a failed pass, a pre-feature upload
+  // with no extraction field, or an unsupported PDF (digital PDFs read via
+  // the text-layer path since 2026-07-15b — pre-existing rows were stamped
+  // unsupported without trying it). skipped_opt_out renders nothing
+  // (respect the opt-out silently).
   const scannable = attachments.filter(
-    (a) => a.contentType.startsWith("image/") && (!a.extraction || a.extraction.status === "failed"),
+    (a) =>
+      (a.contentType.startsWith("image/") && (!a.extraction || a.extraction.status === "failed")) ||
+      (a.contentType === "application/pdf" &&
+        (!a.extraction || a.extraction.status === "failed" || a.extraction.status === "unsupported")),
   );
+
+  // `unsupported` was silently invisible at launch and the very first real
+  // upload (a PDF) read as "nothing happened" — say why instead. Since the
+  // 2026-07-15b text-layer path, an unsupported PDF specifically means a
+  // SCANNED pdf with no selectable text (digital PDFs extract fine).
+  const unsupportedPdfCount = attachments.filter(
+    (a) => a.extraction?.status === "unsupported" && a.contentType === "application/pdf",
+  ).length;
+  const nonReceiptImageCount = attachments.filter(
+    (a) => a.extraction?.status === "unsupported" && a.contentType.startsWith("image/"),
+  ).length;
 
   const doneAttachments = attachments.filter(
     (a): a is AttachmentItem & { extraction: Extraction } => a.extraction?.status === "done",
@@ -394,6 +410,20 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
         <p className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
           <Spinner className="w-3.5 h-3.5 animate-spin text-brand-green dark:text-mint" />
           Reading receipt…
+        </p>
+      )}
+
+      {/* Unscannable states — say why nothing was read, never leave silence. */}
+      {unsupportedPdfCount > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          This PDF looks like a scan without selectable text, so it couldn&rsquo;t be read —
+          a photo of the receipt works for automatic reading.
+        </p>
+      )}
+      {nonReceiptImageCount > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          {nonReceiptImageCount === 1 ? "One image" : "Some images"} didn&rsquo;t look like a
+          receipt, so no details were read.
         </p>
       )}
 

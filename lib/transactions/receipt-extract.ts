@@ -47,6 +47,11 @@ export const RECEIPT_VISION_MODELS = [
   "@cf/meta/llama-3.2-11b-vision-instruct",
 ] as const;
 
+/** Digital-PDF path (2026-07-15b): the pdf's TEXT layer goes to a cheap text
+ *  model — same JSON contract, no vision needed. Same model family as
+ *  transaction auto-categorization. */
+export const RECEIPT_TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+
 /** Model output, zod-clamped. Money is integer CENTS everywhere. */
 const extractionSchema = z.object({
   isReceipt: z.boolean(),
@@ -127,7 +132,8 @@ export async function runReceiptExtraction(
   };
 
   try {
-    if (!args.contentType.startsWith("image/")) return await setStatus("unsupported");
+    const isPdf = args.contentType === "application/pdf";
+    if (!args.contentType.startsWith("image/") && !isPdf) return await setStatus("unsupported");
 
     // Opt-out: both parties' data feeds the prompt (uploader's image, the
     // owner's ledger row context downstream) — either flag skips.
@@ -148,6 +154,24 @@ export async function runReceiptExtraction(
       .slice(0, 50)
       .map((c) => c.name);
 
+    // PDFs (2026-07-15b): DIGITAL PDFs (emailed receipts/invoices) carry a
+    // text layer — extract it directly (unpdf, edge-safe pdf.js build) and
+    // run the CHEAP TEXT model instead of vision: faster and more accurate
+    // than OCR'ing a render. Scanned-image PDFs (no meaningful text layer)
+    // stay `unsupported` — the UI says so and suggests a photo.
+    let pdfText: string | null = null;
+    if (isPdf) {
+      try {
+        const { extractText } = await import("unpdf");
+        const { text } = await extractText(bytes, { mergePages: true });
+        const merged = (typeof text === "string" ? text : (text as string[]).join("\n")).trim();
+        pdfText = merged.length >= 40 ? merged.slice(0, 8000) : null;
+      } catch (err) {
+        log.warn("pdf_text_extract_failed", { attachmentId, err });
+      }
+      if (!pdfText) return await setStatus("unsupported");
+    }
+
     const parsed = await withAiBudget<ReceiptExtraction | null>(
       env,
       "receipt-extract",
@@ -155,14 +179,54 @@ export async function runReceiptExtraction(
         // workers-types lags the vision-model input shapes (same situation as
         // the reranker in lib/ai/embeddings.ts) — cast the run signature.
         const ai = env.AI as unknown as {
-          run: (model: string, input: Record<string, unknown>) => Promise<{ response?: unknown }>;
+          run: (
+            model: string,
+            input: Record<string, unknown>,
+            opts?: Record<string, unknown>,
+          ) => Promise<{ response?: unknown }>;
         };
+        // Route through AI Gateway for observability (cache disabled — every
+        // receipt is unique, but the calls still show in the gateway
+        // dashboard tagged feature=receipt-extract).
+        const { aiRunGatewayOpts } = await import("@/lib/ai/gateway");
+        const gw = aiRunGatewayOpts("receipt-extract", 0);
+
+        const tryParse = (raw: unknown): ReceiptExtraction | null => {
+          const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (!jsonMatch) return null;
+          try {
+            const candidate = extractionSchema.safeParse(JSON.parse(jsonMatch[0]));
+            return candidate.success ? candidate.data : null;
+          } catch {
+            return null;
+          }
+        };
+
+        if (pdfText) {
+          // Text path — one cheap text model, two attempts.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await ai.run(RECEIPT_TEXT_MODEL, {
+                prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}`,
+                max_tokens: 1500,
+                temperature: 0,
+              }, gw);
+              const parsedText = tryParse(res?.response);
+              if (parsedText) return parsedText;
+            } catch (err) {
+              log.warn("receipt_text_attempt_failed", { attachmentId, attempt, err });
+              break;
+            }
+          }
+          return null;
+        }
+
         const prompt = buildPrompt(categoryNames);
         const image = Array.from(bytes);
-
-        // Reliability ladder: each model gets up to 2 attempts (a vision
-        // model occasionally returns truncated/riffed JSON at temp 0 — one
-        // retry recovers most of those); an unknown-model error (older
+        // Vision reliability ladder: each model gets up to 2 attempts (a
+        // vision model occasionally returns truncated/riffed JSON at temp 0 —
+        // one retry recovers most of those); an unknown-model error (older
         // account catalog) falls through to the next candidate immediately.
         for (const model of RECEIPT_VISION_MODELS) {
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -172,13 +236,9 @@ export async function runReceiptExtraction(
                 image,
                 max_tokens: 1500,
                 temperature: 0,
-              });
-              const raw = res?.response;
-              const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
-              const jsonMatch = text.match(/\{[\s\S]*\}/);
-              if (!jsonMatch) continue;
-              const candidate = extractionSchema.safeParse(JSON.parse(jsonMatch[0]));
-              if (candidate.success) return candidate.data;
+              }, gw);
+              const candidate = tryParse(res?.response);
+              if (candidate) return candidate;
             } catch (err) {
               log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
               break; // model-level error (unknown model / input shape) — next candidate

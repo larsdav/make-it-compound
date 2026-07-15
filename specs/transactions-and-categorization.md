@@ -293,8 +293,12 @@ be confused.
   UPLOADER-prefixed, so a member's uploads onto a sibling's rows are erased
   with the uploader's account (and become unreadable to the sibling then —
   accepted v1 semantics). Audited as `attachment.add`/`attachment.delete`.
-- **Receipt intelligence (0138):** one vision pass per uploaded receipt
-  IMAGE (fired via `waitUntil` after the 201; PDFs `unsupported`) stores a
+- **Receipt intelligence (0138):** one extraction pass per uploaded receipt
+  (fired via `waitUntil` after the 201) stores a zod-clamped result. Images
+  go through the vision ladder; **digital PDFs (2026-07-15b) extract their
+  TEXT layer (`unpdf`) and run the cheap text model** — scanned PDFs with no
+  meaningful text layer land `unsupported` (the UI says so and suggests a
+  photo; unsupported PDFs stay re-scannable). Each pass stores a
   zod-clamped extraction (merchant/date/total/line items with category
   guesses against the ACTIVE picker list) on the attachment row; status
   `pending|done|failed|skipped_opt_out|unsupported` (NULL = pre-0138 →
