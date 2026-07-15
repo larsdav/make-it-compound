@@ -26,7 +26,7 @@ import {
   findMatchCandidates,
   type InboxRow,
 } from "@/lib/transactions/receipt-inbox";
-import { runReceiptExtraction, parseStoredExtraction } from "@/lib/transactions/receipt-extract";
+import { dispatchReceiptExtraction, parseStoredExtraction } from "@/lib/transactions/receipt-extract";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
@@ -133,20 +133,18 @@ export async function POST(req: NextRequest) {
   });
 
   if (initialStatus === "pending") {
-    waitUntil(
-      (async () => {
-        const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-        await runReceiptExtraction(env, {
-          attachmentId: inboxId,
-          r2Key: key,
-          contentType: stored.contentType,
-          uploaderId: user.id,
-          txnOwnerId: user.id,
-          categories: cats,
-          table: "receipt_inbox",
-        });
-      })().catch((err) => log.warn("inbox_extract_dispatch_failed", { inboxId, err })),
-    );
+    // Dispatch to the CONSUMER worker (2026-07-15d) — see the attachments
+    // route; awaits only the handoff ACK.
+    const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
+    await dispatchReceiptExtraction(env, {
+      attachmentId: inboxId,
+      r2Key: key,
+      contentType: stored.contentType,
+      uploaderId: user.id,
+      txnOwnerId: user.id,
+      categories: cats,
+      table: "receipt_inbox",
+    });
   }
 
   return NextResponse.json(

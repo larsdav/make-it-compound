@@ -128,22 +128,20 @@ export async function POST(
   // the client shows the attachment immediately and picks the extraction up
   // on its next detail refetch. Opt-out/budget checks live inside the runner.
   if (initialStatus === "pending") {
-    const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
+    const { dispatchReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
     const { pickerCategories, getCategoriesForScope } = await import("@/lib/categories-cache");
-    const { waitUntil } = await import("@/lib/cf-context");
-    waitUntil(
-      (async () => {
-        const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-        await runReceiptExtraction(env, {
-          attachmentId,
-          r2Key: key,
-          contentType: stored.contentType,
-          uploaderId: user.id,
-          txnOwnerId: txn.user_id,
-          categories: cats,
-        });
-      })().catch((err) => log.warn("receipt_extract_dispatch_failed", { attachmentId, err })),
-    );
+    // Dispatch to the CONSUMER worker (2026-07-15d): OpenNext route handlers
+    // cannot reliably run post-response work, so the ladder executes there.
+    // This awaits only the ~100ms handoff ACK.
+    const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
+    await dispatchReceiptExtraction(env, {
+      attachmentId,
+      r2Key: key,
+      contentType: stored.contentType,
+      uploaderId: user.id,
+      txnOwnerId: txn.user_id,
+      categories: cats,
+    });
   }
 
   // 201 maps status-only (extraction is at most `pending` this instant);

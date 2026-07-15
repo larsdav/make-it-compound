@@ -17,7 +17,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope } from "@/lib/household";
 import { getAttachmentRow, listAttachments } from "@/lib/transactions/attachments";
-import { runReceiptExtraction, buildAttachmentWire } from "@/lib/transactions/receipt-extract";
+import { dispatchReceiptExtraction, buildAttachmentWire } from "@/lib/transactions/receipt-extract";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { rateLimit } from "@/lib/rate-limit";
 import { apiError, unauthorized, badRequest, notFound, rateLimited } from "@/lib/api-error";
@@ -71,17 +71,14 @@ export async function POST(
     .prepare(`UPDATE transaction_attachments SET extraction_status = 'pending' WHERE id = ?`)
     .bind(attachmentId)
     .run();
-  const { waitUntil } = await import("@/lib/cf-context");
-  waitUntil(
-    runReceiptExtraction(env, {
-      attachmentId,
-      r2Key: row.r2_key,
-      contentType: row.content_type,
-      uploaderId: user.id,
-      txnOwnerId: txn.user_id,
-      categories: active,
-    }),
-  );
+  await dispatchReceiptExtraction(env, {
+    attachmentId,
+    r2Key: row.r2_key,
+    contentType: row.content_type,
+    uploaderId: user.id,
+    txnOwnerId: txn.user_id,
+    categories: active,
+  });
 
   const metas = await listAttachments(env, row.transaction_id);
   const meta = metas.find((m) => m.id === attachmentId);

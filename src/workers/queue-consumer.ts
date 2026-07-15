@@ -372,6 +372,9 @@ const consumerWorker = {
     if (request.method === "POST" && url.pathname === "/__extract-pdf-text") {
       return handleExtractPdfText(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/__run-receipt-extract") {
+      return handleRunReceiptExtract(request, env, ctx, url);
+    }
     if (request.method === "POST" && url.pathname === "/__sentry-forward") {
       return handleSentryForward(request, env);
     }
@@ -2183,6 +2186,52 @@ async function handleWsUpgrade(
     console.warn("ws_upgrade_do_unavailable", err);
     return new Response("hub unavailable, retry", { status: 503, headers: { "Retry-After": "3" } });
   }
+}
+
+/**
+ * Receipt-extraction executor (2026-07-15d) — the main worker's OpenNext
+ * route handlers can't reliably keep post-response work alive, so it
+ * DISPATCHES here (lib/transactions/receipt-extract.ts
+ * dispatchReceiptExtraction) and THIS worker runs the full ladder under a
+ * dependable ctx.waitUntil. Auth: x-jobs-secret. Responds 202 immediately.
+ * CONSUMER_WORKER_URL isn't a var on this worker, so the PDF text hop
+ * self-targets via the request origin.
+ */
+async function handleRunReceiptExtract(
+  request: Request,
+  env: ConsumerEnv,
+  ctx: ExecutionContext,
+  url: URL,
+): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
+    return new Response(null, { status: 404 });
+  }
+  const body = await request.json().catch(() => null) as {
+    attachmentId?: string; r2Key?: string; contentType?: string;
+    uploaderId?: string; txnOwnerId?: string;
+    categories?: { id: string; name: string; icon: string; color: string; is_income: boolean }[];
+    table?: "transaction_attachments" | "receipt_inbox";
+  } | null;
+  if (!body?.attachmentId || !body.r2Key?.startsWith("receipts/") || !body.contentType || !body.uploaderId || !body.txnOwnerId) {
+    return new Response("bad body", { status: 400 });
+  }
+  const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
+  const envWithSelf = Object.assign(Object.create(Object.getPrototypeOf(env) ?? Object.prototype), env, {
+    CONSUMER_WORKER_URL: url.origin,
+  }) as typeof env;
+  ctx.waitUntil(
+    runReceiptExtraction(envWithSelf as unknown as Parameters<typeof runReceiptExtraction>[0], {
+      attachmentId: body.attachmentId,
+      r2Key: body.r2Key,
+      contentType: body.contentType,
+      uploaderId: body.uploaderId,
+      txnOwnerId: body.txnOwnerId,
+      categories: body.categories ?? [],
+      table: body.table ?? "transaction_attachments",
+    }).catch((err) => console.error("run_receipt_extract_failed", err)),
+  );
+  return new Response(JSON.stringify({ ok: true }), { status: 202, headers: { "Content-Type": "application/json" } });
 }
 
 /**

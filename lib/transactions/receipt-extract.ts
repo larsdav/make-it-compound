@@ -482,6 +482,56 @@ export function itemsSumPlausible(extraction: ReceiptExtraction): boolean {
   return sum >= total * 0.25 && sum <= total * 1.35;
 }
 
+/**
+ * Dispatch an extraction to the CONSUMER worker (2026-07-15d). The main
+ * worker's OpenNext route handlers cannot reliably keep post-response work
+ * alive (`waitUntil` extractions never ran — zero gateway calls), so the
+ * ladder executes on the consumer, a plain Worker whose ctx.waitUntil is
+ * dependable. This call only ACKs the handoff (~100ms) — await it inline.
+ * Dispatch failure marks the row `failed` (re-scannable), never `pending`.
+ */
+export async function dispatchReceiptExtraction(
+  env: CompoundEnv,
+  args: {
+    attachmentId: string;
+    r2Key: string;
+    contentType: string;
+    uploaderId: string;
+    txnOwnerId: string;
+    categories: CategoryLite[];
+    table?: "transaction_attachments" | "receipt_inbox";
+  },
+): Promise<void> {
+  const consumerUrl = (env as unknown as { CONSUMER_WORKER_URL?: string }).CONSUMER_WORKER_URL;
+  const secret = (env as unknown as { JOBS_TRIGGER_SECRET?: string }).JOBS_TRIGGER_SECRET;
+  const table = args.table ?? "transaction_attachments";
+  const markFailed = () =>
+    env.DB_CORE
+      .prepare(`UPDATE ${table} SET extraction_status = 'failed' WHERE id = ?`)
+      .bind(args.attachmentId)
+      .run()
+      .catch(() => {});
+  if (!consumerUrl || !secret) {
+    log.warn("receipt_dispatch_unconfigured", { attachmentId: args.attachmentId });
+    await markFailed();
+    return;
+  }
+  try {
+    const res = await fetch(`${consumerUrl}/__run-receipt-extract`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-jobs-secret": secret },
+      body: JSON.stringify(args),
+    });
+    if (!res.ok) {
+      log.warn("receipt_dispatch_failed", { attachmentId: args.attachmentId, status: res.status });
+      await markFailed();
+    }
+  } catch (err) {
+    log.warn("receipt_dispatch_failed", { attachmentId: args.attachmentId, err });
+    await markFailed();
+  }
+}
+
 /** Parse a stored extraction_json column value. Null-safe. */
 export function parseStoredExtraction(json: string | null | undefined): ReceiptExtraction | null {
   if (!json) return null;
