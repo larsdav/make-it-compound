@@ -155,17 +155,30 @@ export async function runReceiptExtraction(
       .map((c) => c.name);
 
     // PDFs (2026-07-15b): DIGITAL PDFs (emailed receipts/invoices) carry a
-    // text layer — extract it directly (unpdf, edge-safe pdf.js build) and
-    // run the CHEAP TEXT model instead of vision: faster and more accurate
-    // than OCR'ing a render. Scanned-image PDFs (no meaningful text layer)
-    // stay `unsupported` — the UI says so and suggests a photo.
+    // text layer — extract it and run the CHEAP TEXT model instead of
+    // vision: faster and more accurate than OCR'ing a render. The pdf.js
+    // build (`unpdf`) is too heavy for THIS worker's 10 MiB script limit
+    // (bundling it silently failed two deploys), so extraction runs on the
+    // CONSUMER worker via the x-jobs-secret internal channel — same pattern
+    // as lib/notifications' /__notify-internal. Scanned-image PDFs (no
+    // meaningful text layer) stay `unsupported` — the UI says so and
+    // suggests a photo.
     let pdfText: string | null = null;
     if (isPdf) {
       try {
-        const { extractText } = await import("unpdf");
-        const { text } = await extractText(bytes, { mergePages: true });
-        const merged = (typeof text === "string" ? text : (text as string[]).join("\n")).trim();
-        pdfText = merged.length >= 40 ? merged.slice(0, 8000) : null;
+        const consumerUrl = (env as unknown as { CONSUMER_WORKER_URL?: string }).CONSUMER_WORKER_URL;
+        const secret = (env as unknown as { JOBS_TRIGGER_SECRET?: string }).JOBS_TRIGGER_SECRET;
+        if (consumerUrl && secret) {
+          const res = await fetch(`${consumerUrl}/__extract-pdf-text`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-jobs-secret": secret },
+            body: JSON.stringify({ r2Key: args.r2Key }),
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as { text?: string | null } | null;
+            pdfText = typeof data?.text === "string" && data.text.length >= 40 ? data.text : null;
+          }
+        }
       } catch (err) {
         log.warn("pdf_text_extract_failed", { attachmentId, err });
       }
