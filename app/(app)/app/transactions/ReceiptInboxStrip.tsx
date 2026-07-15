@@ -160,9 +160,12 @@ export default function ReceiptInboxStrip() {
     if (!hasPending) return;
     const t1 = setTimeout(() => void loadInbox(), 6_000);
     const t2 = setTimeout(() => void loadInbox(), 14_000);
+    const t3 = setTimeout(() => void loadInbox(), 28_000);
+    const t4 = setTimeout(() => void loadInbox(), 50_000);
+    const t5 = setTimeout(() => void loadInbox(), 80_000);
+    const t6 = setTimeout(() => void loadInbox(), 115_000);
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
+      for (const t of [t1, t2, t3, t4, t5, t6]) clearTimeout(t);
     };
   }, [hasPending, loadInbox]);
 

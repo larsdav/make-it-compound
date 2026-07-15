@@ -61,27 +61,35 @@ export async function POST(
   if (!txn) return notFound("Attachment not found");
 
   const active = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-  await runReceiptExtraction(env, {
-    attachmentId,
-    r2Key: row.r2_key,
-    contentType: row.content_type,
-    uploaderId: user.id,
-    txnOwnerId: txn.user_id,
-    categories: active,
-  });
 
-  // Return the refreshed wire attachment (with suggestions when done).
+  // ASYNC since 2026-07-15c: the full ladder (text + raster + vision) can
+  // run past Cloudflare's ~100s inline-response deadline, which killed the
+  // connection and left the client's "Scanning…" state dangling. Mark the
+  // row pending NOW, run via waitUntil, respond 202 immediately — the
+  // clients' standard pending-poll picks up the result.
+  await env.DB_CORE
+    .prepare(`UPDATE transaction_attachments SET extraction_status = 'pending' WHERE id = ?`)
+    .bind(attachmentId)
+    .run();
+  const { waitUntil } = await import("@/lib/cf-context");
+  waitUntil(
+    runReceiptExtraction(env, {
+      attachmentId,
+      r2Key: row.r2_key,
+      contentType: row.content_type,
+      uploaderId: user.id,
+      txnOwnerId: txn.user_id,
+      categories: active,
+    }),
+  );
+
   const metas = await listAttachments(env, row.transaction_id);
   const meta = metas.find((m) => m.id === attachmentId);
   if (!meta) return notFound("Attachment not found");
-  const { results: splitRows } = await env.DB_CORE
-    .prepare(`SELECT 1 AS hit FROM transaction_splits WHERE transaction_id = ? LIMIT 1`)
-    .bind(row.transaction_id)
-    .all<{ hit: number }>();
   const wire = buildAttachmentWire(
     meta,
-    { amountCents: txn.amount_cents, categoryId: txn.category_id, hasSplits: (splitRows?.length ?? 0) > 0 },
+    { amountCents: txn.amount_cents, categoryId: txn.category_id, hasSplits: false },
     active,
   );
-  return NextResponse.json({ ok: true, attachment: wire });
+  return NextResponse.json({ ok: true, attachment: wire }, { status: 202 });
 }

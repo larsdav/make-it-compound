@@ -317,13 +317,22 @@ export async function runReceiptExtraction(
         // read site below.
         const bestInsane: { v: ReceiptExtraction | null } = { v: null };
 
+        // Hard wall-clock budget across EVERY attempt in this extraction —
+        // without it, the worst case (text ladder + raster + vision ladder)
+        // ran minutes: past the UI poll window and, for inline re-scans,
+        // past Cloudflare's ~100s response deadline (the 2026-07-15
+        // "spinner never resolves" report).
+        const deadline = Date.now() + 75_000;
+
         const runLadder = async (
           models: readonly string[],
           inputFor: (feedback: string) => Record<string, unknown>,
         ): Promise<ReceiptExtraction | null> => {
           for (const model of models) {
             let feedback = "";
+            let modelErrored = false;
             for (let attempt = 0; attempt < 2; attempt++) {
+              if (Date.now() > deadline) return null;
               try {
                 const res = await ai.run(model, inputFor(feedback), gw);
                 const candidate = tryParse(res?.response);
@@ -335,9 +344,15 @@ export async function runReceiptExtraction(
                 feedback = candidate.totalCents ? correctiveNote(sum, candidate.totalCents) : "";
               } catch (err) {
                 log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
+                modelErrored = true;
                 break; // model-level error (unknown model / input shape) — next candidate
               }
             }
+            // A weaker fallback model is only worth consulting when the
+            // primary ERRORED (unavailable), not when it answered badly —
+            // the 8B fallback demonstrably invents amounts the primary
+            // already refused to invent.
+            if (!modelErrored) return null;
           }
           return null;
         };

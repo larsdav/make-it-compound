@@ -93,7 +93,7 @@ export function ReceiptInboxCard() {
     .join(",");
   useEffect(() => {
     if (!pendingIds) return;
-    const timeouts = [6_000, 14_000].map((ms) =>
+    const timeouts = [6_000, 14_000, 28_000, 50_000, 80_000, 115_000].map((ms) =>
       setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.receiptInbox });
       }, ms),

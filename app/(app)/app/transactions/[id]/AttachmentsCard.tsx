@@ -121,11 +121,10 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     const t2 = setTimeout(() => router.refresh(), 14_000);
     const t3 = setTimeout(() => router.refresh(), 28_000);
     const t4 = setTimeout(() => router.refresh(), 50_000);
+    const t5 = setTimeout(() => router.refresh(), 80_000);
+    const t6 = setTimeout(() => router.refresh(), 115_000);
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
+      for (const t of [t1, t2, t3, t4, t5, t6]) clearTimeout(t);
     };
   }, [hasPending, router]);
 
