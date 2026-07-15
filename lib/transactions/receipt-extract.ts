@@ -32,6 +32,7 @@ import { z } from "zod";
 import type { CompoundEnv } from "@/lib/db/env";
 import { withAiBudget } from "@/lib/ai/budget";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { extractFirstJsonObject } from "@/lib/ai/json";
 import { getAttachmentBody, type AttachmentMeta } from "@/lib/transactions/attachments";
 import type { CategoryLite } from "@/lib/categories-cache";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
@@ -47,10 +48,14 @@ export const RECEIPT_VISION_MODELS = [
   "@cf/meta/llama-3.2-11b-vision-instruct",
 ] as const;
 
-/** Digital-PDF path (2026-07-15b): the pdf's TEXT layer goes to a cheap text
- *  model — same JSON contract, no vision needed. Same model family as
- *  transaction auto-categorization. */
-export const RECEIPT_TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+/** Digital-PDF path (2026-07-15b): the pdf's TEXT layer goes to a text-only
+ *  prompt. Scout first — the 8B model proved unreliable on item AMOUNTS
+ *  (same Costco PDF produced 10×-different prices across two runs) and
+ *  loops until max_tokens; Scout handles both. 8B stays as the fallback. */
+export const RECEIPT_TEXT_MODELS = [
+  "@cf/meta/llama-4-scout-17b-16e-instruct",
+  "@cf/meta/llama-3.1-8b-instruct-fast",
+] as const;
 
 /** Model output, zod-clamped. Money is integer CENTS everywhere. */
 const extractionSchema = z.object({
@@ -96,6 +101,7 @@ function buildPrompt(categoryNames: string[]): string {
     "- category: pick the best fit for each item from this exact list, or null if none fits:",
     `  ${categoryNames.join(", ")}`,
     '- If the image is not a purchase receipt at all: {"isReceipt": false, "merchant": null, "date": null, "totalCents": null, "taxCents": null, "items": []}',
+    "- Output the JSON object EXACTLY ONCE. Stop after its closing brace — no repetition, no commentary.",
   ].join("\n");
 }
 
@@ -206,10 +212,10 @@ export async function runReceiptExtraction(
 
         const tryParse = (raw: unknown): ReceiptExtraction | null => {
           const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
-          const jsonMatch = text.match(/\{[\s\S]*\}/);
-          if (!jsonMatch) return null;
+          const first = extractFirstJsonObject(text);
+          if (!first) return null;
           try {
-            const candidate = extractionSchema.safeParse(JSON.parse(jsonMatch[0]));
+            const candidate = extractionSchema.safeParse(JSON.parse(first));
             return candidate.success ? candidate.data : null;
           } catch {
             return null;
@@ -217,19 +223,21 @@ export async function runReceiptExtraction(
         };
 
         if (pdfText) {
-          // Text path — one cheap text model, two attempts.
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              const res = await ai.run(RECEIPT_TEXT_MODEL, {
-                prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}`,
-                max_tokens: 1500,
-                temperature: 0,
-              }, gw);
-              const parsedText = tryParse(res?.response);
-              if (parsedText) return parsedText;
-            } catch (err) {
-              log.warn("receipt_text_attempt_failed", { attachmentId, attempt, err });
-              break;
+          // Text path — same ladder shape as vision: Scout first, 8B fallback.
+          for (const model of RECEIPT_TEXT_MODELS) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const res = await ai.run(model, {
+                  prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}`,
+                  max_tokens: 1500,
+                  temperature: 0,
+                }, gw);
+                const parsedText = tryParse(res?.response);
+                if (parsedText) return parsedText;
+              } catch (err) {
+                log.warn("receipt_text_attempt_failed", { attachmentId, model, attempt, err });
+                break;
+              }
             }
           }
           return null;

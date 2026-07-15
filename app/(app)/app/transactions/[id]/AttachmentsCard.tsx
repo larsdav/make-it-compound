@@ -110,15 +110,22 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
   }, [serverKey, initial]);
 
   // While any extraction is pending, pull the server-computed result in
-  // without user action (the vision pass typically lands well inside ~15s).
+  // without user action. The window must cover the WORST-case ladder — up
+  // to 4 model attempts across two candidates can run ~45s (the 2026-07-15
+  // "spinner stuck on Reading receipt" report: the result landed after the
+  // old 6s/14s polls had already stopped).
   const hasPending = attachments.some((a) => a.extraction?.status === "pending");
   useEffect(() => {
     if (!hasPending) return;
     const t1 = setTimeout(() => router.refresh(), 6_000);
     const t2 = setTimeout(() => router.refresh(), 14_000);
+    const t3 = setTimeout(() => router.refresh(), 28_000);
+    const t4 = setTimeout(() => router.refresh(), 50_000);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
     };
   }, [hasPending, router]);
 
