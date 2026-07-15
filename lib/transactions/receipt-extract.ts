@@ -132,9 +132,11 @@ async function rasterizePdfFirstPage(
   //     verified against the live endpoint) and cross-origin Worker()
   //     construction is what failed intermittently in production. Classic
   //     script tags are exempt from both restrictions.
-  //  3. Render up to 3 PAGES stacked (one canvas each, fullPage shot) —
-  //     multi-page email receipts put the items on page 1 and the
-  //     tax/tip/total summary on the LAST page; page 1 alone can't verify.
+  //  3. Render up to 2 PAGES stacked (one canvas each, fullPage shot) —
+  //     multi-page email receipts spill items + the tax/tip/total summary
+  //     past page 1, so page 1 alone can't verify; page 3+ is card/legal
+  //     boilerplate not worth the render time (the 3-page version blew the
+  //     production render budget) or the vision-resolution cost.
   const html = `<!doctype html><html><body style="margin:0;background:#fff">
 <script src="${PDFJS}/pdf.min.js"></script>
 <script src="${PDFJS}/pdf.worker.min.js"></script>
@@ -145,7 +147,7 @@ const arr = new Uint8Array(raw.length);
 for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
 pdfjsLib.getDocument({ data: arr }).promise
   .then(async (pdf) => {
-    const pages = Math.min(pdf.numPages, 3);
+    const pages = Math.min(pdf.numPages, 2);
     for (let i = 1; i <= pages; i++) {
       const page = await pdf.getPage(i);
       const base = page.getViewport({ scale: 1 });
@@ -169,7 +171,12 @@ pdfjsLib.getDocument({ data: arr }).promise
         body: JSON.stringify({
           html,
           viewport: { width: 1600, height: 2200 },
-          waitForSelector: { selector: "#done", timeout: 25000 },
+          // 45s: the multi-page canvas render took >25s in the production
+          // browser cluster (422 timeout, 2026-07-15) while completing in
+          // ~15s from a workstation — the render runs CONCURRENTLY with
+          // the text ladder, so the generous ceiling costs nothing when
+          // the text pass wins.
+          waitForSelector: { selector: "#done", timeout: 45000 },
           screenshotOptions: { fullPage: true },
         }),
       },
@@ -369,7 +376,7 @@ export async function runReceiptExtraction(
         // ran minutes: past the UI poll window and, for inline re-scans,
         // past Cloudflare's ~100s response deadline (the 2026-07-15
         // "spinner never resolves" report).
-        const deadline = Date.now() + 75_000;
+        const deadline = Date.now() + 90_000;
 
         const runLadder = async (
           models: readonly string[],
