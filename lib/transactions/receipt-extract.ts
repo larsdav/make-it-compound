@@ -202,6 +202,11 @@ export async function runReceiptExtraction(
     /** Which store the status/extraction persist to. Default: attachments.
      *  Fixed identifiers, never interpolated user input. */
     table?: "transaction_attachments" | "receipt_inbox";
+    /** In-process PDF text extractor — provided when running ON the consumer
+     *  (a Worker cannot fetch its own hostname, so the HTTP hop only works
+     *  cross-worker). Never referenced on the main worker, keeping unpdf out
+     *  of its bundle. */
+    extractPdfTextLocal?: (bytes: Uint8Array) => Promise<string | null>;
   },
 ): Promise<ExtractionStatus> {
   const { attachmentId } = args;
@@ -248,7 +253,13 @@ export async function runReceiptExtraction(
     // meaningful text layer) stay `unsupported` — the UI says so and
     // suggests a photo.
     let pdfText: string | null = null;
-    if (isPdf) {
+    if (isPdf && args.extractPdfTextLocal) {
+      try {
+        pdfText = await args.extractPdfTextLocal(bytes);
+      } catch (err) {
+        log.warn("pdf_text_extract_failed", { attachmentId, err });
+      }
+    } else if (isPdf) {
       try {
         const consumerUrl = (env as unknown as { CONSUMER_WORKER_URL?: string }).CONSUMER_WORKER_URL;
         const secret = (env as unknown as { JOBS_TRIGGER_SECRET?: string }).JOBS_TRIGGER_SECRET;

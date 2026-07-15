@@ -2229,6 +2229,7 @@ async function handleRunReceiptExtract(
       txnOwnerId: body.txnOwnerId,
       categories: body.categories ?? [],
       table: body.table ?? "transaction_attachments",
+      extractPdfTextLocal: extractPdfTextLines,
     }).catch((err) => console.error("run_receipt_extract_failed", err)),
   );
   return new Response(JSON.stringify({ ok: true }), { status: 202, headers: { "Content-Type": "application/json" } });
@@ -2245,6 +2246,34 @@ async function handleRunReceiptExtract(
  * { text } (trimmed, capped 8k) or { text: null } when there's no
  * meaningful text layer (scanned PDF).
  */
+/** Layout-aware PDF text (shared by the HTTP endpoint and the in-process
+ *  receipt-extract executor — a Worker cannot fetch its own hostname). */
+async function extractPdfTextLines(bytes: Uint8Array): Promise<string | null> {
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(bytes);
+  const lines: string[] = [];
+  const maxPages = Math.min(pdf.numPages, 4);
+  for (let p = 1; p <= maxPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = new Map<number, { x: number; s: string }[]>();
+    for (const item of tc.items as { str?: string; transform?: number[] }[]) {
+      const s = item.str?.trim();
+      if (!s || !item.transform) continue;
+      const key = Math.round((item.transform[5] ?? 0) / 3);
+      const cell = { x: item.transform[4] ?? 0, s };
+      const row = rows.get(key);
+      if (row) row.push(cell);
+      else rows.set(key, [cell]);
+    }
+    for (const [, cells] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
+      lines.push(cells.sort((a, b) => a.x - b.x).map((c) => c.s).join(" "));
+    }
+  }
+  const merged = lines.join("\n").trim();
+  return merged.length >= 40 ? merged.slice(0, 8000) : null;
+}
+
 async function handleExtractPdfText(request: Request, env: ConsumerEnv): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
   if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
@@ -2262,39 +2291,9 @@ async function handleExtractPdfText(request: Request, env: ConsumerEnv): Promise
     if (!obj) return new Response(JSON.stringify({ text: null }), { status: 200 });
     const bytes = new Uint8Array(await obj.arrayBuffer());
 
-    // LAYOUT-AWARE extraction, not extractText(): columnar receipts
-    // (Instacart-style) keep prices in a right-hand column, and the naive
-    // text stream separates names from prices (or loses column association
-    // entirely) — the model then can't pair item↔price (the 2026-07-15
-    // "subtotal on item 1, everything else $0" failure). Rebuild visual
-    // LINES from pdf.js fragment coordinates: cluster by Y (~3px), order
-    // by X, join — an item row then carries its own $ price whenever the
-    // price fragment exists in the text layer at all.
-    const { getDocumentProxy } = await import("unpdf");
-    const pdf = await getDocumentProxy(bytes);
-    const lines: string[] = [];
-    const maxPages = Math.min(pdf.numPages, 4);
-    for (let p = 1; p <= maxPages; p++) {
-      const page = await pdf.getPage(p);
-      const tc = await page.getTextContent();
-      const rows = new Map<number, { x: number; s: string }[]>();
-      for (const item of tc.items as { str?: string; transform?: number[] }[]) {
-        const s = item.str?.trim();
-        if (!s || !item.transform) continue;
-        const key = Math.round((item.transform[5] ?? 0) / 3); // y-bucket, ~3px tolerance
-        const cell = { x: item.transform[4] ?? 0, s };
-        const row = rows.get(key);
-        if (row) row.push(cell);
-        else rows.set(key, [cell]);
-      }
-      // PDF y grows upward → descending y = top-to-bottom reading order.
-      for (const [, cells] of [...rows.entries()].sort((a, b) => b[0] - a[0])) {
-        lines.push(cells.sort((a, b) => a.x - b.x).map((c) => c.s).join(" "));
-      }
-    }
-    const merged = lines.join("\n").trim();
+    const text = await extractPdfTextLines(bytes);
     return new Response(
-      JSON.stringify({ text: merged.length >= 40 ? merged.slice(0, 8000) : null }),
+      JSON.stringify({ text }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   } catch (err) {
