@@ -96,7 +96,11 @@ function buildPrompt(categoryNames: string[]): string {
     ' "items": [{"name": string, "amountCents": integer, "category": string|null}]}',
     "Rules:",
     "- All money is integer CENTS (e.g. $12.34 -> 1234).",
-    "- items: each purchased line item with its price. Skip subtotal/tax/total/change lines.",
+    "- items: each purchased line item with its price. Skip subtotal/tax/total/tip/change lines.",
+    "- An item's amountCents comes from its PRICE — the $-prefixed money amount (e.g. $27.49 -> 2749).",
+    "  Package size / quantity lines like '82 x 1.31 kg', '18 x 11.5 fl oz', '2 oz, 40-count' are",
+    "  NEVER prices — never compute an amount from sizes, weights, or counts.",
+    "- Sanity-check yourself: the item amounts should add up to roughly the receipt's subtotal.",
     "- Negative or discount lines: subtract from the related item if obvious, otherwise skip.",
     "- category: pick the best fit for each item from this exact list, or null if none fits:",
     `  ${categoryNames.join(", ")}`,
@@ -222,50 +226,66 @@ export async function runReceiptExtraction(
           }
         };
 
-        if (pdfText) {
-          // Text path — same ladder shape as vision: Scout first, 8B fallback.
-          for (const model of RECEIPT_TEXT_MODELS) {
+        // Both ladders share the same attempt semantics: a parse failure
+        // retries as before, and a parse that FAILS the items-sum arithmetic
+        // check retries WITH corrective feedback (the 2026-07-15 Instacart
+        // size-line failure — the model multiplied "18 x 11.5 fl oz" into a
+        // price). If every attempt fails arithmetic, the best parse is kept
+        // but its ITEMS are stripped: merchant/date/total (and the verify
+        // line) still land, garbage amounts never display.
+        const correctiveNote = (sum: number, total: number) =>
+          `\n\nIMPORTANT: your previous answer's item amounts summed to ${sum} cents but the receipt total is ${total} cents — you likely computed package sizes/quantities as prices. Re-read the $-prefixed PRICES only.`;
+
+        // Box, not a bare let: assignments happen only inside runLadder, and TS's
+        // CFA would otherwise narrow a bare variable to its initial null at the
+        // read site below.
+        const bestInsane: { v: ReceiptExtraction | null } = { v: null };
+
+        const runLadder = async (
+          models: readonly string[],
+          inputFor: (feedback: string) => Record<string, unknown>,
+        ): Promise<ReceiptExtraction | null> => {
+          for (const model of models) {
+            let feedback = "";
             for (let attempt = 0; attempt < 2; attempt++) {
               try {
-                const res = await ai.run(model, {
-                  prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}`,
-                  max_tokens: 1500,
-                  temperature: 0,
-                }, gw);
-                const parsedText = tryParse(res?.response);
-                if (parsedText) return parsedText;
+                const res = await ai.run(model, inputFor(feedback), gw);
+                const candidate = tryParse(res?.response);
+                if (!candidate) continue;
+                if (itemsSumPlausible(candidate)) return candidate;
+                bestInsane.v = candidate;
+                const sum = candidate.items.reduce((s, i) => s + i.amountCents, 0);
+                log.warn("receipt_items_sum_implausible", { attachmentId, model, attempt, sum, total: candidate.totalCents });
+                feedback = candidate.totalCents ? correctiveNote(sum, candidate.totalCents) : "";
               } catch (err) {
-                log.warn("receipt_text_attempt_failed", { attachmentId, model, attempt, err });
-                break;
+                log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
+                break; // model-level error (unknown model / input shape) — next candidate
               }
             }
           }
           return null;
-        }
+        };
 
-        const prompt = buildPrompt(categoryNames);
-        const image = Array.from(bytes);
-        // Vision reliability ladder: each model gets up to 2 attempts (a
-        // vision model occasionally returns truncated/riffed JSON at temp 0 —
-        // one retry recovers most of those); an unknown-model error (older
-        // account catalog) falls through to the next candidate immediately.
-        for (const model of RECEIPT_VISION_MODELS) {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              const res = await ai.run(model, {
-                prompt,
-                image,
-                max_tokens: 1500,
-                temperature: 0,
-              }, gw);
-              const candidate = tryParse(res?.response);
-              if (candidate) return candidate;
-            } catch (err) {
-              log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
-              break; // model-level error (unknown model / input shape) — next candidate
-            }
-          }
+        let result: ReceiptExtraction | null;
+        if (pdfText) {
+          result = await runLadder(RECEIPT_TEXT_MODELS, (feedback) => ({
+            prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
+            max_tokens: 1500,
+            temperature: 0,
+          }));
+        } else {
+          const prompt = buildPrompt(categoryNames);
+          const image = Array.from(bytes);
+          result = await runLadder(RECEIPT_VISION_MODELS, (feedback) => ({
+            prompt: prompt + feedback,
+            image,
+            max_tokens: 1500,
+            temperature: 0,
+          }));
         }
+        if (result) return result;
+        // Arithmetic never checked out — keep the header facts, drop the items.
+        if (bestInsane.v) return { ...bestInsane.v, items: [] };
         return null;
       },
       () => null,
@@ -324,6 +344,23 @@ export function buildAttachmentWire(
       suggestedSplit: s.suggestedSplit,
     },
   };
+}
+
+/**
+ * Arithmetic plausibility of the ITEM amounts against the receipt total —
+ * the guard that caught the 2026-07-15 Instacart failure, where the model
+ * multiplied package-size lines ("18 x 11.5 fl oz" → $207.00) instead of
+ * reading the $ prices and items summed to ~3.3× the charge. Items should
+ * land between ~25% (huge tip/fees edge) and ~135% (small discount edge)
+ * of the total; outside that, the item read is garbage. No total or no
+ * items → nothing to check, treat as plausible.
+ */
+export function itemsSumPlausible(extraction: ReceiptExtraction): boolean {
+  const total = extraction.totalCents;
+  const items = extraction.items.filter((i) => i.amountCents > 0);
+  if (!total || total <= 0 || items.length === 0) return true;
+  const sum = items.reduce((s, i) => s + i.amountCents, 0);
+  return sum >= total * 0.25 && sum <= total * 1.35;
 }
 
 /** Parse a stored extraction_json column value. Null-safe. */
