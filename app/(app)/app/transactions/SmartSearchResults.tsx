@@ -287,7 +287,14 @@ export default function SmartSearchResults({ query }: { query: string }) {
     // flight — keep showing the skeleton rather than flashing "no matches"
     // for a query that might yet resolve.
     if (fullPending) return <ResultsSkeleton />;
-    return null;
+    // Say so instead of vanishing — a silently-absent section reads as "the
+    // feature is gone" now that it carries no standalone branding
+    // (2026-07-14 user feedback, twice in one day).
+    return (
+      <p className="mb-4 px-1 text-xs text-gray-400 dark:text-ink-50/50">
+        No matches by meaning, dates, or amounts for &ldquo;{q}&rdquo; — the list below shows plain-text filter results only.
+      </p>
+    );
   }
 
   return (
