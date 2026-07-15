@@ -61,6 +61,16 @@ export function TransactionDetailPageSkeleton() {
         ))}
       </div>
 
+      {/* Receipts card — heading + a row of 3 square tiles */}
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4 sm:p-6 space-y-3">
+        <Skeleton className="h-4 w-20" rounded="sm" />
+        <div className="flex flex-wrap gap-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-20 w-20" rounded="lg" delay={i * STAGGER} />
+          ))}
+        </div>
+      </div>
+
       {/* Note editor */}
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4 sm:p-6 space-y-2">
         <Skeleton className="h-3.5 w-16" rounded="sm" tone="subtle" />

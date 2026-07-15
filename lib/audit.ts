@@ -66,6 +66,8 @@ export type AuditAction =
   | "transaction.exclude_from_rate"
   | "transaction.bulk_exclude_from_rate"
   | "transaction.bulk_update"
+  | "attachment.add"
+  | "attachment.delete"
   | "transfer.pair_confirmed"
   | "transfer.pair_rejected"
   | "transfer.pair_unlinked"

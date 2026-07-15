@@ -346,7 +346,7 @@ export async function getTransactionDetail(
 
   // Every enrichment is independent + best-effort; run the batch in parallel.
   const displayMerchant = (row.merchant_name ?? row.name).toLowerCase().trim();
-  const [account, category, splits, transferPair, merchantHistory, recurringBadges, tier, owner] =
+  const [account, category, splits, transferPair, merchantHistory, recurringBadges, tier, owner, attachments] =
     await Promise.all([
       loadAccount(env, row.account_id).catch((err) => {
         log.warn("detail_account_failed", { id, err }); return null;
@@ -369,6 +369,13 @@ export async function getTransactionDetail(
       getRecurringMerchantBadges(callerId, env).catch(() => [] as string[]),
       resolvePlanTier(callerId, env).catch(() => "base" as const),
       row.user_id !== callerId ? resolveOwner(row.user_id, env) : Promise.resolve(undefined),
+      (async () => {
+        const { listAttachments } = await import("@/lib/transactions/attachments");
+        return listAttachments(env, id);
+      })().catch((err) => {
+        log.warn("detail_attachments_failed", { id, err });
+        return [] as import("@/lib/transactions/attachments").AttachmentMeta[];
+      }),
     ]);
 
   // Stored-stream enrichment is Plus-gated (mirrors the bills read path).
@@ -404,5 +411,6 @@ export async function getTransactionDetail(
     isRecurring: recurringBadges.includes(displayMerchant),
     recurringStream,
     merchantHistory,
+    attachments,
   };
 }

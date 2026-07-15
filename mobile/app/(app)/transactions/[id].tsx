@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -19,6 +21,7 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
+import { sharePdf } from "@/lib/share-pdf";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
@@ -36,6 +39,7 @@ import {
   ErrorState,
   Input,
   MerchantAvatar,
+  ToastOutlet,
   useToast,
 } from "@/components/ui";
 import { TransactionDetailSkeleton } from "@/components/skeletons";
@@ -43,6 +47,14 @@ import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const NOTE_LIMIT = 500;
+
+/** One receipt/photo attachment (migration 0137) — the array element of the
+ *  detail payload's optional `attachments` field. */
+type AttachmentRow = NonNullable<TransactionDetail["attachments"]>[number];
+/** Server cap (`ATTACHMENT_MAX_PER_TXN`, lib/transactions/attachments.ts) —
+ *  duplicated here as a display constant since mobile can't import a
+ *  server-only module; the server is the actual enforcement point. */
+const MAX_ATTACHMENTS = 3;
 
 /** "2026-07-15" (device-local, never UTC-shifted) — mirrors the manual-add
  *  sheet's `isoDate` in transactions/index.tsx. */
@@ -141,6 +153,19 @@ const FREQUENCY_LABELS: Record<string, string> = {
 };
 function frequencyLabel(frequency: string): string {
   return FREQUENCY_LABELS[frequency] ?? "on a regular schedule";
+}
+
+/** Attachment-route errors carry a user-ready `error` string straight from
+ *  the server (409 attachment_limit / 413 attachment_too_large / 400
+ *  unsupported-type — see api.transactions.uploadAttachment's doc comment),
+ *  so show ApiError's own message verbatim instead of routing it through
+ *  messageForError's generic HTTP-class fallbacks (which would flatten
+ *  "A transaction can hold up to 3 attachments" down to "Something went
+ *  wrong"). Mirrors the existing has_splits override in this file's `update`
+ *  mutation. Non-ApiError failures (network, PDF download/share) still fall
+ *  back to messageForError. */
+function attachmentErrorMessage(err: unknown): string {
+  return err instanceof ApiError ? err.message : messageForError(err);
 }
 
 export default function TransactionDetailScreen() {
@@ -292,6 +317,110 @@ export default function TransactionDetailScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  // ── Receipts (migration 0137) ───────────────────────────────────────────
+  // Local list, seeded lazily from the fallback chain below rather than a
+  // useState initializer — `txnQuery.data` isn't settled on first render, and
+  // hooks can't live after the loading/error early-returns. `attachments`
+  // stays null until the user actually adds/removes one; until then
+  // `attachmentList` reads straight from the query, and every mutation's
+  // onSuccess re-derives the next value from `attachmentList` itself (never
+  // a stale `prev`), so it's always operating on the true current set.
+  const [attachments, setAttachments] = useState<AttachmentRow[] | null>(null);
+  const attachmentList: AttachmentRow[] = attachments ?? txnQuery.data?.attachments ?? [];
+  const [deleteAttachmentId, setDeleteAttachmentId] = useState<string | null>(null);
+  const [openingPdfId, setOpeningPdfId] = useState<string | null>(null);
+  const [viewerAttachment, setViewerAttachment] = useState<AttachmentRow | null>(null);
+
+  // Authed <Image> sources for the non-PDF attachments, resolved once per id
+  // set (react-query caches/dedupes) rather than per render — every thumbnail
+  // needs the same bearer header, just a different url.
+  const imageAttachmentIds = useMemo(
+    () => attachmentList.filter((a) => a.contentType !== "application/pdf").map((a) => a.id),
+    [attachmentList],
+  );
+  const attachmentSourcesQuery = useQuery({
+    queryKey: ["attachment-sources", imageAttachmentIds.join(",")],
+    queryFn: async (): Promise<Record<string, { uri: string; headers: Record<string, string> }>> => {
+      const entries = await Promise.all(
+        imageAttachmentIds.map(
+          async (attachmentId) => [attachmentId, await api.transactions.attachmentSource(attachmentId)] as const,
+        ),
+      );
+      return Object.fromEntries(entries);
+    },
+    enabled: imageAttachmentIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const uploadAttachmentMutation = useMutation({
+    mutationFn: (input: { uri: string; mimeType: string; filename: string }) =>
+      api.transactions.uploadAttachment(id, input.uri, input.mimeType, input.filename),
+    onSuccess: (data) => {
+      setAttachments(data.attachments);
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Receipt added.", variant: "success" });
+    },
+    onError: (err) => toast.show({ message: attachmentErrorMessage(err), variant: "error" }),
+  });
+
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: (attachmentId: string) => api.transactions.deleteAttachment(attachmentId),
+    onSuccess: (_data, attachmentId) => {
+      setAttachments(attachmentList.filter((a) => a.id !== attachmentId));
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+      toast.show({ message: "Receipt removed.", variant: "success" });
+    },
+    onError: (err) => toast.show({ message: attachmentErrorMessage(err), variant: "error" }),
+  });
+
+  // Library-only picking — the avatar picker (settings/profile.tsx) proves
+  // permissions already work for launchImageLibraryAsync. Deliberately no
+  // launchCameraAsync: NSCameraUsageDescription / Android camera permission
+  // strings aren't declared in app.json, so wiring camera capture would force
+  // a native rebuild rather than an OTA-safe change — deferred.
+  const pickReceipt = async () => {
+    if (uploadAttachmentMutation.isPending || attachmentList.length >= MAX_ATTACHMENTS) return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.8,
+    });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) return;
+    // Client-side guard mirrors the server's 5 MB cap (413
+    // attachment_too_large) — catches the obvious case before spending an
+    // upload round trip. fileSize is best-effort (absent on some platforms),
+    // so the server stays the real enforcement point.
+    if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+      toast.show({ message: "That photo is over 5 MB — try a smaller one.", variant: "error" });
+      return;
+    }
+    uploadAttachmentMutation.mutate({
+      uri: asset.uri,
+      mimeType: asset.mimeType ?? "image/jpeg",
+      filename: asset.fileName ?? "receipt.jpg",
+    });
+  };
+
+  const openPdfAttachment = async (attachmentId: string, filename: string) => {
+    if (openingPdfId) return;
+    setOpeningPdfId(attachmentId);
+    try {
+      const { uri } = await api.transactions.attachmentSource(attachmentId);
+      // fetch() can't hand expo-sharing a binary, and Linking.openURL doesn't
+      // carry the Authorization header the private-bucket route requires —
+      // sharePdf (already used for monthly-report PDFs, lib/share-pdf.ts)
+      // downloads the bytes with the bearer header via expo-file-system, then
+      // hands the local file to the native share sheet, which is how iOS/
+      // Android "open" a file from this app.
+      await sharePdf(uri, filename);
+    } catch (err) {
+      toast.show({ message: attachmentErrorMessage(err), variant: "error" });
+    } finally {
+      setOpeningPdfId(null);
+    }
+  };
+
   if (txnQuery.isLoading) {
     return (
       <Screen>
@@ -341,6 +470,11 @@ export default function TransactionDetailScreen() {
     showMerchantChart && t.merchantHistory
       ? Math.round(t.merchantHistory.spendCents / merchantActiveMonths.length)
       : null;
+
+  // Precomputed (rather than re-deriving `attachmentSourcesQuery.data?.[id]`
+  // inline in JSX) so the null-check narrows a plain local instead of relying
+  // on TS to narrow a repeated optional-chain expression.
+  const viewerSource = viewerAttachment ? attachmentSourcesQuery.data?.[viewerAttachment.id] : undefined;
 
   return (
     <Screen>
@@ -633,6 +767,117 @@ export default function TransactionDetailScreen() {
           </Card>
         ) : null}
 
+        {/* Receipts (migration 0137) — hidden entirely on an older server
+            that predates the field (t.attachments === undefined; it can't
+            accept uploads either way). Present as [] still renders the card
+            so the Add tile shows. */}
+        {t.attachments !== undefined ? (
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="mb-3 font-sans text-sm font-semibold text-foreground">Receipts</Text>
+            <View className="flex-row flex-wrap gap-3">
+              {attachmentList.map((att) => {
+                const isPdf = att.contentType === "application/pdf";
+                const source = attachmentSourcesQuery.data?.[att.id];
+                return (
+                  <View key={att.id} style={{ width: 72 }}>
+                    <View>
+                      {isPdf ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${att.filename}`}
+                          disabled={openingPdfId === att.id}
+                          onPress={() => void openPdfAttachment(att.id, att.filename)}
+                          className="items-center justify-center active:opacity-70"
+                          style={{
+                            width: 72,
+                            height: 72,
+                            borderRadius: 12,
+                            backgroundColor: colors.muted,
+                            opacity: openingPdfId === att.id ? 0.5 : 1,
+                          }}
+                        >
+                          <Text style={{ fontSize: 28 }}>📄</Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`View receipt ${att.filename}`}
+                          onPress={() => setViewerAttachment(att)}
+                          className="active:opacity-70"
+                          style={{
+                            width: 72,
+                            height: 72,
+                            borderRadius: 12,
+                            overflow: "hidden",
+                            backgroundColor: colors.muted,
+                          }}
+                        >
+                          {source ? (
+                            <Image source={source} style={{ width: 72, height: 72 }} contentFit="cover" />
+                          ) : null}
+                        </Pressable>
+                      )}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${att.filename}`}
+                        disabled={deleteAttachmentMutation.isPending}
+                        onPress={() => setDeleteAttachmentId(att.id)}
+                        hitSlop={12}
+                        className="items-center justify-center active:opacity-70"
+                        style={{
+                          position: "absolute",
+                          top: -8,
+                          right: -8,
+                          width: 24,
+                          height: 24,
+                          borderRadius: 12,
+                          backgroundColor: colors.foreground,
+                        }}
+                      >
+                        <Text style={{ color: colors.background, fontSize: 13, fontWeight: "700", lineHeight: 13 }}>
+                          ×
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {isPdf ? (
+                      <Text
+                        numberOfLines={1}
+                        className="mt-1 text-center font-sans text-muted-foreground"
+                        style={{ fontSize: 11 }}
+                      >
+                        {att.filename}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {attachmentList.length < MAX_ATTACHMENTS ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a receipt"
+                  disabled={uploadAttachmentMutation.isPending}
+                  onPress={() => void pickReceipt()}
+                  className="items-center justify-center active:opacity-70"
+                  style={{
+                    width: 72,
+                    height: 72,
+                    borderRadius: 12,
+                    borderWidth: 1.5,
+                    borderStyle: "dashed",
+                    borderColor: colors.border,
+                    opacity: uploadAttachmentMutation.isPending ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={{ fontSize: 20, color: colors.mutedForeground }}>+</Text>
+                  <Text className="mt-0.5 font-sans text-muted-foreground" style={{ fontSize: 11 }}>
+                    {uploadAttachmentMutation.isPending ? "Adding…" : "Add"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
+
         {/* Budget impact — hidden for one-offs, which don't count against the
             category envelope. */}
         {budgetPct !== null && category && isCurrentMonth && !t.excludedFromRate ? (
@@ -755,6 +1000,58 @@ export default function TransactionDetailScreen() {
           </View>
         </ScrollView>
       </BottomSheet>
+
+      <ActionSheet
+        isOpen={deleteAttachmentId !== null}
+        onClose={() => setDeleteAttachmentId(null)}
+        title="Remove this receipt?"
+        actions={[
+          {
+            label: "Remove Receipt",
+            variant: "danger",
+            onPress: () => {
+              if (deleteAttachmentId) deleteAttachmentMutation.mutate(deleteAttachmentId);
+              setDeleteAttachmentId(null);
+            },
+          },
+        ]}
+      />
+
+      {/* Full-size receipt viewer — a plain full-screen Modal rather than
+          BottomSheet (a bottom-anchored sheet reads oddly for "look at this
+          photo"); pinch-zoom isn't required per spec. Tapping anywhere
+          (image or backdrop) closes it. Renders its own <ToastOutlet />
+          per the native-Modal rule (components/ui/Toast.tsx doc comment) so
+          an upload/delete toast fired while this is open is still visible. */}
+      <Modal
+        visible={viewerAttachment !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setViewerAttachment(null)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close receipt viewer"
+          onPress={() => setViewerAttachment(null)}
+          style={{
+            flex: 1,
+            backgroundColor: colors.backdrop,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+          }}
+        >
+          {viewerSource ? (
+            <Image
+              source={viewerSource}
+              style={{ width: "100%", height: "80%", borderRadius: 12 }}
+              contentFit="contain"
+            />
+          ) : null}
+        </Pressable>
+        <ToastOutlet />
+      </Modal>
     </Screen>
   );
 }

@@ -399,6 +399,14 @@ export async function DELETE(
     success:      true,
   });
 
+  // Receipt cascade (0137) — mirrors the web deleteTransaction action.
+  try {
+    const { purgeAttachmentsForTransaction } = await import("@/lib/transactions/attachments");
+    await purgeAttachmentsForTransaction(env, id);
+  } catch (err) {
+    log.warn("attachment_purge_failed", { transactionId: id, err });
+  }
+
   // Deleting a manual transaction changes spend/income totals, so bust the
   // transaction-derived caches (recurring/bills/income + dashboard aggregates),
   // matching the web Server Action. Without this a mobile delete left them

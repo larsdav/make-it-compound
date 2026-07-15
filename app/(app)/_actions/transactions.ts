@@ -385,6 +385,14 @@ export async function deleteTransaction(id: string) {
     return { error: "Transaction not found." };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
+  // Receipt cascade (0137): a deleted manual row must not strand attachment
+  // bytes/rows. Best-effort — the account-deletion sweep catches stragglers.
+  try {
+    const { purgeAttachmentsForTransaction } = await import("@/lib/transactions/attachments");
+    await purgeAttachmentsForTransaction(env, id);
+  } catch (err) {
+    log.warn("attachment_purge_failed", { transactionId: id, err });
+  }
   await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");

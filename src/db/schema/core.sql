@@ -674,6 +674,23 @@ CREATE TABLE IF NOT EXISTS transaction_splits (
 CREATE INDEX IF NOT EXISTS idx_tx_splits_tx_id   ON transaction_splits(transaction_id);
 CREATE INDEX IF NOT EXISTS idx_tx_splits_user_id ON transaction_splits(user_id);
 
+-- ── transaction_attachments (migration 0137) ────────────────────────────────
+-- Receipt/photo metadata; bytes in the PRIVATE R2 bucket under
+-- receipts/<userId>/<transactionId>/<id>.<ext>. Parent transaction lives in
+-- compound-ledger (app-code validated, same pattern as transaction_splits).
+CREATE TABLE IF NOT EXISTS transaction_attachments (
+  id             TEXT PRIMARY KEY,
+  transaction_id TEXT NOT NULL,
+  user_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  r2_key         TEXT NOT NULL,
+  filename       TEXT NOT NULL,
+  content_type   TEXT NOT NULL,
+  size_bytes     INTEGER NOT NULL,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_txn_attachments_txn  ON transaction_attachments(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_txn_attachments_user ON transaction_attachments(user_id);
+
 -- ── plaid_items ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS plaid_items (
   id                     TEXT PRIMARY KEY,

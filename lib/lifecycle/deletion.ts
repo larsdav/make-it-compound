@@ -782,6 +782,10 @@ export async function deleteUserR2Objects(userId: string): Promise<{ deleted: nu
     `archives/session-notes/${userId}/`,
     `exports/${userId}/`,
     `reports/${userId}/`,
+    // Receipt attachments (migration 0137) — keys are uploader-prefixed, so a
+    // user's uploads (including onto a household sibling's transactions) are
+    // erased with THEIR account; the metadata rows cascade off profiles.
+    `receipts/${userId}/`,
   ]) {
     for (const bucket of sweepBuckets) {
       let cursor: string | undefined = undefined;

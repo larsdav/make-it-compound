@@ -259,11 +259,24 @@
       "Bash(curl -s -o /dev/null -w \"api-detail unauth: %{http_code}\\\\n\" \"https://makeitcompound.com/api/transactions/11111111-1111-4111-8111-111111111111\")",
       "Bash(curl -s -o /dev/null -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -w 'detail-page: %{http_code} -> %{redirect_url}\\\\n' https://makeitcompound.com/app/transactions/11111111-1111-4111-8111-111111111111)",
       "Bash(curl -s -H 'User-Agent: Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' -o /dev/null -w 'api unauth: %{http_code}\\\\n' https://makeitcompound.com/api/transactions/11111111-1111-4111-8111-111111111111)",
-      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export2)"
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export2)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound log --oneline main..origin/main)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound rebase --autostash origin/main)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound status --short --branch)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound log --oneline -7)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound status)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound rev-parse main origin/main)",
+      "Bash(git -C /run/media/merlinsstaff/F/make-it-compound ls-remote origin main)",
+      "Bash(sed 's/\\\\\\(token=.\\\\{12\\\\}\\\\\\).*/\\\\1.../' ~/.sentryclirc; grep -n \"SENTRY_DSN\" .env.build.prod | sed 's/@/ @ /')",
+      "Bash(curl -s 'https://sentry.io/api/0/organizations/make-it-compound/events/?dataset=ourlogs&field=timestamp&field=message&field=severity&query=message%3A*fcm*&statsPeriod=24h&per_page=30' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(curl -s 'https://sentry.io/api/0/organizations/make-it-compound/events/?dataset=ourlogs&field=timestamp&field=message&field=severity&query=message%3A*daily*&statsPeriod=24h&per_page=10' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(curl -s 'https://sentry.io/api/0/organizations/make-it-compound/events/?dataset=ourlogs&field=timestamp&field=message&statsPeriod=6h&per_page=5&sort=-timestamp' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(EXPO_PUBLIC_SUPABASE_URL=\"https://placeholder.supabase.co\" EXPO_PUBLIC_SUPABASE_ANON_KEY=\"placeholder\" EXPO_PUBLIC_TURNSTILE_SITE_KEY=\"placeholder\" EXPO_PUBLIC_API_URL=\"https://makeitcompound.com\" npx expo export --platform ios --output-dir /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/deef295a-8a79-4447-9885-54c32e70e1f8/scratchpad/expo-export3)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
-      "/run/media/merlinsstaff/F/make-it-compound"
+      "/run/media/merlinsstaff/F/make-it-compound",
+      "/home/merlinsstaff"
     ]
   }
 }

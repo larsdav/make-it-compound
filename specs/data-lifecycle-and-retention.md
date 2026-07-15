@@ -113,7 +113,10 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   the coach brand-logo (`coach_profiles.brand_logo_r2_key`,
   `coach-brand-logos/<coachId>-<ts>.webp`, public bucket) — and lists+deletes
   the user-prefixed R2 namespaces (`archives/transactions/<id>/`,
-  `archives/session-notes/<id>/`, `exports/<id>/`, `reports/<id>/`) plus the
+  `archives/session-notes/<id>/`, `exports/<id>/`, `reports/<id>/`, and
+  `receipts/<id>/` — transaction attachments, 0137, uploader-prefixed so a
+  user's uploads onto a household sibling's rows erase with THEIR account;
+  the `transaction_attachments` metadata rows cascade off profiles) plus the
   single-key objects. Since the 2026-07-01 storage segregation the prefix sweep
   covers BOTH buckets — the private `compound-private` (current write target)
   and the legacy public `compound-files` (pre-migration objects) — so erasure
@@ -136,7 +139,9 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   public `compound-files` bucket is served BUCKET-WIDE at
   assets.makeitcompound.com, so it may only ever hold public assets
   (`avatars/`, `coach-avatars/`, `brand-logos/`). Monthly reports
-  (`reports/<userId>/`), GDPR exports (`exports/<userId>/`), and every cold
+  (`reports/<userId>/`), GDPR exports (`exports/<userId>/`), receipt
+  attachments (`receipts/<uploaderId>/`, 0137 — read only via the auth-gated
+  `GET /api/attachments/[id]`), and every cold
   archive (`archives/*`) MUST be written to the private `compound-private`
   bucket via `requirePrivateR2()` ([lib/r2-private.ts](../lib/r2-private.ts)),
   which THROWS when the binding is missing — a sensitive object must never

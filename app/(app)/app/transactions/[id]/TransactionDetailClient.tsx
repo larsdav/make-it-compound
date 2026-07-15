@@ -27,6 +27,7 @@ import {
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
+import AttachmentsCard from "./AttachmentsCard";
 import MethodBucketChip, { type MappingMethod } from "../MethodBucketChip";
 import { makeSplitRows } from "../TransactionRow";
 import Card from "@/components/ui/Card";
@@ -924,6 +925,9 @@ export default function TransactionDetailClient({ detail, categories, methodProp
           </div>
         </Card>
       )}
+
+      {/* ── Receipts ───────────────────────────────────────────────────── */}
+      <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} />
 
       {/* ── Note ───────────────────────────────────────────────────────── */}
       <Card bordered className="p-5 sm:p-6">

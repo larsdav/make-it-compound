@@ -1,10 +1,24 @@
 # Receipt / photo attachments on transactions — implementation plan
 
-Status: **PLANNED, not built** (2026-07-15). This is the agreed design for
-attaching receipts/photos/PDFs to a transaction, surfaced on the transaction
-detail page (web `/app/transactions/[id]` + mobile detail screen). Written
-while the detail page shipped so the plan matches its architecture; re-verify
-file references before building.
+Status: **BUILT (v1) 2026-07-15** — same day as planned, with these
+deviations from the text below (the build is authoritative; behavioral
+contract now lives in
+[specs/transactions-and-categorization.md](../specs/transactions-and-categorization.md)
+§Receipt attachments):
+
+- **EXIF handled at v1, better than planned:** images are re-encoded to webp
+  through the IMAGES binding at upload, which strips EXIF/GPS and active
+  content — the "fast-follow" below shipped day one, server-side.
+- **Upload is multipart `file`** (matching `/api/coach/brand-logo`), not
+  raw-body + `X-Filename`.
+- **Mobile is library-picker only** (mirrors the avatar flow, works in the
+  current native build); camera capture deferred — the permission strings
+  would force a fresh native build.
+- Registered in the user-data registry (`receipts/<userId>/` step-deleted;
+  export-portability gap flagged), the deletion sweep, retention doc, and the
+  audit-action union (`attachment.add`/`attachment.delete`).
+
+Original plan follows.
 
 ## Why
 

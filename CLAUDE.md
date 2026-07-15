@@ -412,7 +412,9 @@ in the linked spec.
   ([specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) §fanout)
 - **R2 storage segregation (2026-07-01).** The public `compound-files` bucket (`R2` binding —
   `assets.makeitcompound.com` serves it bucket-wide) may ONLY ever hold avatars/coach-avatars/
-  brand-logos. Reports, exports, and cold archives (audit-log, webhook_events, email_events,
+  brand-logos. Reports, exports, receipt attachments (`receipts/<uploaderId>/…`, 0137,
+  2026-07-15 — served only via the auth-gated `GET /api/attachments/[id]`, never a public
+  URL), and cold archives (audit-log, webhook_events, email_events,
   coach_access_log, session-notes, transactions) MUST write to the PRIVATE bucket
   (`R2_PRIVATE` binding, `compound-private`) via `requirePrivateR2(env)`
   ([lib/r2-private.ts](lib/r2-private.ts)), which THROWS when the binding is unbound rather

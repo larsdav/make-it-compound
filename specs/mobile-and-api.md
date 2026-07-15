@@ -224,6 +224,17 @@ PATCH response is unchanged (base `transactionSchema`). Full behavior:
 [transactions-and-categorization.md](transactions-and-categorization.md)
 §Transaction detail.
 
+**Receipt attachments (2026-07-15).** Upload/stream/delete are REST-only —
+`POST /api/transactions/[id]/attachments` (multipart), `GET/DELETE
+/api/attachments/[id]` — with **no Server-Action twin by design** (multipart
+uploads don't fit actions; web calls the same routes). Mobile thumbnails
+fetch the auth-gated GET with the bearer header. Stable codes:
+`attachment_limit` (409), `attachment_too_large` (413). Detail payload's
+`attachments` field is additive-optional; mobile hides the whole section
+when the field is absent (older server can't accept uploads). Spec:
+[transactions-and-categorization.md](transactions-and-categorization.md)
+§Receipt attachments.
+
 **Manual core-field edits over PATCH (2026-07-15).** `PATCH
 /api/transactions/[id]` additionally accepts optional `name` / `date` /
 `amount` (positive dollars string, like create) / `isIncome` — manual rows

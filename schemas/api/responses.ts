@@ -174,6 +174,16 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
     status:             z.string(),
     streamType:         z.enum(["outflow", "inflow"]),
   }).nullable().optional(),
+  /** Receipt/photo attachments (migration 0137). Bytes stream from
+   *  GET /api/attachments/[id] (auth-gated, private bucket — no public URL).
+   *  `.optional()` for wire-compat with pre-attachment servers. */
+  attachments: z.array(z.object({
+    id:          z.string(),
+    filename:    z.string(),
+    contentType: z.string(),
+    sizeBytes:   z.number(),
+    createdAt:   z.string(),
+  })).optional(),
   /** Same-merchant rollup over the trailing `windowMonths`, household-scoped.
    *  Null when the merchant is unidentifiable or this is its only row. */
   merchantHistory: z.object({

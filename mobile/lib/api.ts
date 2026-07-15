@@ -487,6 +487,66 @@ export const api = {
     /** Delete a manual transaction (is_manual=1 only — Plaid rows 404). */
     delete: (id: string) =>
       request<{ ok: true }>(`/api/transactions/${id}`, { method: "DELETE" }),
+    /** Receipt/photo attachments (migration 0137) — multipart upload mirroring
+     *  `profile.uploadAvatar`'s RN FormData pattern (field name "file", NOT
+     *  "image" — see app/api/transactions/[id]/attachments/route.ts). Returns
+     *  the transaction's FULL refreshed attachment list (the server re-reads
+     *  after insert) — replace the caller's local list wholesale with it
+     *  rather than append-guessing. Stable error statuses: 409
+     *  `attachment_limit` | 413 `attachment_too_large` | 400 (unsupported
+     *  type) — all carry a user-ready `error` string, so callers should show
+     *  `err.message` directly on ApiError rather than routing through
+     *  messageForError (see the transaction-detail screen's
+     *  attachmentErrorMessage helper). */
+    uploadAttachment: async (
+      txnId: string,
+      uri: string,
+      mimeType: string,
+      filename: string,
+    ): Promise<{ ok: true; attachments: NonNullable<TransactionDetail["attachments"]> }> => {
+      const token = await getAccessToken();
+      const form = new FormData();
+      // RN's FormData file part — not a web File object (mirrors profile.uploadAvatar).
+      form.append("file", {
+        uri,
+        name: filename,
+        type: mimeType,
+      } as unknown as Blob);
+      const response = await fetch(`${BASE_URL}/api/transactions/${txnId}/attachments`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!response.ok) {
+        let body: { error?: string; code?: string } = {};
+        try { body = (await response.json()) as typeof body; } catch { /* non-JSON */ }
+        throw new ApiError(response.status, body.code ?? "unknown", body.error ?? `HTTP ${response.status}`);
+      }
+      return (await response.json()) as { ok: true; attachments: NonNullable<TransactionDetail["attachments"]> };
+    },
+    /** DELETE /api/attachments/[id] — the uploader or the transaction's owner
+     *  only (403 otherwise); an out-of-household id 404s indistinguishably. */
+    deleteAttachment: (id: string) =>
+      request<{ ok: true }>(`/api/attachments/${id}`, { method: "DELETE" }),
+    /**
+     * Authed source for one attachment, shaped exactly for RN `<Image>` /
+     * expo-image's `source` prop: `GET /api/attachments/[id]` streams from
+     * the PRIVATE bucket and REQUIRES a bearer token (there's no public
+     * attachment URL, unlike avatars/logos), so a plain `{ uri }` source
+     * 401s. Async because `getAccessToken()` is (a Supabase session read,
+     * refreshing when stale) — callers resolve it per attachment id (e.g. via
+     * a small batched query) and spread the result straight into `source`.
+     * Also doubles as the URL source for the PDF share-sheet flow
+     * (`lib/share-pdf.ts`'s `sharePdf` resolves its own token for the
+     * download, so callers there only need `.uri`).
+     */
+    attachmentSource: async (id: string): Promise<{ uri: string; headers: Record<string, string> }> => {
+      const token = await getAccessToken();
+      return {
+        uri: `${BASE_URL}/api/attachments/${id}`,
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      };
+    },
     /** Multi-select bulk actions (≤500 ids). `categorize` with categoryId=null
      *  clears the category; `delete` only removes manual rows; `exclude` flags
      *  spend rows as one-offs. Owner-scoped server-side. */

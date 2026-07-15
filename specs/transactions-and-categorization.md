@@ -267,6 +267,33 @@ be confused.
   `splitTransaction`/`unsplitTransaction` actions as the list row); recurring
   cards cross-link to `/app/subscriptions` (expenses only).
 
+### Receipt attachments (2026-07-15, migration 0137)
+- A transaction holds up to **3** receipt/photo/PDF attachments (**5 MB**
+  each). Metadata in DB_CORE `transaction_attachments`; bytes ONLY in the
+  private bucket (`requirePrivateR2`) under
+  `receipts/<uploaderId>/<transactionId>/<attachmentId>.<ext>` — never the
+  public bucket, never a public URL. Shared layer:
+  [lib/transactions/attachments.ts](../lib/transactions/attachments.ts);
+  design/decisions: [docs/receipts-attachments-plan.md](../docs/receipts-attachments-plan.md).
+- **Type allowlist by magic bytes** (JPEG/PNG/WebP/PDF — never the client
+  header); images are re-encoded to webp via the IMAGES binding (strips
+  EXIF/GPS + active content), PDFs stored as sniffed. SVG is rejected by
+  construction.
+- Surface: `POST /api/transactions/[id]/attachments` (multipart `file`;
+  household-scoped like other txn metadata; stable codes `attachment_limit`
+  409 / `attachment_too_large` 413), `GET /api/attachments/[id]` (streams
+  after a household check — the ONLY read path; `nosniff`, private cache),
+  `DELETE /api/attachments/[id]` (uploader or txn owner). Web + mobile call
+  the REST routes directly — deliberately no Server-Action twin (uploads).
+  Detail payload carries additive-optional `attachments`.
+- **Lifecycle:** deleting a manual transaction purges its attachments
+  (`purgeAttachmentsForTransaction`, best-effort, both delete paths);
+  account deletion sweeps the `receipts/<userId>/` prefix
+  (lib/lifecycle/deletion.ts) and rows cascade off profiles. Keys are
+  UPLOADER-prefixed, so a member's uploads onto a sibling's rows are erased
+  with the uploader's account (and become unreadable to the sibling then —
+  accepted v1 semantics). Audited as `attachment.add`/`attachment.delete`.
+
 ### Manual transaction edits (2026-07-15)
 - The CORE fields of a manual row (`name`, `date`, `amount` + `isIncome`) are
   editable via `dbUpdateManualTransactionFields`
