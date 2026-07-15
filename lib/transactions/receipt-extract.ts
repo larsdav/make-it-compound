@@ -326,13 +326,24 @@ export async function runReceiptExtraction(
         const { aiRunGatewayOpts } = await import("@/lib/ai/gateway");
         const gw = aiRunGatewayOpts("receipt-extract", 0);
 
+        // Summary rows returned AS items ("Items Subtotal", "Sales Tax",
+        // "Tip", "Total", member credits) roughly double the items sum and
+        // trip the arithmetic gate even when every real item is perfect —
+        // the prompt forbids them, but a deterministic filter is cheaper
+        // than a corrective retry (2026-07-15 Costco multi-page run:
+        // header facts all correct, items stripped for exactly this).
+        const SUMMARY_ROW = /\b(sub\s?total|sales tax|total|tip|change due|credit|you saved|balance due)\b/i;
         const tryParse = (raw: unknown): ReceiptExtraction | null => {
           const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
           const first = extractFirstJsonObject(text);
           if (!first) return null;
           try {
             const candidate = extractionSchema.safeParse(JSON.parse(first));
-            return candidate.success ? candidate.data : null;
+            if (!candidate.success) return null;
+            return {
+              ...candidate.data,
+              items: candidate.data.items.filter((i) => !SUMMARY_ROW.test(i.name)),
+            };
           } catch {
             return null;
           }
@@ -381,7 +392,10 @@ export async function runReceiptExtraction(
                 if (itemsSumPlausible(candidate)) return candidate;
                 bestInsane.v = candidate;
                 const sum = candidate.items.reduce((s, i) => s + i.amountCents, 0);
-                log.warn("receipt_items_sum_implausible", { attachmentId, model, attempt, sum, total: candidate.totalCents });
+                log.warn("receipt_items_sum_implausible", {
+                  attachmentId, model, attempt, sum, total: candidate.totalCents,
+                  items: candidate.items.map((i) => `${i.name.slice(0, 40)}=${i.amountCents}`).join("|").slice(0, 900),
+                });
                 feedback = candidate.totalCents ? correctiveNote(sum, candidate.totalCents) : "";
               } catch (err) {
                 log.warn("receipt_model_attempt_failed", { attachmentId, model, attempt, err });
