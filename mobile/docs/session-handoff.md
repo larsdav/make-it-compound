@@ -1,5 +1,18 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-15 — iOS build 64 archived locally + submitted to TestFlight**
+> (the first camera-capable binary — satisfies the ≥ 64 in-app camera gate
+> below). Pre-archive fixes: `ios/Compound/Info.plist` had the generic Expo
+> default camera/photo purpose strings (prebuild had not been re-run after
+> the expo-image-picker plugin landed) — replaced with the branded receipt
+> strings from app.json, and `NSMicrophoneUsageDescription` REMOVED (capture
+> is images-only; app.json plugin now pins `microphonePermission: false` so
+> a future prebuild keeps it stripped). buildNumber/versionCode 63 → 64.
+> All mandatory pre-archive checks ran clean: node_modules matches lockfile
+> (expo-image-picker 17.0.11, expo-font 14.0.12), ExpoImagePicker in
+> Podfile.lock + Pods manifest, binary strings-check hit ExpoImagePicker (41)
+> and ExpoFont (15) before submitting.
+
 > **2026-07-15 — receipt camera capture is NATIVE-BUILD-gated (> build 63).**
 > app.json now carries the expo-image-picker config plugin with camera +
 > photo-library permission strings, but those only take effect in the NEXT
