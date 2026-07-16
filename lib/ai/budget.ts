@@ -73,6 +73,27 @@ function resolveCap(): number {
   return readEnvNumber("AI_DAILY_CALL_CAP", DEFAULT_DAILY_CALL_CAP);
 }
 
+const AI_DISABLED_VALUES = new Set(["false", "0", "no", "off"]);
+
+/**
+ * Master AI kill switch (`AI_ENABLED`). Default ON: only an EXPLICIT falsey
+ * value ("false"/"0"/"no"/"off") disables — unset/typo = enabled (mirrors
+ * COACH_PAYMENTS_ENABLED's default-on pattern). When off,
+ * `aiBudgetExhausted` reports the budget as permanently exhausted, so every
+ * AI surface — all of which sit behind the breaker (specs/ai-features.md) —
+ * serves its deterministic fallback with zero model calls and zero counter
+ * bumps. Set "false" on the dev workers so deployed dev never bills
+ * Workers-AI inference; flip per-env in wrangler[.consumer].jsonc (no code
+ * change). Read from the env binding first (the consumer worker surfaces
+ * vars on `env`, not process.env), then process.env (main worker / local).
+ */
+export function aiDisabled(env: unknown): boolean {
+  const fromBinding = (env as { AI_ENABLED?: string } | null | undefined)?.AI_ENABLED;
+  const raw = fromBinding
+    ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AI_ENABLED;
+  return typeof raw === "string" && AI_DISABLED_VALUES.has(raw.trim().toLowerCase());
+}
+
 function resolveUserCap(): number {
   return readEnvNumber("AI_USER_DAILY_CALL_CAP", DEFAULT_USER_DAILY_CALL_CAP);
 }
@@ -96,10 +117,17 @@ function dbFromEnv(env: unknown): D1Database | undefined {
 }
 
 /**
- * Returns true when the daily AI-call ceiling has already been reached.
+ * Returns true when the daily AI-call ceiling has already been reached,
+ * or when AI is disabled outright via `AI_ENABLED` (see aiDisabled).
  * Fails open (returns false) when DB_CORE is unavailable.
  */
 export async function aiBudgetExhausted(env: unknown): Promise<boolean> {
+  // Kill switch first — must win even when DB_CORE is absent (local dev),
+  // where the breaker below would otherwise fail open.
+  if (aiDisabled(env)) {
+    log.info("ai_disabled_skip", {});
+    return true;
+  }
   const db = dbFromEnv(env);
   if (!db) return false; // fail-open
   try {

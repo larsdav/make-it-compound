@@ -333,6 +333,42 @@ be confused.
   rules: [ai-features.md](ai-features.md) §Receipt-extraction. Manual
   re-scan: `POST /api/attachments/[id]/extract` (images only, 10/hr/user,
   stable code `extract_unsupported`).
+- **Item tags are user-correctable (2026-07-16):** each line item's category
+  chip is editable on both clients — web renders it as a select over the
+  household picker list, mobile taps into a `CategoryPickerSheet` (with a
+  "No category" clear row). `PATCH /api/attachments/[id]/item-category`
+  `{index, categoryId|null}` writes the chosen category's NAME back into the
+  stored extraction via `setStoredItemCategory` (pure, unit-tested) — the
+  same representation the model emits, so read-time resolution stays one code
+  path — and returns the refreshed wire attachment with the suggestion bundle
+  RECOMPUTED from the corrected tags (a correction can create or dissolve a
+  split/category suggestion live). `index` on wire items addresses the STORED
+  extraction array (zero-amount noise is filtered from the wire, so wire
+  position ≠ stored position); it's `.optional()` — clients degrade to a
+  read-only chip when absent. Receipt metadata ONLY — never writes the
+  transaction; nothing downstream learns from it (no merchant/category
+  rules). NOT Plus-gated (no model call; a downgraded user may tidy an
+  extraction they already have). Only ACTIVE picker categories are
+  assignable (stable codes `bad_category`, `bad_item_index`, `no_extraction`);
+  a re-scan overwrites corrections (explicit start-over). Items never
+  explode into child transactions — one bank charge stays one ledger row;
+  the category-level split IS the breakdown (industry-standard shape).
+- **Receipt item search + list peek (2026-07-16):** the transactions-list
+  `q` search (web page + `GET /api/transactions`, so mobile inherits) ALSO
+  matches receipt LINE-ITEM names — `searchReceiptItems`
+  ([lib/transactions/receipt-item-search.ts](../lib/transactions/receipt-item-search.ts))
+  prefilters DB_CORE with LIKE, verifies in JS against parsed item names
+  only (word-PREFIX per token, mirroring FTS semantics — "shake" matches
+  "Shakes", not vice versa), and the ids are OR'd into the ledger WHERE
+  (cross-DB, so never a join; capped at 50, best-effort — failure degrades
+  to plain FTS). Matched rows carry `receiptItemMatch` (additive-optional)
+  → the "Receipt: …" hint on both clients so a result that doesn't mention
+  the query in its name explains itself. The web list's 📎 badge is a
+  button opening `ReceiptPeekDialog` — an on-demand fetch of the existing
+  detail endpoint rendering receipts READ-ONLY (image/PDF + extraction
+  summary + items; all editing stays on the detail page). Mobile
+  deliberately skips the peek (row tap = detail, one tap away —
+  rationale in mobile/docs/web-parity-gaps.md).
 
 ### Receipt inbox (2026-07-15, migration 0139)
 - Capture-FIRST receipts: upload/photograph with no transaction chosen

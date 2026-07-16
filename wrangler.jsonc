@@ -363,6 +363,12 @@
 		// 404. Automatic valuation is also a Compound Plus feature (gated in the
 		// routes); base users add a property with a manual value for free.
 		"HOME_VALUE_ENABLED": "true",
+		// Master Workers-AI kill switch (lib/ai/budget.ts aiDisabled). Only an
+		// explicit falsey value ("false"/"0"/"no"/"off") disables; when off,
+		// every AI surface serves its deterministic fallback (zero model
+		// calls). Must match the consumer worker (wrangler.consumer.jsonc).
+		// OFF in dev — see the dev block.
+		"AI_ENABLED": "true",
 		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com",
 		// Paddle price IDs (LIVE). Not secret — price IDs are exposed
 		// client-side at checkout anyway, so they live here as plaintext for
@@ -610,6 +616,10 @@
 				// rentcast; RENTCAST_API_KEY is a `wrangler secret put` (never
 				// plaintext). RentCast's free tier (50 calls/mo) covers dev.
 				"HOME_VALUE_ENABLED": "true",
+				// AI OFF in dev (2026-07-16) — the dev worker bills no Workers-AI
+				// inference; every AI surface serves its deterministic fallback.
+				// Must match wrangler.consumer.jsonc's dev block.
+				"AI_ENABLED": "false",
 				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com",
 				// Paddle (SANDBOX) — dev runs on the Paddle sandbox (Stripe was
 				// removed 2026-06-16). Price IDs are not secret (exposed at

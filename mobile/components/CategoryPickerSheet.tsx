@@ -15,11 +15,15 @@ export interface CategoryPickerSheetProps {
   onSelect: (category: Category) => void;
   /** Currently assigned category for the checkmark. */
   selectedId?: string | null;
+  /** When provided, a leading "No category" row clears the assignment
+   *  (used by the receipt item-tag editor; the txn pickers omit it). */
+  onClear?: () => void;
 }
 
 /** Searchable category list in a bottom sheet — used by the transaction
- *  list's swipe action and the detail screen's category row. */
-export function CategoryPickerSheet({ isOpen, onClose, onSelect, selectedId }: CategoryPickerSheetProps) {
+ *  list's swipe action, the detail screen's category row, and the receipt
+ *  item-tag editor. */
+export function CategoryPickerSheet({ isOpen, onClose, onSelect, selectedId, onClear }: CategoryPickerSheetProps) {
   const [search, setSearch] = useState("");
 
   const categoriesQuery = useQuery({
@@ -67,6 +71,26 @@ export function CategoryPickerSheet({ isOpen, onClose, onSelect, selectedId }: C
             data={categories}
             keyExtractor={(c) => c.id}
             keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              onClear && !search.trim() ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="No category"
+                  onPress={() => {
+                    setSearch("");
+                    onClear();
+                  }}
+                  className="flex-row items-center gap-3 border-b border-border active:bg-muted"
+                  style={{ minHeight: MIN_TOUCH_TARGET + 4 }}
+                >
+                  <View className="items-center justify-center rounded-lg" style={{ width: 32, height: 32 }}>
+                    <Text className="text-xl">—</Text>
+                  </View>
+                  <Text className="flex-1 font-sans text-base text-muted-foreground">No category</Text>
+                  {selectedId == null ? <Text style={{ color: colors.primary }}>✓</Text> : null}
+                </Pressable>
+              ) : null
+            }
             renderItem={({ item }) => (
               <Pressable
                 accessibilityRole="button"

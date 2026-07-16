@@ -30,6 +30,7 @@ import { resolveTransactionMappings, listAssignableBuckets } from "@/lib/budget-
 import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import { countAttachmentsForTransactions } from "@/lib/transactions/attachments";
+import { searchReceiptItems } from "@/lib/transactions/receipt-item-search";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -136,6 +137,14 @@ export default async function TransactionsPage({
     filters.push("(date < ? OR (date = ? AND id < ?))");
     params.push(cursorDate, cursorDate, cursorId);
   }
+  // Receipt line-item matches (2026-07-16): a search also finds transactions
+  // whose RECEIPT lists a matching item ("protein shake" → the Costco
+  // charge). Cross-DB (attachments live in DB_CORE), so ids are OR'd in;
+  // the map feeds the per-row "Receipt: …" hint. Best-effort.
+  let receiptMatches = new Map<string, string>();
+  if (q) {
+    receiptMatches = await searchReceiptItems(env, scope.userIds, q).catch(() => new Map<string, string>());
+  }
   if (q) {
     // FTS5 search against transactions_fts. Strip non-word chars (FTS5
     // operator characters), split on whitespace, wrap each token in `*`
@@ -145,12 +154,23 @@ export default async function TransactionsPage({
       .split(/\s+/)
       .filter((t) => t.length > 0)
       .map((t) => `${t}*`);
-    if (tokens.length > 0) {
+    const receiptIds = [...receiptMatches.keys()];
+    if (tokens.length > 0 && receiptIds.length > 0) {
+      const ftsScope = householdScopeSql(scope, "user_id");
+      filters.push(
+        `(id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})
+          OR id IN (${receiptIds.map(() => "?").join(",")}))`,
+      );
+      params.push(tokens.join(" "), ...ftsScope.binds, ...receiptIds);
+    } else if (tokens.length > 0) {
       const ftsScope = householdScopeSql(scope, "user_id");
       filters.push(
         `id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})`,
       );
       params.push(tokens.join(" "), ...ftsScope.binds);
+    } else if (receiptIds.length > 0) {
+      filters.push(`id IN (${receiptIds.map(() => "?").join(",")})`);
+      params.push(...receiptIds);
     }
   }
   const whereSql = filters.join(" AND ");
@@ -396,6 +416,7 @@ export default async function TransactionsPage({
   // Plain object so it serializes cleanly across the RSC boundary into the
   // client TransactionList (a Map isn't a valid prop value).
   const attachmentCountsObj = Object.fromEntries(attachmentCounts);
+  const receiptMatchesObj = Object.fromEntries(receiptMatches);
 
   const methodBuckets: Record<string, string> = {};
   // Current assignment TARGET ids (what the chip's picker preselects) and
@@ -651,6 +672,7 @@ export default async function TransactionsPage({
             memberInfo={memberInfo}
             suggestedTransferIds={new Set()}
             attachmentCounts={attachmentCountsObj}
+            receiptMatches={receiptMatchesObj}
           />
           <Card bordered className="mt-4">
             {rangeIsArchived ? (
@@ -717,6 +739,7 @@ export default async function TransactionsPage({
             methodLabel={methodLabel}
             categoryLinks={categoryLinks}
             attachmentCounts={attachmentCountsObj}
+            receiptMatches={receiptMatchesObj}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native

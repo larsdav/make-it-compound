@@ -289,6 +289,13 @@
     // (grace period) before admin-confirmed revoke. Leave detect-only until the
     // candidate volume is understood.
     "PLAID_DORMANT_PRUNE_ENABLED": "false",
+    // Master Workers-AI kill switch (lib/ai/budget.ts aiDisabled) — mirrors
+    // wrangler.jsonc. The consumer runs AI in the engagement crons (nudge,
+    // winback, monthly report, digests) + queue-side categorization/embedding;
+    // when off, all of them serve deterministic fallbacks. NOTE: this worker
+    // has no process.env, so aiDisabled reads it from the env vars object —
+    // it MUST live here, not just on the main worker. OFF in dev.
+    "AI_ENABLED": "true",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
     // Booking link for coach-nurture drip email 5 (src/workers/cron/
     // coach-nurture.ts → queue renderEmail). Mirrors the main worker's var;
@@ -474,6 +481,10 @@
         "PLAID_INVESTMENTS_ENABLED": "false",
         "PLAID_RECURRING_ENABLED": "false",
         "PLAID_DORMANT_PRUNE_ENABLED": "false",
+        // AI OFF in dev (2026-07-16) — no Workers-AI inference from the dev
+        // consumer (crons + queue categorization/embedding all serve their
+        // deterministic fallbacks). Must match wrangler.jsonc's dev block.
+        "AI_ENABLED": "false",
         // Home-value (AVM) ON in dev — lets the cost-alerts cron's
         // checkHomeValueCost run. The monthly refresh itself executes on the
         // MAIN worker (via service binding); this flag only gates the cost check.

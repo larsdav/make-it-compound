@@ -253,7 +253,18 @@ PDFs, 10/hr/user, `extract_unsupported`; 402 `plus_required` for base tier —
 AI extraction is Plus-gated 2026-07-15, capture stays free). Mobile applies the CATEGORY suggestion
 via the existing PATCH and renders the SPLIT suggestion read-only (split
 editing is a documented web-only non-goal). Suggestions are never
-auto-applied on either client.
+auto-applied on either client. **Item-tag corrections (2026-07-16):**
+`PATCH /api/attachments/[id]/item-category` `{index, categoryId|null}`
+rewrites one line item's stored category tag and returns the refreshed
+attachment (suggestions recomputed). `items[].index` is additive-optional —
+older builds keep the read-only chip. Not Plus-gated. Stable codes:
+`no_extraction` (409), `bad_category`, `bad_item_index` (400). Both clients
+call this route directly (no Server-Action twin, same as the other
+attachment mutations). **Item search (2026-07-16):** `GET /api/transactions?q=`
+also matches receipt line-item names; matched rows carry
+`receiptItemMatch` (additive-optional) — mobile renders it as the
+"Receipt: …" row hint. The web list's receipt-peek dialog is a documented
+web-only non-goal (web-parity-gaps.md).
 
 **Manual core-field edits over PATCH (2026-07-15).** `PATCH
 /api/transactions/[id]` additionally accepts optional `name` / `date` /

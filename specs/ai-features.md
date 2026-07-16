@@ -245,7 +245,23 @@ them safe and cheap.
   ([lib/reports/monthly.ts](../lib/reports/monthly.ts)), and nudge's subject
   generator ([src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts)) — the
   latter two were already gateway-routed and only gained the breaker. A new
-  unguarded `ai.run`/`env.AI.run` call site is a review defect.
+  unguarded `ai.run`/`env.AI.run` call site is a review defect. (2026-07-16:
+  Sanity content indexing `indexSanityContent` gained the missing
+  `aiBudgetExhausted` check — it previously recorded calls but never gated.)
+- **Master kill switch `AI_ENABLED` (2026-07-16).** `aiDisabled(env)` in
+  [lib/ai/budget.ts](../lib/ai/budget.ts) — default ON; only an EXPLICIT
+  falsey value ("false"/"0"/"no"/"off") disables. Checked at the top of
+  `aiBudgetExhausted`, BEFORE the DB fail-open, so it works even without
+  DB_CORE and every surface behind the breaker (all of them — see above)
+  serves its deterministic fallback with zero model calls and zero counter
+  bumps. Reads the env binding first (the consumer worker has no
+  `process.env`), then `process.env`. **Set "false" on BOTH dev workers**
+  (wrangler.jsonc + wrangler.consumer.jsonc dev blocks, 2026-07-16 — deployed
+  dev bills no Workers-AI inference); prod is "true" on both. Flip the values
+  together, same rule as `PLAID_RECURRING_ENABLED`. This disables INFERENCE
+  only; since the query embedding is itself inference, semantic search skips
+  its vector leg while disabled (transaction search still returns its
+  keyword/exact hits, blog search renders its empty state).
 - **AI Gateway caching is EXACT-match, not semantic (clarified 2026-07-10).**
   The gateway caches on a hash of the entire request body — any change to a
   batched prompt (one new transaction joining a 20-row mapping batch) is a

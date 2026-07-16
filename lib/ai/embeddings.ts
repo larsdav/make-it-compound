@@ -410,6 +410,13 @@ export async function indexSanityContent(
   const texts = chunks.map((c) =>
     `${input.title}\n\n${input.tags.join(" ")}\n\n${c}`.trim(),
   );
+  // Global breaker / AI_ENABLED kill switch — this was the one embedding
+  // writer without the check. Skipping is safe: the Sanity webhook re-indexes
+  // on the next publish, and the content backfill re-covers the gap.
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_skip_content_index", { documentId: input.documentId });
+    return;
+  }
   await recordAiCalls(env, Math.ceil(texts.length / EMBED_BATCH));
   const values = await generateEmbeddings(texts, env);
   const index = requireContentIndex(env);

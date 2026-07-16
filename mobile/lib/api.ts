@@ -542,6 +542,17 @@ export const api = {
         `/api/attachments/${id}/extract`,
         { method: "POST" },
       ),
+    /** PATCH /api/attachments/[id]/item-category — correct one receipt line
+     *  item's category tag (2026-07-16). `index` is the wire item's `index`
+     *  field (its position in the STORED extraction); `categoryId: null`
+     *  clears the tag. Returns the refreshed attachment with the suggestion
+     *  bundle recomputed from the corrected tags. Receipt metadata only —
+     *  never writes the transaction. Not Plus-gated (no model call). */
+    setAttachmentItemCategory: (id: string, index: number, categoryId: string | null) =>
+      request<{ ok: true; attachment: NonNullable<TransactionDetail["attachments"]>[number] }>(
+        `/api/attachments/${id}/item-category`,
+        { method: "PATCH", body: { index, categoryId } },
+      ),
     /**
      * Authed source for one attachment, shaped exactly for RN `<Image>` /
      * expo-image's `source` prop: `GET /api/attachments/[id]` streams from
