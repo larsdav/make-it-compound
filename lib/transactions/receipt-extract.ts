@@ -353,7 +353,12 @@ export async function runReceiptExtraction(
     let pdfText: string | null = null;
     if (isPdf && args.extractPdfTextLocal) {
       try {
-        pdfText = await args.extractPdfTextLocal(bytes);
+        // COPY the bytes: pdf.js transfers (detaches) the buffer it's
+        // given, so passing `bytes` itself leaves a ZERO-LENGTH view for
+        // the raster fallback below — every production raster rendered an
+        // empty PDF while workstation repros (fresh bytes) worked
+        // (2026-07-15, found via the pdf_raster_debug post-mortem).
+        pdfText = await args.extractPdfTextLocal(bytes.slice());
       } catch (err) {
         log.warn("pdf_text_extract_failed", { attachmentId, err });
       }
