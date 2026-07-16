@@ -982,6 +982,18 @@ export default function TransactionDetailScreen() {
               ) : null}
             </View>
 
+            {/* What the button actually does — receipts aren't just storage.
+                Shown only before the first attachment so the section stays
+                compact once tiles exist. AI reading is Plus-gated server-side
+                (402 plus_required surfaces via attachmentErrorMessage). */}
+            {attachmentList.length === 0 ? (
+              <Text className="mt-2 font-sans text-xs text-muted-foreground">
+                Snap or upload a receipt to keep with this transaction. On Compound Plus,
+                it&apos;s read automatically — merchant, total, and line items — to suggest a
+                category or split. Nothing is applied without your tap.
+              </Text>
+            ) : null}
+
             {/* Receipt intelligence (0138) — per-attachment extraction
                 insights under the tiles. SUGGESTIONS ONLY: nothing is ever
                 auto-applied, the user taps (specs contract). skipped_opt_out

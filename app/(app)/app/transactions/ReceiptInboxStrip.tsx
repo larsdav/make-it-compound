@@ -86,6 +86,7 @@ function AddReceiptButton({
 }) {
   return (
     <label
+      title="Save a receipt before it has a transaction — on Compound Plus it's read automatically and matched to the right charge for you to confirm"
       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-dashed border-stone-200 dark:border-white/8 text-gray-500 dark:text-ink-50/65 transition-colors ${
         mobileCapture ? "sm:hidden" : ""
       } ${

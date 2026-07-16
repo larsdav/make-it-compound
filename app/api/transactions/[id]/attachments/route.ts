@@ -95,7 +95,14 @@ export async function POST(
 
   const attachmentId = crypto.randomUUID();
   const key = attachmentR2Key(user.id, id, attachmentId, stored.contentType);
-  const initialStatus = "pending"; // images AND digital PDFs (text-layer path) both scan now
+  // AI extraction is a Compound Plus feature (2026-07-15) — CAPTURE stays
+  // free on every tier (the attachment stores, previews, exports normally);
+  // only the model pass is gated. NULL status = "never scanned", the same
+  // state as a pre-0138 row, so an upgrade later makes old uploads
+  // scannable via the re-scan route with no backfill.
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  const plus = await isPlusTier(user.id, env);
+  const initialStatus = plus ? "pending" : null;
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },

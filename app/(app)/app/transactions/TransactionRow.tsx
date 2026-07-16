@@ -431,12 +431,17 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch(`/api/transactions/${t.id}/attachments`, { method: "POST", body: fd });
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      const body = (await res.json().catch(() => null)) as
+        | { error?: string; attachments?: { extraction?: { status?: string } }[] }
+        | null;
       if (!res.ok) {
         toast.error(body?.error ?? "Couldn't upload the receipt. Please try again.");
         return;
       }
-      toast.success("Receipt attached — scan starts automatically");
+      // A `pending` extraction on the fresh row means the AI scan actually
+      // started (Plus). Base tier stores the file only — say so truthfully.
+      const scanning = body?.attachments?.some((a) => a.extraction?.status === "pending") ?? false;
+      toast.success(scanning ? "Receipt attached — scan starts automatically" : "Receipt attached");
       router.refresh();
     } catch (e) {
       logClientError("transactions.quick_attach_failed", e, { module: "transactions.row" });
@@ -759,6 +764,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 {!readOnly && (
                   <label
                     onClick={(e) => e.stopPropagation()}
+                    title="Attach a receipt or document — on Compound Plus it's read automatically (merchant, total, line items) to suggest a category or split"
                     className={`flex items-center gap-1.5 text-xs transition-colors ${
                       uploadingAttachment
                         ? "text-gray-400 dark:text-ink-50/40 cursor-not-allowed"

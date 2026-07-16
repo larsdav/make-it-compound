@@ -294,6 +294,11 @@ be confused.
   with the uploader's account (and become unreadable to the sibling then —
   accepted v1 semantics). Audited as `attachment.add`/`attachment.delete`.
 - **Receipt intelligence (0138):** one extraction pass per uploaded receipt.
+  **Plus-gated (2026-07-15):** capture is free on every tier; the AI pass is
+  Compound Plus — non-Plus uploads insert with a NULL extraction status (=
+  never scanned) and skip dispatch, the re-scan route 402s `plus_required`,
+  and an upgrade makes old uploads scannable with no backfill
+  ([subscriptions-and-billing.md](subscriptions-and-billing.md) §Plus-gated features).
   Execution is QUEUED, never `waitUntil`: the upload/re-scan route marks the
   row `pending` and POSTs the consumer's `/__run-receipt-extract`
   (x-jobs-secret), which enqueues a `receipt_extract` fanout message — the

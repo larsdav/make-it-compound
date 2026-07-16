@@ -45,9 +45,12 @@ export default async function TransactionDetailPage({
   // Household read scope (categories picker) and method-page framing both
   // depend only on the caller's id — resolve them concurrently, mirroring
   // the list page's fan-out (app/(app)/app/transactions/page.tsx ~208-225).
-  const [scope, methodCtx] = await Promise.all([
+  const [scope, methodCtx, isPlus] = await Promise.all([
     getHouseholdReadScope(user.id, env),
     getMethodPageContext(env, user.id),
+    // Receipt AI extraction is Plus-gated (2026-07-15) — the attachments
+    // card tailors its copy/scan affordances to the tier.
+    import("@/lib/billing/tier").then(({ isPlusTier }) => isPlusTier(user.id, env)).catch(() => false),
   ]);
 
   // Categories for the editor — active-only OFFERING list (the current
@@ -133,6 +136,7 @@ export default async function TransactionDetailPage({
         categories={categories}
         methodProps={methodProps}
         budgetImpact={budgetImpact}
+        isPlus={isPlus}
       />
     </PageShell>
   );

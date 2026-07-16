@@ -42,6 +42,13 @@ export async function POST(
   }
 
   const env = await getEnvAsync();
+
+  // AI extraction is Plus-gated (2026-07-15) — capture is free on every
+  // tier, the model pass isn't. Same stable code as the other Plus gates.
+  const { isPlusTier, PLUS_REQUIRED_CODE } = await import("@/lib/billing/tier");
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Receipt scanning is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
   const row = await getAttachmentRow(env, attachmentId);
   if (!row) return notFound("Attachment not found");
 

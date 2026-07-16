@@ -104,7 +104,14 @@ export async function POST(req: NextRequest) {
 
   const inboxId = crypto.randomUUID();
   const key = inboxR2Key(user.id, inboxId, stored.contentType);
-  const initialStatus = "pending"; // images AND digital PDFs (text-layer path) both scan now
+  // AI extraction is Plus-gated (2026-07-15): capture stays free — the
+  // receipt stores and can be matched to any transaction by hand — but the
+  // model pass (and therefore the auto-suggested matches, which key off
+  // the extracted total) only runs for Plus households. NULL = never
+  // scanned; an upgrade later makes existing rows scannable.
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  const plus = await isPlusTier(user.id, env);
+  const initialStatus = plus ? "pending" : null;
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },
@@ -148,7 +155,7 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json(
-    { ok: true, receipt: { id: inboxId, filename: sanitizeFilename(file.name || "receipt"), contentType: stored.contentType, createdAt: new Date().toISOString(), extraction: { status: initialStatus }, candidates: [] } },
+    { ok: true, receipt: { id: inboxId, filename: sanitizeFilename(file.name || "receipt"), contentType: stored.contentType, createdAt: new Date().toISOString(), ...(initialStatus ? { extraction: { status: initialStatus } } : {}), candidates: [] } },
     { status: 201 },
   );
 }

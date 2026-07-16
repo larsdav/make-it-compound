@@ -65,6 +65,10 @@ interface Props {
   /** The page's resolved display name for this transaction — used for the
    *  insights region's accessible label. */
   merchantLabel: string;
+  /** Viewer's plan tier (server-resolved). Capture is free on every tier;
+   *  AI extraction — and therefore the scan button and the "what this does"
+   *  copy — is Plus-only (2026-07-15). */
+  isPlus: boolean;
 }
 
 function fmt(cents: number): string {
@@ -80,7 +84,7 @@ function Spinner({ className }: { className: string }) {
   );
 }
 
-export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel }: Props) {
+export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel, isPlus }: Props) {
   const router = useRouter();
   const [attachments, setAttachments] = useState<AttachmentItem[]>(initial);
   const [uploading, setUploading] = useState(false);
@@ -369,7 +373,12 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
         })}
 
         {attachments.length < MAX_PER_TXN && (
-          <label className={addTileClass("flex")}>
+          <label
+            className={addTileClass("flex")}
+            title={isPlus
+              ? "Add a receipt — Compound reads the merchant, total, and line items and suggests a category or split"
+              : "Add a receipt or document to keep with this transaction"}
+          >
             {uploading ? (
               <Spinner className="w-5 h-5 animate-spin text-brand-green dark:text-mint" />
             ) : (
@@ -427,7 +436,20 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
 
       {attachments.length === 0 && (
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
-          Attach a receipt, invoice, or photo (JPEG, PNG, WebP, or PDF — 5 MB max).
+          Attach a receipt, invoice, or photo (JPEG, PNG, WebP, or PDF — 5 MB max).{" "}
+          {isPlus ? (
+            <>Compound reads the merchant, total, and line items, checks them against this
+            charge, and suggests a category or a split — nothing is applied without your tap.</>
+          ) : (
+            <>
+              On{" "}
+              <a href="/app/settings/billing" className="font-medium text-brand-green dark:text-mint hover:underline">
+                Compound Plus
+              </a>
+              , receipts are also read automatically — merchant, total, and line items — to
+              suggest categories and splits.
+            </>
+          )}
         </p>
       )}
 
@@ -454,8 +476,19 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
         </p>
       )}
 
-      {/* Failed / never-scanned image attachments: explicit re-scan only. */}
-      {scannable.length > 0 && (
+      {/* Failed / never-scanned image attachments: explicit re-scan only.
+          Non-Plus viewers get one upsell line instead of per-file buttons —
+          the server 402s the scan route for them anyway. */}
+      {scannable.length > 0 && !isPlus && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          Automatic receipt reading (merchant, total, and line items) is a{" "}
+          <a href="/app/settings/billing" className="font-medium text-brand-green dark:text-mint hover:underline">
+            Compound Plus
+          </a>{" "}
+          feature — your attachments are saved and ready to scan if you upgrade.
+        </p>
+      )}
+      {scannable.length > 0 && isPlus && (
         <div className="mt-3 space-y-1">
           {scannable.map((a) => (
             <div key={a.id} className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">

@@ -248,8 +248,9 @@ the shared upload codes. The Plus tax bundle
 **Receipt intelligence wire (0138).** Each attachment may carry an optional
 `extraction` object (status enum + merchant/date/total + items + derived
 `totalMatch`/`suggestedCategory`/`suggestedSplit`) — all additive-optional.
-`POST /api/attachments/[id]/extract` re-runs the scan inline (images only,
-10/hr/user, `extract_unsupported`). Mobile applies the CATEGORY suggestion
+`POST /api/attachments/[id]/extract` re-runs the scan async-202 (images +
+PDFs, 10/hr/user, `extract_unsupported`; 402 `plus_required` for base tier —
+AI extraction is Plus-gated 2026-07-15, capture stays free). Mobile applies the CATEGORY suggestion
 via the existing PATCH and renders the SPLIT suggestion read-only (split
 editing is a documented web-only non-goal). Suggestions are never
 auto-applied on either client.
