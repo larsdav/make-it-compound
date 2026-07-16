@@ -1,0 +1,69 @@
+[
+  {
+    "url": "https://www.producthunt.com/posts/new",
+    "name": "Product Hunt",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "notes": "Launch listing for the consumer app. High-leverage, one-time event; schedule the launch, don't just submit."
+  },
+  {
+    "url": "https://alternativeto.net/faq/",
+    "name": "AlternativeTo",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "notes": "Consumer 'X alternative' discovery intent. Use 'Suggest new application', list as an alternative to YNAB/Monarch/Copilot/Goodbudget/EveryDollar."
+  },
+  {
+    "url": "https://www.g2.com/products/new",
+    "name": "G2",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "notes": "Financial Wellness category. Requires a work email (name@makeitcompound.com) to create the listing, not a free-mail address. Best framed around Compound for Coaches (B2B)."
+  },
+  {
+    "url": "https://www.capterra.com/vendors/",
+    "name": "Capterra",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "notes": "Requires a vendor account. Also syndicates to Software Advice + GetApp (Gartner Digital Markets) for one submission."
+  },
+  {
+    "url": "https://www.saashub.com/submit",
+    "name": "SaaSHub",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "notes": "Free, low-effort listing. List competitors (YNAB, Monarch, Copilot, Tiller, EveryDollar) to avoid queue de-prioritization."
+  },
+  {
+    "url": "https://www.afcpe.org/news-and-publications/get-published/",
+    "name": "AFCPE Money Mindset Blog (guest post)",
+    "type": "resource_page",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "contact": "communications@afcpe.org",
+    "notes": "Premier financial-counseling org; exact ICP for Compound for Coaches. Pitched a methods-matching guest post, not a product placement. Gmail draft created."
+  },
+  {
+    "url": "https://simply.coach/blog/best-financial-coaching-tools/",
+    "name": "Simply.Coach — Best Financial Coaching Tools",
+    "type": "listicle",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "contact": "reachus@simply.coach",
+    "notes": "Coaching-practice platform (not a competitor) listing client-facing tools like YNAB/Tiller. Gmail draft created."
+  },
+  {
+    "url": "https://robberger.com/ynab-alternatives/",
+    "name": "Rob Berger — YNAB Alternatives",
+    "type": "listicle",
+    "status": "prepared",
+    "date": "2026-07-16",
+    "contact": "https://robberger.com/contact/ (no public email found — contact form only)",
+    "notes": "Independent personal-finance blogger/YouTuber, ~20k newsletter. No draft created (no email); pitch copy is in the routine's chat output for the founder to paste into the contact form."
+  }
+]

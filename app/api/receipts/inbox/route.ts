@@ -26,7 +26,7 @@ import {
   findMatchCandidates,
   type InboxRow,
 } from "@/lib/transactions/receipt-inbox";
-import { runReceiptExtraction, parseStoredExtraction } from "@/lib/transactions/receipt-extract";
+import { dispatchReceiptExtraction, parseStoredExtraction } from "@/lib/transactions/receipt-extract";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
@@ -104,7 +104,14 @@ export async function POST(req: NextRequest) {
 
   const inboxId = crypto.randomUUID();
   const key = inboxR2Key(user.id, inboxId, stored.contentType);
-  const initialStatus = stored.contentType === "application/pdf" ? "unsupported" : "pending";
+  // AI extraction is Plus-gated (2026-07-15): capture stays free — the
+  // receipt stores and can be matched to any transaction by hand — but the
+  // model pass (and therefore the auto-suggested matches, which key off
+  // the extracted total) only runs for Plus households. NULL = never
+  // scanned; an upgrade later makes existing rows scannable.
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  const plus = await isPlusTier(user.id, env);
+  const initialStatus = plus ? "pending" : null;
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },
@@ -133,24 +140,22 @@ export async function POST(req: NextRequest) {
   });
 
   if (initialStatus === "pending") {
-    waitUntil(
-      (async () => {
-        const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-        await runReceiptExtraction(env, {
-          attachmentId: inboxId,
-          r2Key: key,
-          contentType: stored.contentType,
-          uploaderId: user.id,
-          txnOwnerId: user.id,
-          categories: cats,
-          table: "receipt_inbox",
-        });
-      })().catch((err) => log.warn("inbox_extract_dispatch_failed", { inboxId, err })),
-    );
+    // Dispatch to the CONSUMER worker (2026-07-15d) — see the attachments
+    // route; awaits only the handoff ACK.
+    const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
+    await dispatchReceiptExtraction(env, {
+      attachmentId: inboxId,
+      r2Key: key,
+      contentType: stored.contentType,
+      uploaderId: user.id,
+      txnOwnerId: user.id,
+      categories: cats,
+      table: "receipt_inbox",
+    });
   }
 
   return NextResponse.json(
-    { ok: true, receipt: { id: inboxId, filename: sanitizeFilename(file.name || "receipt"), contentType: stored.contentType, createdAt: new Date().toISOString(), extraction: { status: initialStatus }, candidates: [] } },
+    { ok: true, receipt: { id: inboxId, filename: sanitizeFilename(file.name || "receipt"), contentType: stored.contentType, createdAt: new Date().toISOString(), ...(initialStatus ? { extraction: { status: initialStatus } } : {}), candidates: [] } },
     { status: 201 },
   );
 }

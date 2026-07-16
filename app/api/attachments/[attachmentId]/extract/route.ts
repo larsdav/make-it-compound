@@ -17,7 +17,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope } from "@/lib/household";
 import { getAttachmentRow, listAttachments } from "@/lib/transactions/attachments";
-import { runReceiptExtraction, buildAttachmentWire } from "@/lib/transactions/receipt-extract";
+import { dispatchReceiptExtraction, buildAttachmentWire } from "@/lib/transactions/receipt-extract";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { rateLimit } from "@/lib/rate-limit";
 import { apiError, unauthorized, badRequest, notFound, rateLimited } from "@/lib/api-error";
@@ -42,14 +42,23 @@ export async function POST(
   }
 
   const env = await getEnvAsync();
+
+  // AI extraction is Plus-gated (2026-07-15) — capture is free on every
+  // tier, the model pass isn't. Same stable code as the other Plus gates.
+  const { isPlusTier, PLUS_REQUIRED_CODE } = await import("@/lib/billing/tier");
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Receipt scanning is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
   const row = await getAttachmentRow(env, attachmentId);
   if (!row) return notFound("Attachment not found");
 
   const scope = await getHouseholdReadScope(user.id, env);
   if (!scope.userIds.includes(row.user_id)) return notFound("Attachment not found");
 
-  if (!row.content_type.startsWith("image/")) {
-    return apiError(400, "Only image receipts can be scanned.", { code: "extract_unsupported" });
+  // Images AND PDFs are both scannable (2026-07-15b: digital PDFs go
+  // through the text-layer path; scanned PDFs come back `unsupported`).
+  if (!row.content_type.startsWith("image/") && row.content_type !== "application/pdf") {
+    return apiError(400, "This file type can't be scanned.", { code: "extract_unsupported" });
   }
 
   const txn = await ledgerForUser(user.id, env)
@@ -59,7 +68,17 @@ export async function POST(
   if (!txn) return notFound("Attachment not found");
 
   const active = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-  await runReceiptExtraction(env, {
+
+  // ASYNC since 2026-07-15c: the full ladder (text + raster + vision) can
+  // run past Cloudflare's ~100s inline-response deadline, which killed the
+  // connection and left the client's "Scanning…" state dangling. Mark the
+  // row pending NOW, run via waitUntil, respond 202 immediately — the
+  // clients' standard pending-poll picks up the result.
+  await env.DB_CORE
+    .prepare(`UPDATE transaction_attachments SET extraction_status = 'pending' WHERE id = ?`)
+    .bind(attachmentId)
+    .run();
+  await dispatchReceiptExtraction(env, {
     attachmentId,
     r2Key: row.r2_key,
     contentType: row.content_type,
@@ -68,18 +87,13 @@ export async function POST(
     categories: active,
   });
 
-  // Return the refreshed wire attachment (with suggestions when done).
   const metas = await listAttachments(env, row.transaction_id);
   const meta = metas.find((m) => m.id === attachmentId);
   if (!meta) return notFound("Attachment not found");
-  const { results: splitRows } = await env.DB_CORE
-    .prepare(`SELECT 1 AS hit FROM transaction_splits WHERE transaction_id = ? LIMIT 1`)
-    .bind(row.transaction_id)
-    .all<{ hit: number }>();
   const wire = buildAttachmentWire(
     meta,
-    { amountCents: txn.amount_cents, categoryId: txn.category_id, hasSplits: (splitRows?.length ?? 0) > 0 },
+    { amountCents: txn.amount_cents, categoryId: txn.category_id, hasSplits: false },
     active,
   );
-  return NextResponse.json({ ok: true, attachment: wire });
+  return NextResponse.json({ ok: true, attachment: wire }, { status: 202 });
 }

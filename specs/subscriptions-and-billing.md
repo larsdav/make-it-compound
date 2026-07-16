@@ -333,6 +333,15 @@ consumer app and that households share one subscription.
   server-side via `isPlusTier` → 402 `plus_required` (the gate is never
   client-trustable). The set:
   - **AI Ask** (`/api/ask` + the `/app/ask` page wall).
+  - **AI receipt scanning (2026-07-15)** — receipt/document CAPTURE stays free
+    on every tier (attachments store, preview, export, and the tax-receipts
+    rows exist regardless); the model extraction is Plus. Upload routes insert
+    non-Plus rows with a NULL extraction status (= "never scanned", same as a
+    pre-0138 row) and skip the dispatch; `POST /api/attachments/[id]/extract`
+    402s `plus_required`. An upgrade makes existing uploads scannable with no
+    backfill. Gate = `isPlusTier(uploaderId)` (household- and admin-aware).
+    Inbox auto-match suggestions key off the extracted total, so base-tier
+    inbox receipts store + match manually but never auto-suggest.
   - **Investment analysis + live holdings** (`/api/funds/holdings` + the
     `/app/retirement` page) AND the Plaid **holdings sync itself**
     (`syncInvestmentHoldings` no-ops for a base owner — saves the ~$0.18/acct/mo

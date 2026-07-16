@@ -161,6 +161,28 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
         env as unknown as Parameters<typeof sendCoachSessionBriefForCadence>[1],
       );
     }
+    case "receipt_extract": {
+      // Never m.retry() a receipt: the runner writes a terminal status on
+      // every internal failure, so a throw here would re-run a completed
+      // extraction. Swallowing is correct — the UI's re-scan button is the
+      // retry path.
+      const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
+      const { extractPdfTextLines } = await import("./pdf-text");
+      await runReceiptExtraction(
+        env as unknown as Parameters<typeof runReceiptExtraction>[0],
+        {
+          attachmentId: msg.attachmentId,
+          r2Key:        msg.r2Key,
+          contentType:  msg.contentType,
+          uploaderId:   msg.uploaderId,
+          txnOwnerId:   msg.txnOwnerId,
+          categories:   msg.categories,
+          table:        msg.table,
+          extractPdfTextLocal: extractPdfTextLines,
+        },
+      ).catch((err) => log.error("receipt_extract_failed", { attachmentId: msg.attachmentId, err }));
+      return;
+    }
   }
 }
 

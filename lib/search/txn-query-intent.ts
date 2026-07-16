@@ -24,6 +24,7 @@
 
 import { z } from "zod";
 import { withAiBudget } from "@/lib/ai/budget";
+import { extractFirstJsonObject } from "@/lib/ai/json";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "search.txn-intent" });
@@ -258,9 +259,12 @@ export async function parseTxnQueryAi(
       const raw = res?.response;
       const text =
         typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) return deterministic;
-      const parsed = aiIntentSchema.safeParse(JSON.parse(jsonMatch[0]));
+      // First BALANCED object, never a greedy first-{-to-last-} regex — a
+      // looping model that repeats the (correct) block until max_tokens
+      // otherwise turns a good parse into garbage (lib/ai/json.ts).
+      const first = extractFirstJsonObject(text);
+      if (!first) return deterministic;
+      const parsed = aiIntentSchema.safeParse(JSON.parse(first));
       if (!parsed.success) return deterministic;
       const p = parsed.data;
 

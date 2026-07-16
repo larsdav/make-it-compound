@@ -65,6 +65,7 @@ import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limi
 import { sendViaCloudflare, isCfRecipientSuppressed } from "@/lib/email/cloudflare-send";
 import { getEmailSuppression } from "@/lib/email/bounce-suppression";
 import { bumpOpsCounter } from "@/lib/ops-counters";
+import { extractPdfTextLines } from "./pdf-text";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -81,6 +82,10 @@ interface ConsumerEnv {
   DB_CACHE: D1Database;
   FMP_API_KEY?: string;
   KV_CACHE: KVNamespace;
+  /** Private artifacts bucket (receipts, reports, archives) — bound in
+   *  wrangler.consumer.jsonc; optional so a mis-provisioned env degrades
+   *  to a 500 on the internal endpoints instead of a type lie. */
+  R2_PRIVATE?: R2Bucket;
   PLAID_QUEUE: Queue<unknown>;
   BILLING_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
@@ -364,6 +369,12 @@ const consumerWorker = {
     }
     if (request.method === "POST" && url.pathname === "/__notify-internal") {
       return handleInternalPush(request, env, ctx);
+    }
+    if (request.method === "POST" && url.pathname === "/__extract-pdf-text") {
+      return handleExtractPdfText(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/__run-receipt-extract") {
+      return handleRunReceiptExtract(request, env);
     }
     if (request.method === "POST" && url.pathname === "/__sentry-forward") {
       return handleSentryForward(request, env);
@@ -2165,8 +2176,105 @@ async function handleWsUpgrade(
   // they're structurally compatible at runtime; the lib.dom Headers just
   // declares an extra `getSetCookie` method we never call.
   const forwarded = new Request("https://do/connect", request as unknown as RequestInit);
-  const res = await stub.fetch(forwarded as unknown as Parameters<typeof stub.fetch>[0]);
-  return res as unknown as Response;
+  try {
+    const res = await stub.fetch(forwarded as unknown as Parameters<typeof stub.fetch>[0]);
+    return res as unknown as Response;
+  } catch (err) {
+    // A deploy restarts every DO; upgrades in flight during the restart die
+    // with "internal error; reference = …". That's a retry, not an incident —
+    // 503 tells the client's reconnect loop to try again instead of the
+    // exception surfacing as an unhandled Sentry error (2026-07-15 burst).
+    console.warn("ws_upgrade_do_unavailable", err);
+    return new Response("hub unavailable, retry", { status: 503, headers: { "Retry-After": "3" } });
+  }
+}
+
+/**
+ * Receipt-extraction executor (2026-07-15d) — the main worker's OpenNext
+ * route handlers can't reliably keep post-response work alive, so it
+ * DISPATCHES here (lib/transactions/receipt-extract.ts
+ * dispatchReceiptExtraction) and THIS worker runs the full ladder under a
+ * dependable ctx.waitUntil. Auth: x-jobs-secret. Responds 202 immediately.
+ * CONSUMER_WORKER_URL isn't a var on this worker, so the PDF text hop
+ * self-targets via the request origin.
+ */
+async function handleRunReceiptExtract(
+  request: Request,
+  env: ConsumerEnv,
+): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
+    return new Response(null, { status: 404 });
+  }
+  const body = await request.json().catch(() => null) as {
+    attachmentId?: string; r2Key?: string; contentType?: string;
+    uploaderId?: string; txnOwnerId?: string;
+    categories?: { id: string; name: string; icon: string; color: string; is_income: boolean }[];
+    table?: "transaction_attachments" | "receipt_inbox";
+  } | null;
+  if (!body?.attachmentId || !body.r2Key?.startsWith("receipts/") || !body.contentType || !body.uploaderId || !body.txnOwnerId) {
+    return new Response("bad body", { status: 400 });
+  }
+  // Enqueue, don't waitUntil: the full ladder (PDF text + raster + vision,
+  // up to ~75s wall) outlives the post-response waitUntil window — the
+  // runtime killed it silently mid-run, leaving rows stuck 'pending' with
+  // no status write and no log (2026-07-15). The fanout consumer gets
+  // minutes of budget per message plus retries + DLQ for free.
+  const msg: import("@/schemas/domain/fanout-queue").FanoutQueueMessage = {
+    kind:         "receipt_extract",
+    attachmentId: body.attachmentId,
+    r2Key:        body.r2Key,
+    contentType:  body.contentType,
+    uploaderId:   body.uploaderId,
+    txnOwnerId:   body.txnOwnerId,
+    categories:   body.categories ?? [],
+    table:        body.table ?? "transaction_attachments",
+  };
+  await env.FANOUT_QUEUE.send(msg);
+  return new Response(JSON.stringify({ ok: true }), { status: 202, headers: { "Content-Type": "application/json" } });
+}
+
+/**
+ * Internal PDF text extraction (2026-07-15) — the pdf.js build (`unpdf`) is
+ * too heavy for the MAIN worker (bundling it blew the 10 MiB script limit
+ * and silently failed two deploys), so the receipt pipeline's digital-PDF
+ * path calls THIS worker instead: main reads nothing, we pull the object
+ * from the private bucket and return its text layer. Auth: the same
+ * x-jobs-secret channel as /__notify-internal. Body: { r2Key } (must be
+ * under receipts/ — this endpoint reads no other namespace). Returns
+ * { text } (trimmed, capped 8k) or { text: null } when there's no
+ * meaningful text layer (scanned PDF).
+ */
+// Layout-aware PDF text now lives in ./pdf-text (shared by the HTTP endpoint
+// below and the receipt_extract fanout handler — a Worker cannot fetch its
+// own hostname, so in-process work imports the function directly).
+
+async function handleExtractPdfText(request: Request, env: ConsumerEnv): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
+    return new Response(null, { status: 404 });
+  }
+  const body = await request.json().catch(() => null) as { r2Key?: string } | null;
+  const r2Key = body?.r2Key;
+  if (!r2Key || !r2Key.startsWith("receipts/")) {
+    return new Response(JSON.stringify({ error: "bad r2Key" }), { status: 400 });
+  }
+  const bucket = env.R2_PRIVATE;
+  if (!bucket) return new Response(JSON.stringify({ error: "no bucket" }), { status: 500 });
+  try {
+    const obj = await bucket.get(r2Key);
+    if (!obj) return new Response(JSON.stringify({ text: null }), { status: 200 });
+    const bytes = new Uint8Array(await obj.arrayBuffer());
+
+    const text = await extractPdfTextLines(bytes);
+    return new Response(
+      JSON.stringify({ text }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  } catch (err) {
+    console.error("extract_pdf_text_failed", err);
+    return new Response(JSON.stringify({ text: null, error: "extract_failed" }), { status: 200 });
+  }
 }
 
 /** Constant-time compare for the internal `x-jobs-secret` shared secret —

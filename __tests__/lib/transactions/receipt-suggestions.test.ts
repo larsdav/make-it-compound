@@ -115,6 +115,81 @@ describe("computeReceiptSuggestions — category suggestion", () => {
   });
 });
 
+describe("itemsSumPlausible — pairing-failure detection", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { itemsSumPlausible } = jest.requireActual("@/lib/transactions/receipt-extract") as typeof import("@/lib/transactions/receipt-extract");
+
+  it("rejects the zero-heavy list (subtotal on item 1, rest $0 — 2026-07-15 trace)", () => {
+    expect(itemsSumPlausible(extraction([
+      { name: "Cascade", amountCents: 16052, category: "Groceries" },
+      { name: "Milk", amountCents: 0, category: null },
+      { name: "Bubbl'r", amountCents: 0, category: null },
+      { name: "Fairlife", amountCents: 0, category: null },
+      { name: "Fig Bar", amountCents: 0, category: null },
+    ], 16970))).toBe(false);
+  });
+
+  it("rejects one item carrying >90% of a multi-item sum", () => {
+    expect(itemsSumPlausible(extraction([
+      { name: "A", amountCents: 15000, category: null },
+      { name: "B", amountCents: 300, category: null },
+      { name: "C", amountCents: 200, category: null },
+    ], 16000))).toBe(false);
+  });
+
+  it("accepts a normal read and a single-item receipt", () => {
+    expect(itemsSumPlausible(extraction([
+      { name: "A", amountCents: 6000, category: null },
+      { name: "B", amountCents: 4000, category: null },
+    ], 10500))).toBe(true);
+    expect(itemsSumPlausible(extraction([{ name: "Solo", amountCents: 9900, category: null }], 10500))).toBe(true);
+  });
+
+  it("rejects size-product inflation (items 3.3x the total)", () => {
+    expect(itemsSumPlausible(extraction([
+      { name: "A", amountCents: 20700, category: null },
+      { name: "B", amountCents: 13100, category: null },
+      { name: "C", amountCents: 8000, category: null },
+      { name: "D", amountCents: 14900, category: null },
+    ], 16970))).toBe(false);
+  });
+});
+
+describe("pricedItemLineCount — PDF modality routing", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { pricedItemLineCount } = jest.requireActual("@/lib/transactions/receipt-extract") as typeof import("@/lib/transactions/receipt-extract");
+
+  it("counts zero for the broken-font Costco layer (summary-only prices)", () => {
+    const text = [
+      "1 x Cascade Platinum Plus Dishwasher Detergent ActionPacs",
+      "82 x 1.31 kg",
+      "2 x Kirkland Signature Organic A2 Whole Milk",
+      "Items Subtotal: $160.52",
+      "Sales Tax: $3.13",
+      "Tip: $16.05",
+      "Executive Member credit: -$10.00",
+      "Total: $169.70",
+      "You saved: $10.00",
+    ].join("\n");
+    expect(pricedItemLineCount(text)).toBe(0);
+  });
+
+  it("counts priced item lines on a healthy digital receipt", () => {
+    const text = [
+      "1 x Cascade Platinum Plus Detergent $27.49",
+      "2 x Kirkland Organic Milk $28.58",
+      "1 x Bubbl'r Sparkling Water $10.99",
+      "Items Subtotal: $160.52",
+      "Total: $169.70",
+    ].join("\n");
+    expect(pricedItemLineCount(text)).toBe(3);
+  });
+
+  it("ignores bare-number lines with no item name", () => {
+    expect(pricedItemLineCount("$27.49\n$3.13\nab $1.00")).toBe(0);
+  });
+});
+
 describe("computeReceiptSuggestions — total verify", () => {
   it("matches within max($1, 2%) and flags outside it; null with no total", () => {
     const items = [{ name: "A", amountCents: 10000, category: "Groceries" }];

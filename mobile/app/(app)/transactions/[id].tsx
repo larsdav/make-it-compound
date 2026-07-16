@@ -373,7 +373,7 @@ export default function TransactionDetailScreen() {
     .join(",");
   useEffect(() => {
     if (!pendingExtractionIds) return;
-    const timeouts = [6_000, 14_000].map((ms) =>
+    const timeouts = [6_000, 14_000, 28_000, 50_000, 80_000, 115_000].map((ms) =>
       setTimeout(() => {
         void queryClient
           .invalidateQueries({ queryKey: queryKeys.transactions.detail(id) })
@@ -382,6 +382,26 @@ export default function TransactionDetailScreen() {
     );
     return () => timeouts.forEach((t) => clearTimeout(t));
   }, [pendingExtractionIds, id]);
+
+  // Staged copy while pending (mirrors web AttachmentsCard): the extraction
+  // is genuinely multi-step (text layer → page render → vision), so
+  // advancing the label with elapsed time is honest AND reads as progress
+  // instead of a stall. Client-side clock — the queue picks up in seconds.
+  const [pendingElapsed, setPendingElapsed] = useState(0);
+  useEffect(() => {
+    if (!pendingExtractionIds) {
+      setPendingElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const tick = setInterval(() => setPendingElapsed(Date.now() - started), 3_000);
+    return () => clearInterval(tick);
+  }, [pendingExtractionIds]);
+  const pendingLabel =
+    pendingElapsed < 10_000 ? "Reading receipt…"
+    : pendingElapsed < 35_000 ? "Pulling out the merchant, total, and items…"
+    : pendingElapsed < 65_000 ? "Taking a closer look at the numbers…"
+    : "Almost done — double-checking the math…";
 
   // Manual re-scan for a pre-0138 attachment (no extraction field) or a
   // `failed` one. The route runs the vision pass INLINE, so the returned
@@ -962,6 +982,18 @@ export default function TransactionDetailScreen() {
               ) : null}
             </View>
 
+            {/* What the button actually does — receipts aren't just storage.
+                Shown only before the first attachment so the section stays
+                compact once tiles exist. AI reading is Plus-gated server-side
+                (402 plus_required surfaces via attachmentErrorMessage). */}
+            {attachmentList.length === 0 ? (
+              <Text className="mt-2 font-sans text-xs text-muted-foreground">
+                Snap or upload a receipt to keep with this transaction. On Compound Plus,
+                it&apos;s read automatically — merchant, total, and line items — to suggest a
+                category or split. Nothing is applied without your tap.
+              </Text>
+            ) : null}
+
             {/* Receipt intelligence (0138) — per-attachment extraction
                 insights under the tiles. SUGGESTIONS ONLY: nothing is ever
                 auto-applied, the user taps (specs contract). skipped_opt_out
@@ -996,7 +1028,7 @@ export default function TransactionDetailScreen() {
                     key={`${att.id}-pending`}
                     className="mt-2 font-sans text-xs text-muted-foreground"
                   >
-                    Reading receipt…
+                    {pendingLabel}
                   </Text>
                 );
               }

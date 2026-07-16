@@ -56,9 +56,9 @@ const COACH_FEATURE_GROUPS: { label: string; items: string[] }[] = [
   },
 ];
 
-// Everything in the entry tier. The Plus-only surfaces (Ask AI, investing
-// projections, precision bank-powered bill tracking, automatic home valuation,
-// tax export) live in PLUS_EXTRAS — keep this split in sync with the server
+// Everything in the entry tier. The Plus-only surfaces (Ask AI, AI receipt
+// scanning, investing projections, precision bank-powered bill tracking,
+// automatic home valuation, tax export) live in PLUS_EXTRAS — keep this split in sync with the server
 // gate (lib/billing/tier.ts). Monthly report PDFs and the pattern-based
 // subscription detector are BASE.
 const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
@@ -67,7 +67,7 @@ const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
     items: [
       "Connect unlimited bank accounts via Plaid",
       "Auto-categorize transactions with AI",
-      "Receipt capture with AI scanning",
+      "Receipt & document capture on every transaction",
       "Six budgeting methods — envelope, zero-based, 50/30/20, and more",
       "Monthly budgets with rollover and cover-from-category",
     ],
@@ -94,6 +94,7 @@ const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
 // The Plus-only extras, enforced server-side by `plan_tier='plus'`.
 const PLUS_EXTRAS = [
   "Ask Compound — AI answers about your spending, budgets, and goals",
+  "AI receipt scanning — reads the merchant, total, and line items to suggest categories or a split",
   "Investment & retirement projections",
   "Precision bill tracking — exact due dates and amounts straight from your bank",
   "Automatic home value tracking, refreshed monthly",

@@ -71,6 +71,8 @@ interface Props {
   categories:  CategoryLite[];
   methodProps: MethodProps | null;
   budgetImpact: BudgetImpact | null;
+  /** Viewer's tier — receipt AI extraction is Plus-gated (2026-07-15). */
+  isPlus: boolean;
 }
 
 type CatLike = { id: string; name: string; icon: string | null; color: string | null };
@@ -185,7 +187,7 @@ function ownerInitials(name: string): string {
   return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-export default function TransactionDetailClient({ detail, categories, methodProps, budgetImpact }: Props) {
+export default function TransactionDetailClient({ detail, categories, methodProps, budgetImpact, isPlus }: Props) {
   const router = useRouter();
   const [categoryId, setCategoryId] = useState(detail.categoryId ?? "");
   const [notes, setNotes] = useState(detail.notes ?? "");
@@ -927,7 +929,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
       )}
 
       {/* ── Receipts ───────────────────────────────────────────────────── */}
-      <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} txnAmountCents={detail.amountCents} merchantLabel={name} />
+      <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} txnAmountCents={detail.amountCents} merchantLabel={name} isPlus={isPlus} />
 
       {/* ── Note ───────────────────────────────────────────────────────── */}
       <Card bordered className="p-5 sm:p-6">

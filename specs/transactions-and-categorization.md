@@ -293,10 +293,33 @@ be confused.
   UPLOADER-prefixed, so a member's uploads onto a sibling's rows are erased
   with the uploader's account (and become unreadable to the sibling then —
   accepted v1 semantics). Audited as `attachment.add`/`attachment.delete`.
-- **Receipt intelligence (0138):** one vision pass per uploaded receipt
-  IMAGE (fired via `waitUntil` after the 201; PDFs `unsupported`) stores a
-  zod-clamped extraction (merchant/date/total/line items with category
-  guesses against the ACTIVE picker list) on the attachment row; status
+- **Receipt intelligence (0138):** one extraction pass per uploaded receipt.
+  **Plus-gated (2026-07-15):** capture is free on every tier; the AI pass is
+  Compound Plus — non-Plus uploads insert with a NULL extraction status (=
+  never scanned) and skip dispatch, the re-scan route 402s `plus_required`,
+  and an upgrade makes old uploads scannable with no backfill
+  ([subscriptions-and-billing.md](subscriptions-and-billing.md) §Plus-gated features).
+  Execution is QUEUED, never `waitUntil`: the upload/re-scan route marks the
+  row `pending` and POSTs the consumer's `/__run-receipt-extract`
+  (x-jobs-secret), which enqueues a `receipt_extract` fanout message — the
+  full ladder (PDF text + raster + vision, up to ~75s) outlives a
+  post-response `waitUntil` window and was killed silently, stranding rows
+  `pending` (2026-07-15). The fanout handler never retries a receipt
+  message (the runner writes a terminal status internally; the UI re-scan
+  button is the retry path). Images go through the vision ladder —
+  **Llama 4 accepts images ONLY via the multimodal `messages`
+  content-parts format** (a top-level `image` field is silently ignored
+  and Scout hallucinates the prompt's own example values — the 2026-07-15
+  "Walmart $12.34" bug); the legacy `{prompt, image}` shape is only for
+  the 3.2-vision fallback. **Digital PDFs (2026-07-15b) extract their
+  TEXT layer (`unpdf`, layout-aware lines, consumer-only module
+  `src/workers/pdf-text.ts`) and run the text ladder under a 30s
+  sub-budget** (reserving the deadline for the fallback); PDFs whose text
+  pass fails arithmetic or has no text layer fall back to
+  **raster→vision** (Browser Rendering screenshots a pdf.js render of
+  page 1). Each pass stores a zod-clamped extraction
+  (merchant/date/total/line items with category guesses against the
+  ACTIVE picker list) on the attachment row; status
   `pending|done|failed|skipped_opt_out|unsupported` (NULL = pre-0138 →
   re-scannable). Suggestions are DERIVED at read time by
   `computeReceiptSuggestions` (pure, unit-tested): **split suggestion**

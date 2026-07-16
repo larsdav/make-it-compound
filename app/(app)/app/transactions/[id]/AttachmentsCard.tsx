@@ -65,6 +65,10 @@ interface Props {
   /** The page's resolved display name for this transaction — used for the
    *  insights region's accessible label. */
   merchantLabel: string;
+  /** Viewer's plan tier (server-resolved). Capture is free on every tier;
+   *  AI extraction — and therefore the scan button and the "what this does"
+   *  copy — is Plus-only (2026-07-15). */
+  isPlus: boolean;
 }
 
 function fmt(cents: number): string {
@@ -80,7 +84,7 @@ function Spinner({ className }: { className: string }) {
   );
 }
 
-export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel }: Props) {
+export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel, isPlus }: Props) {
   const router = useRouter();
   const [attachments, setAttachments] = useState<AttachmentItem[]>(initial);
   const [uploading, setUploading] = useState(false);
@@ -110,17 +114,44 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
   }, [serverKey, initial]);
 
   // While any extraction is pending, pull the server-computed result in
-  // without user action (the vision pass typically lands well inside ~15s).
+  // without user action. The window must cover the WORST-case ladder — up
+  // to 4 model attempts across two candidates can run ~45s (the 2026-07-15
+  // "spinner stuck on Reading receipt" report: the result landed after the
+  // old 6s/14s polls had already stopped).
   const hasPending = attachments.some((a) => a.extraction?.status === "pending");
   useEffect(() => {
     if (!hasPending) return;
     const t1 = setTimeout(() => router.refresh(), 6_000);
     const t2 = setTimeout(() => router.refresh(), 14_000);
+    const t3 = setTimeout(() => router.refresh(), 28_000);
+    const t4 = setTimeout(() => router.refresh(), 50_000);
+    const t5 = setTimeout(() => router.refresh(), 80_000);
+    const t6 = setTimeout(() => router.refresh(), 115_000);
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
+      for (const t of [t1, t2, t3, t4, t5, t6]) clearTimeout(t);
     };
   }, [hasPending, router]);
+
+  // Staged copy while pending — the extraction is genuinely multi-step
+  // (text layer → page render → vision), so advancing the label with
+  // elapsed time is honest AND reads as progress instead of a stall. The
+  // clock is client-side (from when this component first saw the pending
+  // row), which is close enough: the queue picks work up within seconds.
+  const [pendingElapsed, setPendingElapsed] = useState(0);
+  useEffect(() => {
+    if (!hasPending) {
+      setPendingElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const tick = setInterval(() => setPendingElapsed(Date.now() - started), 3_000);
+    return () => clearInterval(tick);
+  }, [hasPending]);
+  const pendingLabel =
+    pendingElapsed < 10_000 ? "Reading receipt…"
+    : pendingElapsed < 35_000 ? "Pulling out the merchant, total, and items…"
+    : pendingElapsed < 65_000 ? "Taking a closer look at the numbers…"
+    : "Almost done — double-checking the math…";
 
   async function handleFile(file: File) {
     if (file.size > MAX_BYTES) {
@@ -249,12 +280,28 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     router.refresh();
   }
 
-  // Image attachments the user can (re)scan: a failed pass, or a pre-feature
-  // upload with no extraction field at all. skipped_opt_out and unsupported
-  // deliberately render nothing extra.
+  // Attachments the user can (re)scan: a failed pass, a pre-feature upload
+  // with no extraction field, or an unsupported PDF (digital PDFs read via
+  // the text-layer path since 2026-07-15b — pre-existing rows were stamped
+  // unsupported without trying it). skipped_opt_out renders nothing
+  // (respect the opt-out silently).
   const scannable = attachments.filter(
-    (a) => a.contentType.startsWith("image/") && (!a.extraction || a.extraction.status === "failed"),
+    (a) =>
+      (a.contentType.startsWith("image/") && (!a.extraction || a.extraction.status === "failed")) ||
+      (a.contentType === "application/pdf" &&
+        (!a.extraction || a.extraction.status === "failed" || a.extraction.status === "unsupported")),
   );
+
+  // `unsupported` was silently invisible at launch and the very first real
+  // upload (a PDF) read as "nothing happened" — say why instead. Since the
+  // 2026-07-15b text-layer path, an unsupported PDF specifically means a
+  // SCANNED pdf with no selectable text (digital PDFs extract fine).
+  const unsupportedPdfCount = attachments.filter(
+    (a) => a.extraction?.status === "unsupported" && a.contentType === "application/pdf",
+  ).length;
+  const nonReceiptImageCount = attachments.filter(
+    (a) => a.extraction?.status === "unsupported" && a.contentType.startsWith("image/"),
+  ).length;
 
   const doneAttachments = attachments.filter(
     (a): a is AttachmentItem & { extraction: Extraction } => a.extraction?.status === "done",
@@ -326,7 +373,12 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
         })}
 
         {attachments.length < MAX_PER_TXN && (
-          <label className={addTileClass("flex")}>
+          <label
+            className={addTileClass("flex")}
+            title={isPlus
+              ? "Add a receipt — Compound reads the merchant, total, and line items and suggests a category or split"
+              : "Add a receipt or document to keep with this transaction"}
+          >
             {uploading ? (
               <Spinner className="w-5 h-5 animate-spin text-brand-green dark:text-mint" />
             ) : (
@@ -384,7 +436,20 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
 
       {attachments.length === 0 && (
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
-          Attach a receipt, invoice, or photo (JPEG, PNG, WebP, or PDF — 5 MB max).
+          Attach a receipt, invoice, or photo (JPEG, PNG, WebP, or PDF — 5 MB max).{" "}
+          {isPlus ? (
+            <>Compound reads the merchant, total, and line items, checks them against this
+            charge, and suggests a category or a split — nothing is applied without your tap.</>
+          ) : (
+            <>
+              On{" "}
+              <a href="/app/settings/billing" className="font-medium text-brand-green dark:text-mint hover:underline">
+                Compound Plus
+              </a>
+              , receipts are also read automatically — merchant, total, and line items — to
+              suggest categories and splits.
+            </>
+          )}
         </p>
       )}
 
@@ -393,12 +458,37 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
       {hasPending && (
         <p className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
           <Spinner className="w-3.5 h-3.5 animate-spin text-brand-green dark:text-mint" />
-          Reading receipt…
+          {pendingLabel}
         </p>
       )}
 
-      {/* Failed / never-scanned image attachments: explicit re-scan only. */}
-      {scannable.length > 0 && (
+      {/* Unscannable states — say why nothing was read, never leave silence. */}
+      {unsupportedPdfCount > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          This PDF looks like a scan without selectable text, so it couldn&rsquo;t be read —
+          a photo of the receipt works for automatic reading.
+        </p>
+      )}
+      {nonReceiptImageCount > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          {nonReceiptImageCount === 1 ? "One image" : "Some images"} didn&rsquo;t look like a
+          receipt, so no details were read.
+        </p>
+      )}
+
+      {/* Failed / never-scanned image attachments: explicit re-scan only.
+          Non-Plus viewers get one upsell line instead of per-file buttons —
+          the server 402s the scan route for them anyway. */}
+      {scannable.length > 0 && !isPlus && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-ink-50/65">
+          Automatic receipt reading (merchant, total, and line items) is a{" "}
+          <a href="/app/settings/billing" className="font-medium text-brand-green dark:text-mint hover:underline">
+            Compound Plus
+          </a>{" "}
+          feature — your attachments are saved and ready to scan if you upgrade.
+        </p>
+      )}
+      {scannable.length > 0 && isPlus && (
         <div className="mt-3 space-y-1">
           {scannable.map((a) => (
             <div key={a.id} className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">

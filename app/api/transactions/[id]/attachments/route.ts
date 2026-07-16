@@ -95,7 +95,14 @@ export async function POST(
 
   const attachmentId = crypto.randomUUID();
   const key = attachmentR2Key(user.id, id, attachmentId, stored.contentType);
-  const initialStatus = stored.contentType === "application/pdf" ? "unsupported" : "pending";
+  // AI extraction is a Compound Plus feature (2026-07-15) — CAPTURE stays
+  // free on every tier (the attachment stores, previews, exports normally);
+  // only the model pass is gated. NULL status = "never scanned", the same
+  // state as a pre-0138 row, so an upgrade later makes old uploads
+  // scannable via the re-scan route with no backfill.
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  const plus = await isPlusTier(user.id, env);
+  const initialStatus = plus ? "pending" : null;
   try {
     await requirePrivateR2(env as R2SplitEnv).put(key, stored.bytes as ArrayBuffer, {
       httpMetadata: { contentType: stored.contentType },
@@ -128,22 +135,20 @@ export async function POST(
   // the client shows the attachment immediately and picks the extraction up
   // on its next detail refetch. Opt-out/budget checks live inside the runner.
   if (initialStatus === "pending") {
-    const { runReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
+    const { dispatchReceiptExtraction } = await import("@/lib/transactions/receipt-extract");
     const { pickerCategories, getCategoriesForScope } = await import("@/lib/categories-cache");
-    const { waitUntil } = await import("@/lib/cf-context");
-    waitUntil(
-      (async () => {
-        const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
-        await runReceiptExtraction(env, {
-          attachmentId,
-          r2Key: key,
-          contentType: stored.contentType,
-          uploaderId: user.id,
-          txnOwnerId: txn.user_id,
-          categories: cats,
-        });
-      })().catch((err) => log.warn("receipt_extract_dispatch_failed", { attachmentId, err })),
-    );
+    // Dispatch to the CONSUMER worker (2026-07-15d): OpenNext route handlers
+    // cannot reliably run post-response work, so the ladder executes there.
+    // This awaits only the ~100ms handoff ACK.
+    const cats = pickerCategories(await getCategoriesForScope(scope.userIds, env));
+    await dispatchReceiptExtraction(env, {
+      attachmentId,
+      r2Key: key,
+      contentType: stored.contentType,
+      uploaderId: user.id,
+      txnOwnerId: txn.user_id,
+      categories: cats,
+    });
   }
 
   // 201 maps status-only (extraction is at most `pending` this instant);
