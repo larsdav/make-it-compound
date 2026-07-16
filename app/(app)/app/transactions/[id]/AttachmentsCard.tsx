@@ -14,6 +14,8 @@
  *                                                cookies carry auth)
  *   DELETE /api/attachments/[attachmentId]
  *   POST   /api/attachments/[attachmentId]/extract  (re-run the vision pass)
+ *   PATCH  /api/attachments/[attachmentId]/item-category  (correct one line
+ *                                                item's category tag)
  *
  * Receipt intelligence (migration 0138): each attachment may carry an
  * `extraction` object — status + merchant/date/total/line-items plus
@@ -38,7 +40,9 @@ import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import { splitTransaction, updateTransactionCategory } from "@/app/(app)/actions";
+import CategoryOptions from "@/components/app/CategoryOptions";
 import { logClientError } from "@/lib/log-client";
+import type { CategoryLite } from "@/lib/categories-cache";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
 
 type AttachmentItem = NonNullable<TransactionDetailResponse["attachments"]>[number];
@@ -69,6 +73,9 @@ interface Props {
    *  AI extraction — and therefore the scan button and the "what this does"
    *  copy — is Plus-only (2026-07-15). */
   isPlus: boolean;
+  /** Household picker categories — the options each item chip's select
+   *  offers when correcting the model's per-item tag (2026-07-16). */
+  categories: CategoryLite[];
 }
 
 function fmt(cents: number): string {
@@ -84,7 +91,7 @@ function Spinner({ className }: { className: string }) {
   );
 }
 
-export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel, isPlus }: Props) {
+export default function AttachmentsCard({ transactionId, initial, txnAmountCents, merchantLabel, isPlus, categories }: Props) {
   const router = useRouter();
   const [attachments, setAttachments] = useState<AttachmentItem[]>(initial);
   const [uploading, setUploading] = useState(false);
@@ -95,6 +102,7 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
   const [applyingSplitId, setApplyingSplitId] = useState<string | null>(null);
   const [settingCategoryId, setSettingCategoryId] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [editingItemKey, setEditingItemKey] = useState<string | null>(null);
 
   const confirmDeleteAttachment = attachments.find((a) => a.id === confirmDeleteId) ?? null;
   const lightboxAttachment = attachments.find((a) => a.id === lightboxId) ?? null;
@@ -256,6 +264,36 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     }
     toast.success("Split applied from receipt");
     router.refresh();
+  }
+
+  /** Correct one line item's category tag (2026-07-16). Writes the choice
+   *  back into the stored extraction; the response carries the refreshed
+   *  attachment, so the suggestion bundle recomputes live from the corrected
+   *  tags. Touches only receipt metadata — never the transaction itself. */
+  async function handleItemCategory(attachmentId: string, index: number, categoryId: string | null) {
+    const key = `${attachmentId}:${index}`;
+    setEditingItemKey(key);
+    try {
+      const res = await fetch(`/api/attachments/${attachmentId}/item-category`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ index, categoryId }),
+      });
+      const body = (await res.json().catch(() => null)) as
+        | { ok?: boolean; attachment?: AttachmentItem; error?: string }
+        | null;
+      if (!res.ok || !body?.attachment) {
+        toast.error(body?.error ?? "Couldn't update the item. Please try again.");
+        return;
+      }
+      const updated = body.attachment;
+      setAttachments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (e) {
+      logClientError("transactions.receipt_item_category_failed", e, { module: "transactions.detail" });
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setEditingItemKey(null);
+    }
   }
 
   /** Set the receipt's suggested category — explicit tap only. */
@@ -557,10 +595,31 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
                             <div key={i} className="py-1.5 flex items-center justify-between gap-3 text-xs">
                               <span className="flex items-center gap-1.5 min-w-0">
                                 <span className="truncate text-gray-600 dark:text-ink-50/80">{it.name}</span>
-                                {it.categoryName && (
-                                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-500 dark:text-ink-50/65">
-                                    {it.categoryName}
-                                  </span>
+                                {/* Editable tag (2026-07-16): the chip is a select over the
+                                    household's categories — the user's correction of the
+                                    model's guess. `index` missing (stale pre-deploy data in
+                                    the local list) degrades to the old read-only chip. */}
+                                {typeof it.index === "number" ? (
+                                  <select
+                                    value={it.categoryId ?? ""}
+                                    disabled={editingItemKey !== null}
+                                    aria-label={`Category for ${it.name}`}
+                                    onChange={(e) => void handleItemCategory(a.id, it.index as number, e.target.value || null)}
+                                    className={`shrink-0 max-w-[9rem] truncate appearance-none text-[10px] px-1.5 py-0.5 rounded-md border-0 cursor-pointer bg-stone-100 dark:bg-ink-750 hover:bg-stone-200 dark:hover:bg-ink-700 transition-colors disabled:opacity-60 disabled:cursor-wait ${
+                                      it.categoryId
+                                        ? "text-gray-500 dark:text-ink-50/65"
+                                        : "text-gray-400 dark:text-ink-50/45"
+                                    } ${editingItemKey === `${a.id}:${it.index}` ? "animate-pulse" : ""}`}
+                                  >
+                                    <option value="">No category</option>
+                                    <CategoryOptions categories={categories} />
+                                  </select>
+                                ) : (
+                                  it.categoryName && (
+                                    <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-500 dark:text-ink-50/65">
+                                      {it.categoryName}
+                                    </span>
+                                  )
                                 )}
                               </span>
                               <span className="shrink-0 font-medium text-gray-600 dark:text-ink-50/80">

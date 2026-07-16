@@ -10,7 +10,7 @@
  *   5. Unmatched model category names resolve to null (uncategorized group)
  */
 
-import { computeReceiptSuggestions, type ReceiptExtraction } from "@/lib/transactions/receipt-extract";
+import { computeReceiptSuggestions, setStoredItemCategory, type ReceiptExtraction } from "@/lib/transactions/receipt-extract";
 import type { CategoryLite } from "@/lib/categories-cache";
 
 const CATS: CategoryLite[] = [
@@ -187,6 +187,50 @@ describe("pricedItemLineCount — PDF modality routing", () => {
 
   it("ignores bare-number lines with no item name", () => {
     expect(pricedItemLineCount("$27.49\n$3.13\nab $1.00")).toBe(0);
+  });
+});
+
+describe("setStoredItemCategory — user chip corrections (2026-07-16)", () => {
+  it("wire items carry the STORED index even when zero-amount noise is filtered out", () => {
+    const s = computeReceiptSuggestions(
+      extraction([
+        { name: "A", amountCents: 6000, category: "Groceries" },
+        { name: "NOISE", amountCents: 0, category: null }, // filtered from the wire
+        { name: "B", amountCents: 4000, category: "Household" },
+      ]),
+      UNSPLIT_EXPENSE,
+      CATS,
+    );
+    expect(s.items.map((it) => it.index)).toEqual([0, 2]);
+  });
+
+  it("writes the name at the stored index and the recompute picks it up", () => {
+    const ex = extraction([
+      { name: "A", amountCents: 8500, category: "Groceries" },
+      { name: "B", amountCents: 1500, category: "Groceries" },
+    ]);
+    // All-Groceries → single-category, no split suggestion.
+    expect(computeReceiptSuggestions(ex, UNSPLIT_EXPENSE, CATS).suggestedSplit).toBeNull();
+
+    const corrected = setStoredItemCategory(ex, 1, "Household")!;
+    expect(corrected.items[1]?.category).toBe("Household");
+    expect(corrected.items[0]?.category).toBe("Groceries"); // untouched
+    // The correction changes the read-time suggestion: now two groups → split.
+    expect(computeReceiptSuggestions(corrected, UNSPLIT_EXPENSE, CATS).suggestedSplit).not.toBeNull();
+  });
+
+  it("null clears the tag; out-of-range or fractional index returns null", () => {
+    const ex = extraction([{ name: "A", amountCents: 9000, category: "Groceries" }]);
+    expect(setStoredItemCategory(ex, 0, null)!.items[0]?.category).toBeNull();
+    expect(setStoredItemCategory(ex, 1, "Groceries")).toBeNull();
+    expect(setStoredItemCategory(ex, -1, "Groceries")).toBeNull();
+    expect(setStoredItemCategory(ex, 0.5, "Groceries")).toBeNull();
+  });
+
+  it("does not mutate the input extraction", () => {
+    const ex = extraction([{ name: "A", amountCents: 9000, category: "Groceries" }]);
+    setStoredItemCategory(ex, 0, "Household");
+    expect(ex.items[0]?.category).toBe("Groceries");
   });
 });
 

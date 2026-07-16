@@ -63,6 +63,9 @@ interface AttachmentRow {
   content_type:   string;
   size_bytes:     number;
   created_at:     string;
+  /** 0138 columns — present via getAttachmentRow's SELECT * . */
+  extraction_status: string | null;
+  extraction_json:   string | null;
 }
 
 /**

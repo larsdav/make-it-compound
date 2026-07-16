@@ -929,7 +929,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
       )}
 
       {/* ── Receipts ───────────────────────────────────────────────────── */}
-      <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} txnAmountCents={detail.amountCents} merchantLabel={name} isPlus={isPlus} />
+      <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} txnAmountCents={detail.amountCents} merchantLabel={name} isPlus={isPlus} categories={categories} />
 
       {/* ── Note ───────────────────────────────────────────────────────── */}
       <Card bordered className="p-5 sm:p-6">

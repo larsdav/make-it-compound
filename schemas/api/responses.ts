@@ -192,8 +192,13 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
       merchant:   z.string().nullable().optional(),
       date:       z.string().nullable().optional(),
       totalCents: z.number().nullable().optional(),
-      /** Line items with the model's category guess resolved to the ledger. */
+      /** Line items with the model's category guess resolved to the ledger.
+       *  `index` (2026-07-16) is the item's position in the STORED extraction
+       *  — the handle for PATCH /api/attachments/[id]/item-category (user
+       *  chip corrections). Optional so older mobile builds degrade to a
+       *  read-only chip. */
       items: z.array(z.object({
+        index:        z.number().optional(),
         name:         z.string(),
         amountCents:  z.number(),
         categoryId:   z.string().nullable(),

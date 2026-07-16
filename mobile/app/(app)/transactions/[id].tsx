@@ -358,6 +358,13 @@ export default function TransactionDetailScreen() {
   // native-build-gated, see cameraCaptureAvailable).
   const [showAllItemsFor, setShowAllItemsFor] = useState<Record<string, boolean>>({});
   const [addReceiptSheetOpen, setAddReceiptSheetOpen] = useState(false);
+  // Receipt item-tag editor (2026-07-16): which line item's category chip is
+  // being corrected — drives its own CategoryPickerSheet instance below.
+  const [itemPickerTarget, setItemPickerTarget] = useState<{
+    attachmentId: string;
+    index: number;
+    categoryId: string | null;
+  } | null>(null);
 
   // Pending-extraction poll: the vision pass runs server-side AFTER the
   // upload 201 (waitUntil), so a fresh attachment arrives status "pending" —
@@ -409,6 +416,20 @@ export default function TransactionDetailScreen() {
   // an immediate render, then invalidate so the query cache catches up.
   const scanAttachmentMutation = useMutation({
     mutationFn: (attachmentId: string) => api.transactions.scanAttachment(attachmentId),
+    onSuccess: (data) => {
+      setAttachments(attachmentList.map((a) => (a.id === data.attachment.id ? data.attachment : a)));
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+    onError: (err) => toast.show({ message: attachmentErrorMessage(err), variant: "error" }),
+  });
+
+  // Correct one line item's category tag (2026-07-16) — receipt metadata
+  // only, never the transaction. The response carries the refreshed
+  // attachment (suggestions recomputed from the corrected tags); merge it
+  // like the scan mutation does.
+  const itemCategoryMutation = useMutation({
+    mutationFn: (input: { attachmentId: string; index: number; categoryId: string | null }) =>
+      api.transactions.setAttachmentItemCategory(input.attachmentId, input.index, input.categoryId),
     onSuccess: (data) => {
       setAttachments(attachmentList.map((a) => (a.id === data.attachment.id ? data.attachment : a)));
       void queryClient.invalidateQueries({ queryKey: detailKey });
@@ -1065,7 +1086,39 @@ export default function TransactionDetailScreen() {
                             <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
                               {item.name}
                             </Text>
-                            {item.categoryName ? (
+                            {/* Editable tag (2026-07-16): tap to correct the
+                                model's guess. `index` missing (older server)
+                                degrades to the read-only label. */}
+                            {typeof item.index === "number" ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  item.categoryName
+                                    ? `Change category for ${item.name}, currently ${item.categoryName}`
+                                    : `Set category for ${item.name}`
+                                }
+                                hitSlop={10}
+                                disabled={itemCategoryMutation.isPending}
+                                onPress={() =>
+                                  setItemPickerTarget({
+                                    attachmentId: att.id,
+                                    index: item.index as number,
+                                    categoryId: item.categoryId,
+                                  })
+                                }
+                                className="self-start active:opacity-70"
+                              >
+                                <Text
+                                  className={
+                                    item.categoryName
+                                      ? "font-sans text-xs text-muted-foreground underline"
+                                      : "font-sans text-xs font-semibold text-primary"
+                                  }
+                                >
+                                  {item.categoryName ?? "Set category"}
+                                </Text>
+                              </Pressable>
+                            ) : item.categoryName ? (
                               <Text className="font-sans text-xs text-muted-foreground">
                                 {item.categoryName}
                               </Text>
@@ -1202,6 +1255,28 @@ export default function TransactionDetailScreen() {
         onSelect={(c: Category) => {
           setPickerOpen(false);
           update.mutate({ categoryId: c.id });
+        }}
+      />
+
+      {/* Receipt item-tag editor (2026-07-16) — its own picker instance so
+          the txn-category picker's state stays untouched. */}
+      <CategoryPickerSheet
+        isOpen={itemPickerTarget !== null}
+        selectedId={itemPickerTarget?.categoryId ?? null}
+        onClose={() => setItemPickerTarget(null)}
+        onClear={() => {
+          if (itemPickerTarget) itemCategoryMutation.mutate({ ...itemPickerTarget, categoryId: null });
+          setItemPickerTarget(null);
+        }}
+        onSelect={(c: Category) => {
+          if (itemPickerTarget) {
+            itemCategoryMutation.mutate({
+              attachmentId: itemPickerTarget.attachmentId,
+              index: itemPickerTarget.index,
+              categoryId: c.id,
+            });
+          }
+          setItemPickerTarget(null);
         }}
       />
 

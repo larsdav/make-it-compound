@@ -114,8 +114,10 @@ function toBase64(bytes: Uint8Array): string {
 
 /** Read-time suggestion bundle derived from a stored extraction. */
 export interface ReceiptSuggestions {
-  /** Items with the model's category guess resolved to a ledger category. */
-  items: { name: string; amountCents: number; categoryId: string | null; categoryName: string | null }[];
+  /** Items with the model's category guess resolved to a ledger category.
+   *  `index` is the item's position in the STORED extraction (not this
+   *  filtered list) — the handle `setStoredItemCategory` edits by. */
+  items: { index: number; name: string; amountCents: number; categoryId: string | null; categoryName: string | null }[];
   /** True/false when the extraction carried a total; null when it didn't. */
   totalMatch: boolean | null;
   suggestedCategory: { id: string; name: string } | null;
@@ -737,6 +739,27 @@ export function parseStoredExtraction(json: string | null | undefined): ReceiptE
   }
 }
 
+/**
+ * User correction of one item's category tag (2026-07-16) — pure. Writes the
+ * category NAME (the same representation the model emits) into the stored
+ * extraction so read-time resolution keeps one code path; null clears the
+ * tag. `index` addresses the STORED items array (the wire `items[].index`
+ * field). Out-of-range → null (the route 400s). A later re-scan overwrites
+ * the whole extraction, corrections included — re-scan is explicit, so
+ * that's the expected "start over".
+ */
+export function setStoredItemCategory(
+  extraction: ReceiptExtraction,
+  index: number,
+  categoryName: string | null,
+): ReceiptExtraction | null {
+  if (!Number.isInteger(index) || index < 0 || index >= extraction.items.length) return null;
+  return {
+    ...extraction,
+    items: extraction.items.map((it, i) => (i === index ? { ...it, category: categoryName } : it)),
+  };
+}
+
 /** Total-verify tolerance: a receipt "matches" within max($1, 2%). */
 function totalMatches(extractedCents: number, txnAbsCents: number): boolean {
   return Math.abs(extractedCents - txnAbsCents) <= Math.max(100, Math.round(txnAbsCents * 0.02));
@@ -760,12 +783,15 @@ export function computeReceiptSuggestions(
 ): ReceiptSuggestions {
   const byName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
   // Zero/negative-amount items are pairing noise (an item the model saw but
-  // couldn't price) — never display them.
+  // couldn't price) — never display them. `index` is the STORED position
+  // (pre-filter) so a client edit round-trips to the right item.
   const items = extraction.items
-    .filter((it) => it.amountCents > 0)
-    .map((it) => {
+    .map((it, index) => ({ it, index }))
+    .filter(({ it }) => it.amountCents > 0)
+    .map(({ it, index }) => {
       const cat = it.category ? byName.get(it.category.toLowerCase()) ?? null : null;
       return {
+        index,
         name: it.name,
         amountCents: it.amountCents,
         categoryId: cat?.id ?? null,
