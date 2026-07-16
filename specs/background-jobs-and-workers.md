@@ -424,7 +424,20 @@ runs off the request path so user requests never block.
   number), `nudgeOneUser` **skips the send entirely** (user stays eligible for
   next cycle) rather than email a contentless check-in. Reading `budgets` for
   every method showed PYF users "$X spent out of your $0 budget" (2026-06-24).
-  `monthly-report.ts` — monthly report email + PDF. Per-category "over/under
+  **The AI subject call runs at RENDER time (2026-07-16 Workers-AI cost
+  fix):** `nudgeOneUser` enqueues generateSubject's inputs (`firstName`,
+  `status`, `aiOk` — the latter computed from `isRecentlyActive` +
+  `isAiOptedOut`) instead of a pre-generated subject; the model call itself
+  happens in queue-consumer.ts's `mid_month_nudge` render case, AFTER the
+  dev-outbound suppression / Resend plan-limit stop / bounce suppression /
+  per-recipient daily cap in `sendQueuedEmail` — mirroring the pre-existing
+  `reengage` flow, whose producer (`stale-items.ts`) never calls `env.AI` at
+  all. Before this fix the model call ran BEFORE those gates, so a recipient
+  one of them dropped anyway still cost a discarded model call every week.
+  A legacy in-flight message from before the deploy still carries a
+  pre-generated `subject` — the render case detects it (`"subject" in msg`)
+  and renders it unchanged, never regenerating.
+- `monthly-report.ts` — monthly report email + PDF. Per-category "over/under
   budget" labels render ONLY when the category has a budget (`budgetedCents >
   0`) — method users have no legacy `budgets` rows, so unconditionally labeling
   showed every category "over budget" (2026-06-24); the method narrative comes
@@ -517,10 +530,29 @@ runs off the request path so user requests never block.
   you need us" — final) via EMAIL_QUEUE (`type:"winback"`). Dedup via
   `notification_log` (`winback:<stage>:%`); resubscribed (status no longer
   `cancelled`), unsubscribed (`product_updates_enabled = 0`),
-  household-covered, and deletion-scheduled users excluded. The +1d/+7d
+  household-covered, and deletion-scheduled users excluded.
+  **The day-7 AI observation call runs at RENDER time (2026-07-16 Workers-AI
+  cost fix):** the producer only flags `pendingObservation: true` on the
+  enqueued message (still gated on `ai_opt_out` — an opted-out user's data
+  never risks entering a prompt); `generateDay7Observation` itself runs in
+  queue-consumer.ts's `winback` render case, AFTER the dev-outbound
+  suppression / Resend plan-limit stop / bounce suppression / per-recipient
+  daily cap in `sendQueuedEmail`. Before this fix the model call ran BEFORE
+  those gates, so a day-7 recipient one of them dropped anyway still cost a
+  discarded model call. Side effect: this also decouples the model call from
+  the producer's `EMAIL_QUEUE.send` → `notification_log` INSERT ordering, so
+  a `notification_log` write failure between those two statements can no
+  longer trigger a second model call on a retried pass. A legacy in-flight
+  message from before the deploy already carries the final `observation` (or
+  omits it — thin data / opted out) and is rendered unchanged. The +1d/+7d
   stages also send a native-push complement via `dispatchPushIfTokens`
-  (Gap 12 — day 7 reuses the AI observation; no day-30 push; no-op unless
-  `FCM_SERVICE_ACCOUNT_JSON` is set on the consumer worker). The same 09:00 UTC dispatcher also invokes
+  (Gap 12 — no day-30 push; no-op unless `FCM_SERVICE_ACCOUNT_JSON` is set on
+  the consumer worker). **The day-7 push no longer reuses the AI observation
+  as its body (2026-07-16)** — the observation is now generated inside the
+  email queue consumer, a different worker invocation than this push
+  dispatch, so it isn't available here; the push always uses the generic
+  fallback line instead of paying for a second model call just to
+  personalize it. The same 09:00 UTC dispatcher also invokes
   `POST /api/jobs/recurring-invoices` (bearer-gated, `JOBS_TRIGGER_SECRET`)
   over the `MAIN_APP` service binding — the coach recurring-invoice generator
   runs on the MAIN worker (it uses `getEnvAsync` + the shared

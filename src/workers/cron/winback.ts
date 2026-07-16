@@ -28,6 +28,17 @@
  * cohort rather than double-sending. Dedup mirrors trial-emails —
  * notification_log rows typed `reengagement` with email_subject
  * `winback:<stage>:…`.
+ *
+ * Day-7 AI generation (generateDay7Observation) runs at RENDER time inside
+ * the queue consumer, not here (2026-07-16 Workers-AI cost fix): this
+ * producer only flags `pendingObservation` on the enqueued message, so a
+ * recipient later dropped by the dev-outbound suppression / Resend
+ * plan-limit stop / bounce suppression / per-recipient daily cap in
+ * sendQueuedEmail never costs a discarded model call. Side effect: this also
+ * decouples the model call from the `EMAIL_QUEUE.send` → notification_log
+ * INSERT ordering below, so a notification_log write failure between those
+ * two statements can no longer trigger a second model call on a retried
+ * pass. See queue-consumer.ts's `winback` render case.
  */
 
 import type { Ai, D1Database, KVNamespace, Queue } from "@cloudflare/workers-types";
@@ -39,7 +50,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.winback" });
 
-interface WinbackEnv {
+export interface WinbackEnv {
   DB_CORE:     D1Database;
   EMAIL_QUEUE: Queue<unknown>;
   AI:          Ai;
@@ -130,8 +141,11 @@ async function pickCandidates(env: WinbackEnv, stage: Stage, cursor: string): Pr
  * method_data only (Plaid is revoked — there is nothing fresh to fetch).
  * Returns null on any failure or thin data; the email then falls back to the
  * generic setup-save copy. Never called for AI-opted-out users.
+ *
+ * Called from queue-consumer.ts's `winback` render case (2026-07-16), not
+ * from the producer below — see the module docstring.
  */
-async function generateDay7Observation(env: WinbackEnv, userId: string): Promise<string | null> {
+export async function generateDay7Observation(env: WinbackEnv, userId: string): Promise<string | null> {
   try {
     const setup = await env.DB_CORE
       .prepare(
@@ -189,13 +203,13 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
         if (await alreadySent(env.DB_CORE, c.user_id, stage)) continue;
         const firstName = (c.full_name?.split(" ")[0] ?? "there").trim() || "there";
 
-        // Day-7 AI personalization — gated on the AI opt-out flag
-        // (lib/ai/opt-out.ts contract: opted-out users get the
-        // deterministic fallback copy, their data never enters a prompt).
-        const observation =
-          stage === "day_7" && c.ai_opt_out !== 1
-            ? await generateDay7Observation(env, c.user_id)
-            : null;
+        // Day-7 AI personalization moved to RENDER time (2026-07-16, see the
+        // module docstring) — gated here only on the AI opt-out flag
+        // (lib/ai/opt-out.ts contract: opted-out users' data never enters a
+        // prompt). `pendingObservation` tells the render case to call
+        // generateDay7Observation AFTER the send-time suppression gates;
+        // this producer never calls the model itself.
+        const pendingObservation = stage === "day_7" && c.ai_opt_out !== 1;
 
         await env.EMAIL_QUEUE.send({
           type:    "winback",
@@ -203,7 +217,7 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
           userId:  c.user_id,
           firstName,
           subject: STAGE_SUBJECT[stage],
-          ...(observation ? { observation } : {}),
+          ...(pendingObservation ? { pendingObservation: true } : {}),
         });
 
         await env.DB_CORE
@@ -225,7 +239,12 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
         // without device tokens / the FCM secret — the email is the durable
         // channel; the push is best-effort and never re-tried. Dedup comes
         // free: notification_log already guarantees one pass per
-        // (user, stage). Day 7 reuses the AI observation as the push body.
+        // (user, stage). Day 7 no longer reuses the AI observation as the
+        // push body (2026-07-16) — the observation is now generated at email
+        // render time, in a different worker invocation than this push
+        // dispatch, so it isn't available here; a second model call just to
+        // personalize the push would reintroduce the cost issue this fix
+        // removes, so the push always uses the generic fallback line.
         if (stage !== "day_30") {
           await dispatchPushIfTokens(
             c.user_id,
@@ -234,7 +253,7 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
               body:
                 stage === "day_1"
                   ? "Your Compound setup is saved — come back anytime."
-                  : (observation ?? "Your budget is saved and ready whenever you are."),
+                  : "Your budget is saved and ready whenever you are.",
               data:        { type: "reengagement" },
               collapseKey: "reengagement",
               channelId:   "account",

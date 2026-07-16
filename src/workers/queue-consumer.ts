@@ -35,13 +35,13 @@ import { runDormantAccountSweep, type DormantAccountsEnv } from "./cron/dormant-
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNetWorthMilestonesCron } from "./cron/net-worth-milestones";
 import { runWrappedCron } from "./cron/wrapped";
-import { runNudgeCron } from "./cron/nudge";
+import { runNudgeCron, generateSubject, type NudgeEnv, type BudgetStatus } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runWeeklyDigestCron } from "./cron/weekly-digest";
 import { runDailySafeToSpendCron } from "./cron/daily-safe-to-spend";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
-import { runWinbackCron } from "./cron/winback";
+import { runWinbackCron, generateDay7Observation, type WinbackEnv } from "./cron/winback";
 import { runCoachNurtureCron } from "./cron/coach-nurture";
 import { runCoachReengagementCron } from "./cron/coach-reengagement";
 import { runActivationDripCron } from "./cron/activation-drip";
@@ -201,8 +201,18 @@ type EmailQueueMessage =
   | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number }
   | { type: "bank_disconnected_inactive"; userId: string; email: string }
   | { type: "reengage"; userId: string; email: string }
-  // Sent by the recurring crons (lib/workers/cron/*.ts):
+  // Sent by the recurring crons (lib/workers/cron/*.ts). The AI subject call
+  // moved to RENDER time (2026-07-16 Workers-AI cost fix, see renderEmail's
+  // `mid_month_nudge` case) — a suppressed recipient no longer costs a
+  // discarded model call. Two shapes co-exist during a deploy window:
+  //   • Legacy (pre-2026-07-16 in-flight messages): carries a pre-generated
+  //     `subject` — rendered as-is, never regenerated.
+  //   • Current: carries the inputs generateSubject needs instead of a
+  //     subject — `status` is nudge.ts's BudgetStatus, `aiOk` is whether the
+  //     recipient is eligible for AI personalization (recently active + not
+  //     AI-opted-out, computed by the producer).
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
+  | { type: "mid_month_nudge"; userId: string; firstName: string; status: BudgetStatus; aiOk: boolean; body: string; unsubToken: string }
   // `referralCode` (optional, both types): the sender's referral share code,
   // resolved best-effort by the producing cron (getReferralCodeForEmail —
   // eligible users only). Present → render the referral nudge block; absent
@@ -213,7 +223,12 @@ type EmailQueueMessage =
   // Post-cancellation re-engagement sequence (src/workers/cron/winback.ts).
   // `observation` is the day-7 AI-personalized line (one positive fact about
   // the saved budget); absent = render the generic fallback copy.
-  | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_1" | "day_7" | "day_30"; observation?: string }
+  // `pendingObservation` (2026-07-16 Workers-AI cost fix): the day-7 model
+  // call moved to RENDER time — when true, renderEmail's `winback` case
+  // calls generateDay7Observation itself (after the send-time suppression
+  // gates); legacy in-flight messages never set this and already carry the
+  // final `observation` (or omit it — thin data / AI-opted-out).
+  | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_1" | "day_7" | "day_30"; observation?: string; pendingObservation?: boolean }
   // Sent by the billing webhook when a coach's subscription actually ends —
   // one per active client. Deliberately reason-free.
   | { type: "coach_cancelled_client_notice"; userId: string; coachName: string }
@@ -1547,7 +1562,11 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
     .run();
 }
 
-async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
+// Exported (not otherwise part of this module's public surface) so tests can
+// exercise the mid_month_nudge/winback render-time AI generation directly —
+// sendQueuedEmail itself stays unexported (deeply gated behind the
+// plan-limit/bounce-suppression/daily-cap checks with no clean seam).
+export async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
   // Branded shell shared by every consumer email. Mirrors the OTP / magic-link
   // design (logo mark + "Compound" wordmark + tagline above the card, brand
@@ -1629,9 +1648,19 @@ ${footerHtml}
         ),
       };
     }
-    case "mid_month_nudge":
+    case "mid_month_nudge": {
+      // AI subject generation moved to RENDER time (2026-07-16 Workers-AI
+      // cost fix) — this runs AFTER the dev-outbound suppression, Resend
+      // plan-limit stop, bounce/complaint suppression, and per-recipient
+      // daily cap above, so a suppressed recipient no longer costs a
+      // discarded model call. A legacy in-flight message (deploy window)
+      // already carries a pre-generated `subject` — render it unchanged,
+      // never re-deriving (and never re-billing) it.
+      const subject = "subject" in msg
+        ? msg.subject
+        : await generateSubject(env as unknown as NudgeEnv, msg.firstName, msg.status, msg.aiOk);
       return {
-        subject: msg.subject,
+        subject,
         html: wrap(
           `<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#9C6210">Mid-month check-in</p>
            <p style="margin:0 0 22px;font-size:16px;color:#11281F;line-height:1.65">${escapeHtml(msg.body)}</p>
@@ -1639,6 +1668,7 @@ ${footerHtml}
           unsubFooter(msg.unsubToken, "nudge", siteUrl),
         ),
       };
+    }
     case "win_of_week":
       return {
         subject: msg.subject,
@@ -1690,15 +1720,32 @@ ${footerHtml}
       // Day 1: state the retention hook once, no guilt. Day 7: the AI
       // observation when the cron produced one, else a generic check-in.
       // Day 30: brief, warm, final — the user leaves the sequence after this.
+      //
+      // Day-7 AI generation moved to RENDER time (2026-07-16 Workers-AI cost
+      // fix): the producer (src/workers/cron/winback.ts) used to call the
+      // model before enqueueing, so a recipient later dropped by the
+      // dev-outbound suppression / Resend plan-limit stop / bounce
+      // suppression / daily cap above still cost a discarded model call. It
+      // now flags `pendingObservation` and this generates the observation
+      // AFTER those gates. Side effect: this also decouples the model call
+      // from the producer's EMAIL_QUEUE.send → notification_log INSERT
+      // ordering, so a notification_log write failure between those two
+      // statements can no longer double up a model call on retry. Legacy
+      // in-flight messages (pre-deploy) already carry the final
+      // `observation` (or omit it — thin data / opted out) and skip
+      // regeneration here.
+      const observation = msg.pendingObservation
+        ? (await generateDay7Observation(env as unknown as WinbackEnv, msg.userId)) ?? undefined
+        : msg.observation;
       const paragraphs =
         msg.stage === "day_1"
           ? [
               `Your subscription has ended, but your budget setup is saved. If you come back within 12 months, you can restore your full setup right where you left off.`,
             ]
           : msg.stage === "day_7"
-          ? msg.observation
+          ? observation
             ? [
-                escapeHtml(msg.observation),
+                escapeHtml(observation),
                 `That progress is saved and waiting — resubscribe any time within 12 months and pick up right where you left off.`,
               ]
             : [
@@ -1712,12 +1759,12 @@ ${footerHtml}
       // Lead with a hero card carrying the core "your setup is saved" hook —
       // the rest of the copy supports it. The day-7 AI observation, when present,
       // becomes the hero so it lands first.
-      const heroBody = msg.stage === "day_7" && msg.observation
-        ? escapeHtml(msg.observation)
+      const heroBody = msg.stage === "day_7" && observation
+        ? escapeHtml(observation)
         : "Your budget, categories, goals, and transaction history are all saved — resubscribe within 12 months and pick up right where you left off.";
       return {
-        subject: msg.stage === "day_7" && msg.observation
-          ? `${msg.subject}: ${msg.observation.slice(0, 60)}${msg.observation.length > 60 ? "…" : ""}`
+        subject: msg.stage === "day_7" && observation
+          ? `${msg.subject}: ${observation.slice(0, 60)}${observation.length > 60 ? "…" : ""}`
           : msg.subject,
         html: wrap(
           `<p style="margin:0 0 18px;font-size:16px;color:#11281F">Hi ${escapeHtml(msg.firstName)},</p>`
@@ -2184,7 +2231,7 @@ async function handleWsUpgrade(
     // with "internal error; reference = …". That's a retry, not an incident —
     // 503 tells the client's reconnect loop to try again instead of the
     // exception surfacing as an unhandled Sentry error (2026-07-15 burst).
-    console.warn("ws_upgrade_do_unavailable", err);
+    log.warn("ws_upgrade_do_unavailable", { err: String(err) });
     return new Response("hub unavailable, retry", { status: 503, headers: { "Retry-After": "3" } });
   }
 }
@@ -2272,7 +2319,7 @@ async function handleExtractPdfText(request: Request, env: ConsumerEnv): Promise
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   } catch (err) {
-    console.error("extract_pdf_text_failed", err);
+    log.error("extract_pdf_text_failed", { err: String(err) });
     return new Response(JSON.stringify({ text: null, error: "extract_failed" }), { status: 200 });
   }
 }

@@ -140,6 +140,16 @@ be confused.
 ### Auto-categorization
 - On Plaid sync (queue consumer), uncategorized transactions are categorized by
   `llama-3.2-3b-instruct` (Workers AI). See [ai-features.md](ai-features.md).
+- **The AI pass is skipped for redelivered rows that already have a category
+  (2026-07-16 cost fix).** `upsertTransactions` (`lib/plaid/sync.ts`) never
+  overwrites a set `category_id` on resync (`ON CONFLICT` COALESCE), so
+  re-running the Workers AI call on a Plaid redelivery of an
+  already-categorized row (pending→posted, merchant refinement, amount
+  finalization) produced a result that was silently discarded — burning a
+  model call on every redelivery for no effect. A row that exists but is
+  still uncategorized still reaches AI (the COALESCE backfills it); a
+  brand-new row is unaffected. Detail + the pure skip-decision helpers:
+  [plaid-integration.md](plaid-integration.md) §Sync.
 - Deterministic `category_rules` (merchant/amount-bound) apply first/alongside;
   AI is the fallback. Rules are managed at `/app/settings/rules` (web) and the
   mobile rules screen via the `/api/category-rules` REST mirror (GET list +

@@ -433,11 +433,20 @@ a separate path for signed-in users (`/api/notifications/preferences` →
     `blog_post` (`CONTENT_TYPE_MAP`); before 2026-07-14 the route accepted
     only the non-existent `blog_post`/`resource`/`course` names, so real
     posts never indexed.
+    **Publish-hash skip (2026-07-16):** `indexSanityContent` no-ops (zero
+    model calls, zero Vectorize writes) when a sha256 of everything indexed
+    for the document (chunks + title/slug/type/tier/isPremium/tags) matches
+    the last stored hash — a metadata-only edit or accidental re-publish with
+    no real change no longer re-embeds the whole post. Deleting clears the
+    hash too, so a delete→republish always re-indexes. Full contract:
+    [ai-features.md](ai-features.md) §Content chunking + snippets + answers.
 - Studio at `/studio` (dev only). Sanity Studio bundles (~4 MB) never hit a
   production user route.
 - **Blog search + ask (2026-07-14).** `components/marketing/BlogSearch.tsx` on
   `/blog`: debounced chunk-level semantic search (`GET /api/search` — results
-  show the matching passage snippet) plus an explicit-trigger "Ask" answer
+  show the matching passage snippet; KV response-cached 1h per tier+query as
+  of 2026-07-16, since every request that misses the cache costs an
+  embedding + reranker call) plus an explicit-trigger "Ask" answer
   (`POST /api/search/answer`, Enter/button only — never per keystroke).
   Light-only, skeleton loading states, every failure degrades to the
   browsable post grid. Pipeline contract: [specs/ai-features.md](ai-features.md)

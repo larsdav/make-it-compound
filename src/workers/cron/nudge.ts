@@ -13,6 +13,14 @@
  *
  * The actual Resend send + Resend message_id capture happens inside the
  * email queue consumer — this handler just enqueues + logs intent.
+ *
+ * AI subject personalization (generateSubject) runs at RENDER time inside
+ * the queue consumer, not here (2026-07-16 Workers-AI cost fix) — the
+ * producer enqueues the inputs generateSubject needs (firstName, status,
+ * aiOk) instead of a pre-generated subject, so a recipient later dropped by
+ * the dev-outbound suppression / Resend plan-limit stop / bounce suppression
+ * / per-recipient daily cap in sendQueuedEmail never costs a discarded model
+ * call. See queue-consumer.ts's `mid_month_nudge` render case.
  */
 
 import type { D1Database, Queue, Ai, KVNamespace } from "@cloudflare/workers-types";
@@ -257,11 +265,17 @@ export async function shouldSend(userId: string, env: NudgeEnv): Promise<boolean
 /**
  * Send one user's mid-month nudge. Runs in the fanout consumer (one message
  * per user). Self-guarding: re-checks the frequency-aware dedup threshold
- * (shouldSend) so a queue retry can't double-send. The AI subject is still
- * gated to recently-active users, so fanning out to the whole base only pays
- * inference for users who'll see it — and is itself wrapped in the global AI
- * daily-budget breaker (withAiBudget), falling back to the deterministic
- * templated subject when the budget is exhausted, same as an AI failure.
+ * (shouldSend) so a queue retry can't double-send.
+ *
+ * The AI subject call itself does NOT happen here (2026-07-16 Workers-AI
+ * cost fix — see the module docstring): this function only computes the
+ * cheap inputs generateSubject needs (firstName, status, aiOk) and enqueues
+ * them. generateSubject runs at RENDER time in queue-consumer.ts, AFTER the
+ * suppression/plan-limit/bounce/daily-cap gates in sendQueuedEmail — so a
+ * recipient those gates would have dropped anyway never costs a model call.
+ * The AI subject is still gated to recently-active, non-opted-out users
+ * (aiOk), so fanning out to the whole base only pays inference for users
+ * who'll actually see it.
  */
 export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void> {
   if (!(await shouldSend(userId, env))) return;
@@ -287,24 +301,30 @@ export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void>
   const active     = await isRecentlyActive(userId, env);
   // AI opt-out (Privacy Policy §9) — opted-out users get the templated subject.
   const aiOk       = active && !(await isAiOptedOut(userId, env));
-  const subject    = await generateSubject(env, firstName, status, aiOk);
   const body       = bodyFor(status);
   const unsubToken = await signUnsubToken(userId, "nudge");
 
   await env.EMAIL_QUEUE.send({
-    type:   "mid_month_nudge",
+    type: "mid_month_nudge",
     userId,
-    subject,
+    firstName,
+    status,
+    aiOk,
     body,
     unsubToken,
   });
 
+  // The logged subject is the deterministic templated one (no AI call at
+  // producer time — the actual sent subject, possibly AI-personalized,
+  // isn't known until render time). Mirrors winback.ts, whose
+  // notification_log entry is the static per-stage subject rather than the
+  // AI-generated day-7 observation.
   await env.DB_CORE
     .prepare(
       `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
        VALUES (?, ?, 'mid_month_nudge', ?, ?)`,
     )
-    .bind(crypto.randomUUID(), userId, new Date().toISOString(), subject)
+    .bind(crypto.randomUUID(), userId, new Date().toISOString(), templatedSubject(firstName, status))
     .run();
 }
 

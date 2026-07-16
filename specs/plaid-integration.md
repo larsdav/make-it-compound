@@ -223,6 +223,24 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
     page, every retry re-fetched the identical page and wedged the Item's
     sync permanently, exactly like the pending-promotion case above. Now
     chunked at 80, matching the rest of `lib/plaid/sync.ts`.
+  - **Workers-AI categorization skips already-categorized redeliveries
+    (2026-07-16).** The transactions `INSERT … ON CONFLICT` clause never
+    overwrites a set `category_id` (`COALESCE(transactions.category_id,
+    excluded.category_id)` — "once categorized, never overwrite on resync").
+    Since Plaid resends rows in `modified` liberally, `upsertTransactions`
+    now fetches the existing-row lookup (used for the id/tuple dedup above)
+    **before** running the categorization pipeline, and skips the
+    `categorizePlaidTransactions` Workers-AI call for any incoming id whose
+    existing row already has a `category_id` — that AI result would be
+    discarded on write anyway. An existing row that's still uncategorized
+    (`category_id IS NULL`) still goes to AI, since the COALESCE is meant to
+    backfill it; a brand-new id (no existing row) is unaffected. Rule/PFC/
+    system-category passes are unchanged — they're free and still run for
+    every row. Caveat: the existing-row lookup is windowed by the batch's
+    min/max date, so a redelivered row whose date drifted outside that
+    window on this particular sync is still (harmlessly) re-categorized.
+    Pure skip-decision extracted as `buildAlreadyCategorizedPlaidIds` /
+    `needsAiCategorization` in `lib/plaid/sync.ts`.
   - **Zero-account zombie sweep (2026-06-24).** If that best-effort revoke
     fails, the husk would previously go unmonitored for an ACTIVE, subscribed
     owner (the stale-items + orphan detectors only gate on inactive/cancelled

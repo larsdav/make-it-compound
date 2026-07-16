@@ -156,6 +156,48 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
   }
 }
 
+/**
+ * Redelivery cost guard for Workers-AI categorization (2026-07-16).
+ *
+ * Plaid resends a row in `modified` liberally (pending→posted, merchant
+ * refinement, amount finalization). The transactions INSERT's
+ * `ON CONFLICT … category_id = COALESCE(transactions.category_id, excluded.category_id)`
+ * never overwrites an already-set category — so re-running AI on a
+ * redelivery of a row that already has a category produces a result that
+ * gets silently discarded on write. `buildAlreadyCategorizedPlaidIds`
+ * extracts which incoming ids that applies to from the existing-row lookup
+ * already fetched for re-link dedup; `needsAiCategorization` is the gate
+ * itself. Both are pure and exported so the decision is unit-testable
+ * without standing up the full D1-backed upsertTransactions pipeline
+ * (accounts, categories, system-category detection, merchant intelligence,
+ * rules) — see __tests__/lib/plaid/upsert-ai-skip.test.ts.
+ */
+export function buildAlreadyCategorizedPlaidIds(
+  existingRows: ReadonlyArray<{ plaid_transaction_id: string | null; category_id: string | null }>,
+): Set<string> {
+  const set = new Set<string>();
+  for (const r of existingRows) {
+    if (r.plaid_transaction_id && r.category_id !== null) set.add(r.plaid_transaction_id);
+  }
+  return set;
+}
+
+/**
+ * True when this transaction still needs an AI pass. False for a
+ * redelivery of an id that already has a persisted category (see
+ * `buildAlreadyCategorizedPlaidIds`) — that AI result would be discarded by
+ * the ON CONFLICT COALESCE. An id that exists but is still uncategorized
+ * (category_id NULL) is NOT in that set, so this returns true for it — the
+ * COALESCE is meant to backfill those rows, and a brand-new id (no existing
+ * row at all) is likewise never in the set, so it also returns true.
+ */
+export function needsAiCategorization(
+  plaidTransactionId: string,
+  alreadyCategorizedPlaidIds: ReadonlySet<string>,
+): boolean {
+  return !alreadyCategorizedPlaidIds.has(plaidTransactionId);
+}
+
 async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: CompoundEnv): Promise<number> {
   if (txs.length === 0) return 0;
   const env = await resolveEnv(envArg);
@@ -184,6 +226,83 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     .filter((t) => accountMap.has(t.account_id))
     .map((t) => ({ ...t, date: t.authorized_date || t.date }));
   if (usable.length === 0) return 0;
+
+  // ── Re-link dedup + existing-row lookup ─────────────────────────────────────
+  // Hoisted ABOVE categorization (2026-07-16) so the AI-categorization gate
+  // below can see which incoming rows already have a persisted category —
+  // see `alreadyCategorizedPlaidIds`. Was originally just above the dedup
+  // filter; moving it earlier doesn't change its own semantics (still keyed
+  // off `usable`'s dates, computed above) or the dedup filter's behavior —
+  // only where its result becomes available.
+  //
+  // When a user removes a bank and re-links the SAME real-world bank, Plaid
+  // assigns a new item_id AND fresh transaction_ids for the same historical
+  // transactions. plaid_transaction_id (UNIQUE) would let them all through.
+  // To stop that, fetch existing rows in the date range of the incoming batch
+  // and build a key set of (date|amount_cents|merchant). Anything with a
+  // matching key but a DIFFERENT plaid_transaction_id is a re-link duplicate
+  // — skip the INSERT for those.
+  const datesInBatch = usable.map((t) => t.date);
+  const minDate = datesInBatch.reduce((a, b) => (a < b ? a : b));
+  const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
+  // Ledger seam — this whole function reads/writes the syncing user's ledger.
+  const ledger = ledgerForUser(userId, env);
+  const existingRes = await ledger
+    .prepare(
+      `SELECT id, plaid_transaction_id, date, amount_cents, pending, category_id,
+              LOWER(IFNULL(merchant_name, name)) AS merchant_lower
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date <= ?`,
+    )
+    .bind(userId, minDate, maxDate)
+    .all<{ id: string; plaid_transaction_id: string | null; date: string; amount_cents: number; pending: number; category_id: string | null; merchant_lower: string }>();
+
+  const existingKeys = new Set<string>();
+  // Plaid ids already persisted in-window. Checked FIRST in the dedup filter:
+  // a re-delivered transaction whose id we already hold must always take the
+  // INSERT … ON CONFLICT upsert path, even when its tuple drifted (Plaid
+  // moves `date` when authorized_date lands late, and fills merchant_name
+  // once enrichment catches up on a fresh Item). Before this check, such a
+  // row fell through to the tuple lookup and could tuple-match an UNRELATED
+  // stale pending row — queueing a promotion that adopts an id another row
+  // already holds → UNIQUE constraint failure that wedges the whole sync
+  // batch (2026-07-08 re-link incident).
+  const existingPlaidIds = new Set<string>();
+  // Plaid ids already persisted with a category set — checked by the AI gate
+  // below so a redelivery of an already-categorized row (Plaid resends
+  // liberally: pending→posted, merchant refinement, amount finalization)
+  // never burns a Workers AI call whose result the ON CONFLICT COALESCE
+  // (below, "Once a category is set, NEVER overwrite it on resync") would
+  // just discard. Rows with category_id IS NULL are deliberately NOT in this
+  // set — the COALESCE is meant to backfill those, so they must still reach
+  // AI. Caveat: this lookup is windowed by [minDate, maxDate] of the current
+  // batch — a redelivered row whose date drifted outside that window on this
+  // sync is treated as new and re-categorized. Rare and acceptable (the row
+  // still lands correctly; it's just not free).
+  // Built via the pure, separately-tested `buildAlreadyCategorizedPlaidIds`
+  // helper above (needsAiCategorization is the corresponding gate).
+  const alreadyCategorizedPlaidIds = buildAlreadyCategorizedPlaidIds(existingRes.results ?? []);
+  for (const r of existingRes.results ?? []) {
+    if (!r.plaid_transaction_id) continue;
+    existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
+    existingPlaidIds.add(r.plaid_transaction_id);
+  }
+  // Tuple → existing row, for pending→posted promotion (see below).
+  // When two existing rows collide on the same (date|amount|merchant) tuple
+  // (e.g. an identical recurring charge that exists both pending AND posted),
+  // PREFER the pending row. A naive last-write-wins could keep the posted row,
+  // masking the pending→posted promotion below so the genuine pending row
+  // stays stuck displaying "Pending" forever.
+  type ExistingRow = { id: string; plaid_transaction_id: string | null; pending: number };
+  const existingByTuple = new Map<string, ExistingRow>();
+  for (const r of existingRes.results ?? []) {
+    const tupleKey = `${r.date}|${r.amount_cents}|${r.merchant_lower}`;
+    const prev = existingByTuple.get(tupleKey);
+    if (prev && prev.pending === 1 && r.pending !== 1) continue; // keep the pending row
+    existingByTuple.set(tupleKey, {
+      id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
+    });
+  }
 
   // ── User's categories: needed for both AI prompt + name→id mapping ─────────
   // Active only — new transactions must never be assigned into an archived
@@ -362,6 +481,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     // entity but we matched nothing, the user genuinely needs to write
     // a rule; an AI guess would just flip-flop on the next sync.
     if (intel?.entityId) continue;
+    // Redelivery cost guard (see needsAiCategorization above): this exact
+    // plaid_transaction_id already has a category persisted, so the
+    // INSERT's ON CONFLICT COALESCE (below) will discard whatever the model
+    // returns — don't pay for the call.
+    if (!needsAiCategorization(t.transaction_id, alreadyCategorizedPlaidIds)) continue;
     needsAI.push(t);
   }
 
@@ -451,62 +575,6 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   if (aiCategorized.size > 0) {
     const { track } = await import("@/lib/analytics/track");
     track(env, "transaction_categorized_ai", { userId, value: aiCategorized.size });
-  }
-
-  // ── Re-link dedup ──────────────────────────────────────────────────────────
-  // When a user removes a bank and re-links the SAME real-world bank, Plaid
-  // assigns a new item_id AND fresh transaction_ids for the same historical
-  // transactions. plaid_transaction_id (UNIQUE) would let them all through.
-  // To stop that, fetch existing rows in the date range of the incoming batch
-  // and build a key set of (date|amount_cents|merchant). Anything with a
-  // matching key but a DIFFERENT plaid_transaction_id is a re-link duplicate
-  // — skip the INSERT for those.
-  const datesInBatch = usable.map((t) => t.date);
-  const minDate = datesInBatch.reduce((a, b) => (a < b ? a : b));
-  const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
-  // Ledger seam — this whole function reads/writes the syncing user's ledger.
-  const ledger = ledgerForUser(userId, env);
-  const existingRes = await ledger
-    .prepare(
-      `SELECT id, plaid_transaction_id, date, amount_cents, pending,
-              LOWER(IFNULL(merchant_name, name)) AS merchant_lower
-       FROM transactions
-       WHERE user_id = ? AND date >= ? AND date <= ?`,
-    )
-    .bind(userId, minDate, maxDate)
-    .all<{ id: string; plaid_transaction_id: string | null; date: string; amount_cents: number; pending: number; merchant_lower: string }>();
-
-  const existingKeys = new Set<string>();
-  // Plaid ids already persisted in-window. Checked FIRST in the dedup filter:
-  // a re-delivered transaction whose id we already hold must always take the
-  // INSERT … ON CONFLICT upsert path, even when its tuple drifted (Plaid
-  // moves `date` when authorized_date lands late, and fills merchant_name
-  // once enrichment catches up on a fresh Item). Before this check, such a
-  // row fell through to the tuple lookup and could tuple-match an UNRELATED
-  // stale pending row — queueing a promotion that adopts an id another row
-  // already holds → UNIQUE constraint failure that wedges the whole sync
-  // batch (2026-07-08 re-link incident).
-  const existingPlaidIds = new Set<string>();
-  for (const r of existingRes.results ?? []) {
-    if (!r.plaid_transaction_id) continue;
-    existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
-    existingPlaidIds.add(r.plaid_transaction_id);
-  }
-  // Tuple → existing row, for pending→posted promotion (see below).
-  // When two existing rows collide on the same (date|amount|merchant) tuple
-  // (e.g. an identical recurring charge that exists both pending AND posted),
-  // PREFER the pending row. A naive last-write-wins could keep the posted row,
-  // masking the pending→posted promotion below so the genuine pending row
-  // stays stuck displaying "Pending" forever.
-  type ExistingRow = { id: string; plaid_transaction_id: string | null; pending: number };
-  const existingByTuple = new Map<string, ExistingRow>();
-  for (const r of existingRes.results ?? []) {
-    const tupleKey = `${r.date}|${r.amount_cents}|${r.merchant_lower}`;
-    const prev = existingByTuple.get(tupleKey);
-    if (prev && prev.pending === 1 && r.pending !== 1) continue; // keep the pending row
-    existingByTuple.set(tupleKey, {
-      id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
-    });
   }
 
   // ── Household joint-account dedup ──────────────────────────────────────────

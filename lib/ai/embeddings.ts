@@ -19,6 +19,7 @@
  *     longer expose transaction embeddings. Never write user data here.
  */
 
+import { createHash } from "node:crypto";
 import type { VectorizeMatches } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
@@ -394,12 +395,50 @@ export function chunkContentText(text: string, target = CHUNK_TARGET): string[] 
   return chunks.slice(0, CHUNK_MAX);
 }
 
+/** KV key for the publish-hash skip (2026-07-16) — see indexSanityContent. */
+function sanityIndexHashKey(documentId: string): string {
+  return `sanity_index_hash:${documentId}`;
+}
+
+/**
+ * Stable hash over EVERYTHING that lands in the index for this document: the
+ * raw chunk texts (covers both the embedded text and the derived `snippet`
+ * metadata, which is just a slice of a chunk) plus every other upserted
+ * metadata field (type/title/slug/tags/isPremium/tier). `chunk` (position)
+ * and `indexedAt` (a timestamp) are intentionally excluded — they're
+ * derived/incidental, not indexed *content*. A fixed key order in the
+ * literal keeps JSON.stringify deterministic across calls.
+ */
+function computeContentIndexHash(input: ContentEmbeddingInput, chunks: string[]): string {
+  const payload = JSON.stringify({
+    type: input.type,
+    title: input.title,
+    slug: input.slug,
+    tags: input.tags,
+    isPremium: input.isPremium,
+    tier: input.tier,
+    chunks,
+  });
+  return createHash("sha256").update(payload).digest("hex");
+}
+
 /**
  * Chunked upsert (2026-07-14): one vector PER CHUNK, ids `${docId}#${i}`,
  * each embedded with the title+tags prefix so every chunk stays anchored to
  * its topic. Metadata carries a 300-char `snippet` of the chunk so search
  * results can show the passage that matched. Re-indexing a shorter revision
  * blind-deletes the stale tail (and the legacy un-chunked bare-docId vector).
+ *
+ * Publish-hash skip (2026-07-16): Sanity fires this webhook on every
+ * create/update, including metadata-only edits and no-op republishes — those
+ * carry no CONTENT change, so re-embedding every chunk is pure waste. Before
+ * touching the model, compare `computeContentIndexHash` against the last
+ * stored hash (KV `sanity_index_hash:<documentId>`); an exact match means
+ * Vectorize already holds an up-to-date vector for every indexed field, so
+ * skip embedding AND the Vectorize write entirely. Vectorize itself can't do
+ * metadata-only updates, so any REAL change to an indexed field still
+ * produces a different hash and correctly re-embeds. Fail-open: a KV read
+ * error is treated as "no stored hash" (re-indexes, never blocks).
  */
 export async function indexSanityContent(
   input: ContentEmbeddingInput,
@@ -407,6 +446,15 @@ export async function indexSanityContent(
 ): Promise<void> {
   const chunks = chunkContentText(input.body);
   if (chunks.length === 0) chunks.push(""); // title-only doc still gets one vector
+
+  const hashKey = sanityIndexHashKey(input.documentId);
+  const nextHash = computeContentIndexHash(input, chunks);
+  const prevHash = await env.KV_CACHE.get(hashKey).catch(() => null);
+  if (prevHash && prevHash === nextHash) {
+    log.info("content_index_skipped_unchanged", { documentId: input.documentId });
+    return;
+  }
+
   const texts = chunks.map((c) =>
     `${input.title}\n\n${input.tags.join(" ")}\n\n${c}`.trim(),
   );
@@ -443,6 +491,11 @@ export async function indexSanityContent(
     input.documentId,
     ...Array.from({ length: CHUNK_DELETE_TAIL }, (_, k) => `${input.documentId}#${texts.length + k}`),
   ]);
+
+  // Store the new hash AFTER a successful upsert — a failed indexing run
+  // must never mark stale content as fresh. No expiration: the hash is only
+  // ever superseded by a new publish or cleared by deleteSanityContent.
+  await env.KV_CACHE.put(hashKey, nextHash).catch(() => undefined);
 }
 
 export async function deleteSanityContent(
@@ -457,6 +510,12 @@ export async function deleteSanityContent(
     ...Array.from({ length: CHUNK_MAX + CHUNK_DELETE_TAIL }, (_, i) => `${d}#${i}`),
   ]);
   await deleteVectorsByIdChunked(requireContentIndex(env), ids);
+  // Clear the publish-hash too — a delete→republish of the same documentId
+  // must re-index unconditionally, never short-circuit on a stale hash from
+  // before the delete.
+  await Promise.all(
+    documentIds.map((d) => env.KV_CACHE.delete(sanityIndexHashKey(d)).catch(() => undefined)),
+  );
 }
 
 /** The public-content index (compound-content). Throws when unbound rather
@@ -582,12 +641,24 @@ export async function searchContent(
         await recordAiCalls(env, 1);
         // Untyped call: this workers-types version omits the reranker input's
         // `query` property (doc comment present, property missing) — the
-        // runtime API requires it.
-        const aiRun = env.AI.run.bind(env.AI) as (m: string, i: Record<string, unknown>) => Promise<unknown>;
-        const rr = (await aiRun("@cf/baai/bge-reranker-base", {
-          query,
-          contexts: results.map((r) => ({ text: `${r.title}. ${r.snippet ?? ""}` })),
-        })) as { response?: Array<{ id: number; score: number }> };
+        // runtime API requires it. Cast keeps the gateway-opts third argument
+        // (every other call site's shape) so this call gets AI Gateway
+        // analytics tagging too, not just a raw env.AI.run.
+        const aiRun = env.AI.run.bind(env.AI) as (
+          m: string,
+          i: Record<string, unknown>,
+          opts?: ReturnType<typeof aiRunGatewayOpts>,
+        ) => Promise<unknown>;
+        const rr = (await aiRun(
+          "@cf/baai/bge-reranker-base",
+          {
+            query,
+            contexts: results.map((r) => ({ text: `${r.title}. ${r.snippet ?? ""}` })),
+          },
+          // ttl 0 — result varies per query, caching pointless; the point is
+          // analytics tagging/visibility in the gateway dashboard.
+          aiRunGatewayOpts("content_rerank", 0),
+        )) as { response?: Array<{ id: number; score: number }> };
         if (Array.isArray(rr?.response) && rr.response.length > 0) {
           const order = [...rr.response].sort((a, b) => b.score - a.score);
           const seen = new Set<number>();

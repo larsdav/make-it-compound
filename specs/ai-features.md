@@ -305,7 +305,7 @@ them safe and cheap.
 | Ask Compound — classify | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 (`lib/ai/ask.ts`) | KV 1h per sha256(question + sorted category names) |
 | Ask Compound — answer | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile `ask.tsx` | No (per-user gated) |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | "Smart matches" panel on `/app/transactions` (`POST /api/app/transactions/search`) + coach mirror (`POST /api/coach/clients/[id]/transactions/search`) | Vectorize index; embed text gateway-cached 30d |
-| Sanity content search | `bge-base-en-v1.5` + Vectorize | Blog search box on `/blog` (`GET /api/search` — PUBLIC, no auth; 60/min/IP KV rate limit + 200-char query cap) | Vectorize index; query embed gateway-cached 30d |
+| Sanity content search | `bge-base-en-v1.5` + Vectorize | Blog search box on `/blog` (`GET /api/search` — PUBLIC, no auth; 60/min/IP KV rate limit + 200-char query cap) | Vectorize index; query embed gateway-cached 30d; KV response cache 1h (2026-07-16) |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
 
 **Receipt-extraction specifics (2026-07-15):** budget feature
@@ -353,7 +353,45 @@ PRE-deploy worker and were deleted the same day (mutation 4a7a2c9f).
 - **`searchContent`** dedups chunk hits to documents (best chunk wins),
   carries the winning chunk's ≤300-char `snippet` (shows WHY it matched),
   and reranks doc-best results via `@cf/baai/bge-reranker-base`
-  (order-only, budget-guarded, fail-open to cosine order).
+  (order-only, budget-guarded, fail-open to cosine order) — routed through
+  the AI Gateway via `aiRunGatewayOpts("content_rerank", 0)` (2026-07-16;
+  ttl 0 since a rerank result varies per query — the point is analytics
+  tagging, not caching), matching every other `ai.run` call site.
+- **`GET /api/search` response cache (2026-07-16).** Public, unauthenticated,
+  search-as-you-type (350ms client debounce) — every request that reaches
+  `searchContent` runs a query embedding + (3+ results) a reranker call, so
+  an uncached hot query re-spends both on every near-duplicate keystroke.
+  KV-cached (`content_search:<tier>:<sha256(normalized query)>`, 1h TTL —
+  content only changes via the Sanity webhook, so an hour of staleness is
+  low-stakes; don't extend it). Normalization (trim + lowercase + collapse
+  whitespace) is for the cache key ONLY, never mutates the query sent to
+  `searchContent`. Tier is part of the key (results carry a tier-derived
+  `locked` flag) — resolve `resolveContentTier` BEFORE checking the cache,
+  not before. Only a non-empty result set is cached (mirrors
+  `/api/search/answer`'s `body.answer || body.sources.length > 0` guard) —
+  an empty/budget-exhausted response is never pinned as "no results" for an
+  hour. `writeMetric("marketing.content_search")` fires on EVERY request,
+  cache hit or miss — the query-mining metric must not lose a data point to
+  the cache. Fail-open on any KV error. Pinned by
+  `__tests__/app/api/search-route.test.ts`.
+- **`indexSanityContent` publish-hash skip (2026-07-16).** Sanity fires the
+  webhook on every create/update, including metadata-only edits and no-op
+  republishes — before this, EVERY publish re-embedded every chunk
+  regardless of whether anything indexed actually changed. A sha256 hash
+  over everything that lands in the index for the document (chunk texts +
+  type/title/slug/tags/isPremium/tier — `chunk`/`indexedAt` excluded as
+  derived/incidental) is compared against the stored KV hash
+  (`sanity_index_hash:<documentId>`, no expiration); a match logs
+  `content_index_skipped_unchanged` and returns with ZERO model calls and
+  ZERO Vectorize writes. The new hash is stored only AFTER a successful
+  upsert (a failed run must never be mistaken for "already indexed" on
+  retry). Vectorize can't do metadata-only updates, so any real change to an
+  indexed field still produces a different hash and re-embeds correctly —
+  this is intentional, not a gap. `deleteSanityContent` also deletes the
+  hash key, so a delete→republish of the same `documentId` always
+  re-indexes even with byte-identical content. Fail-open: a KV read error is
+  treated as "no stored hash" (re-indexes, never blocks or throws). Pinned
+  by `__tests__/lib/ai/content-index-publish-hash.test.ts`.
 - **`POST /api/search/answer`** — public "ask the blog" RAG: top snippets →
   `llama-3.1-8b-instruct-fast` grounded-ONLY answer (≤110 words, plain text,
   `NOT_COVERED` sentinel → `answer: null`; reject-guard on runaway/AI-isms),
