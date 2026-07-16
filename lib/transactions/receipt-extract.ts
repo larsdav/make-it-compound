@@ -49,13 +49,40 @@ export const RECEIPT_VISION_MODELS = [
 ] as const;
 
 /** Digital-PDF path (2026-07-15b): the pdf's TEXT layer goes to a text-only
- *  prompt. Scout first — the 8B model proved unreliable on item AMOUNTS
- *  (same Costco PDF produced 10×-different prices across two runs) and
- *  loops until max_tokens; Scout handles both. 8B stays as the fallback. */
+ *  prompt. Scout ONLY — the 8B fallback proved unreliable on item AMOUNTS
+ *  (10×-different prices across two runs on the same PDF), loops until
+ *  max_tokens (billing every wasted token), and its answers were arithmetic-
+ *  stripped on every observed run; if Scout errors, the raster→vision
+ *  fallback is the better second opinion anyway (removed 2026-07-15). */
 export const RECEIPT_TEXT_MODELS = [
   "@cf/meta/llama-4-scout-17b-16e-instruct",
-  "@cf/meta/llama-3.1-8b-instruct-fast",
 ] as const;
+
+/** Summary lines are never purchased items — models return them as items
+ *  anyway (doubling the items sum past the arithmetic gate), and they must
+ *  not count as "priced item lines" when judging a PDF text layer. */
+const SUMMARY_ROW = /\b(sub\s?total|sales tax|total|tip|change due|credit|you saved|balance due)\b/i;
+
+const MONEY_TOKEN = /\$\s?\d[\d,]*\.\d{2}/;
+
+/**
+ * How many lines of a PDF text layer look like a PRICED PURCHASE ITEM
+ * (alpha name + $-amount on one line, not a summary row). Broken-font
+ * print-to-PDFs (the Costco case) keep their summary block but lose every
+ * item price — so this decides the modality upfront: ≥2 priced item lines
+ * → the cheap text model can work; fewer → the text ladder is doomed, go
+ * straight to raster→vision and spend ZERO text-model calls.
+ */
+export function pricedItemLineCount(text: string): number {
+  let n = 0;
+  for (const line of text.split("\n")) {
+    if (!MONEY_TOKEN.test(line)) continue;
+    if (SUMMARY_ROW.test(line)) continue;
+    if ((line.match(/[A-Za-z]/g)?.length ?? 0) < 4) continue;
+    n++;
+  }
+  return n;
+}
 
 /** Model output, zod-clamped. Money is integer CENTS everywhere. */
 const extractionSchema = z.object({
@@ -410,7 +437,6 @@ export async function runReceiptExtraction(
         // the prompt forbids them, but a deterministic filter is cheaper
         // than a corrective retry (2026-07-15 Costco multi-page run:
         // header facts all correct, items stripped for exactly this).
-        const SUMMARY_ROW = /\b(sub\s?total|sales tax|total|tip|change due|credit|you saved|balance due)\b/i;
         const tryParse = (raw: unknown): ReceiptExtraction | null => {
           const text = typeof raw === "string" ? raw : raw != null ? JSON.stringify(raw) : "";
           const first = extractFirstJsonObject(text);
@@ -511,13 +537,13 @@ export async function runReceiptExtraction(
                       ],
                     },
                   ],
-                  max_tokens: 1500,
+                  max_tokens: 1000,
                   temperature: 0,
                 }
               : {
                   prompt: prompt + feedback,
                   image: Array.from(imageBytes),
-                  max_tokens: 1500,
+                  max_tokens: 1000,
                   temperature: 0,
                 },
           );
@@ -525,17 +551,20 @@ export async function runReceiptExtraction(
 
         let result: ReceiptExtraction | null = null;
         if (isPdf) {
-          // Kick the rasterization off CONCURRENTLY with the text attempt —
-          // when the text pass fails (broken-font PDFs, scans) the raster is
-          // already done instead of adding its ~10-25s serially. When the
-          // text pass succeeds, one wasted Browser Rendering call is cheap.
-          const rasterPromise = rasterizePdfFirstPage(env, bytes, attachmentId).catch(() => null);
-          if (pdfText) {
+          // Pick ONE modality upfront (2026-07-15 cost pass): a text layer
+          // with no priced item lines (broken-font print-to-PDFs, scans)
+          // means the text ladder is DOOMED — it burned 2-4 model calls and
+          // ~30s on every such scan before falling back. The line count is
+          // deterministic, so route directly and spend zero wasted calls;
+          // the raster render is likewise skipped entirely when the text
+          // layer looks complete (the common digital-invoice case).
+          const textUsable = pdfText != null && pricedItemLineCount(pdfText) >= 2;
+          if (textUsable) {
             result = await runLadder(
               RECEIPT_TEXT_MODELS,
               (feedback) => ({
                 prompt: `${buildPrompt(categoryNames)}\n\nThe receipt's extracted text (instead of a photo):\n${pdfText}${feedback}`,
-                max_tokens: 1500,
+                max_tokens: 1000,
                 temperature: 0,
               }),
               // Reserve most of the deadline for raster+vision behind it.
@@ -543,11 +572,10 @@ export async function runReceiptExtraction(
             );
           }
           if (!result) {
-            // Raster→vision fallback: no text layer (scan), a text layer
-            // missing its price column (broken font encoding — the
-            // 2026-07-15 Costco print-to-PDF), or a text read that never
+            // Raster→vision: the primary path for price-less/scanned PDFs,
+            // and the fallback when a usable-looking text read still never
             // passed arithmetic. Pixels always carry the prices.
-            const raster = await rasterPromise;
+            const raster = await rasterizePdfFirstPage(env, bytes, attachmentId).catch(() => null);
             if (raster) {
               bestInsane.v = null; // a fresh modality — don't inherit text-path garbage
               result = await visionOn(raster, "image/png");

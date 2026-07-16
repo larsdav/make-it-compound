@@ -155,6 +155,41 @@ describe("itemsSumPlausible — pairing-failure detection", () => {
   });
 });
 
+describe("pricedItemLineCount — PDF modality routing", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { pricedItemLineCount } = jest.requireActual("@/lib/transactions/receipt-extract") as typeof import("@/lib/transactions/receipt-extract");
+
+  it("counts zero for the broken-font Costco layer (summary-only prices)", () => {
+    const text = [
+      "1 x Cascade Platinum Plus Dishwasher Detergent ActionPacs",
+      "82 x 1.31 kg",
+      "2 x Kirkland Signature Organic A2 Whole Milk",
+      "Items Subtotal: $160.52",
+      "Sales Tax: $3.13",
+      "Tip: $16.05",
+      "Executive Member credit: -$10.00",
+      "Total: $169.70",
+      "You saved: $10.00",
+    ].join("\n");
+    expect(pricedItemLineCount(text)).toBe(0);
+  });
+
+  it("counts priced item lines on a healthy digital receipt", () => {
+    const text = [
+      "1 x Cascade Platinum Plus Detergent $27.49",
+      "2 x Kirkland Organic Milk $28.58",
+      "1 x Bubbl'r Sparkling Water $10.99",
+      "Items Subtotal: $160.52",
+      "Total: $169.70",
+    ].join("\n");
+    expect(pricedItemLineCount(text)).toBe(3);
+  });
+
+  it("ignores bare-number lines with no item name", () => {
+    expect(pricedItemLineCount("$27.49\n$3.13\nab $1.00")).toBe(0);
+  });
+});
+
 describe("computeReceiptSuggestions — total verify", () => {
   it("matches within max($1, 2%) and flags outside it; null with no total", () => {
     const items = [{ name: "A", amountCents: 10000, category: "Groceries" }];
