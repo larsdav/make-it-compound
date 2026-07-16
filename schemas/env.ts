@@ -151,6 +151,14 @@ const optionalSchema = z.object({
   // visibility. See specs/auth-and-sessions.md.
   MFA_API_ENFORCEMENT:                z.enum(["off", "log", "enforce"]).optional(),
 
+  // Master Workers-AI kill switch (lib/ai/budget.ts aiDisabled). Default ON —
+  // only an explicit falsey value ("false"/"0"/"no"/"off") disables; when off
+  // every AI surface serves its deterministic fallback (zero model calls).
+  // Set "false" on the dev workers (both wrangler configs). Read directly
+  // (env binding first, then process.env); declared here for documentation +
+  // typo visibility. See specs/ai-features.md.
+  AI_ENABLED:                         z.string().optional(),
+
   // Search-analytics admin dashboard (lib/admin/search-analytics.ts). A
   // Cloudflare API token scoped to Account Analytics: Read ONLY — never the
   // same token as CLOUDFLARE_API_TOKEN (Browser Rendering: Edit). Read

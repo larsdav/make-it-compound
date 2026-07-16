@@ -10,6 +10,7 @@
 
 import {
   aiBudgetExhausted,
+  aiDisabled,
   recordAiCalls,
   withAiBudget,
   userBudgetExhausted,
@@ -20,11 +21,14 @@ import { mockD1Database, type MockD1 } from "../../../__mocks__/cfEnvMock";
 
 const origCap = process.env.AI_DAILY_CALL_CAP;
 const origUserCap = process.env.AI_USER_DAILY_CALL_CAP;
+const origEnabled = process.env.AI_ENABLED;
 afterEach(() => {
   if (origCap === undefined) delete process.env.AI_DAILY_CALL_CAP;
   else process.env.AI_DAILY_CALL_CAP = origCap;
   if (origUserCap === undefined) delete process.env.AI_USER_DAILY_CALL_CAP;
   else process.env.AI_USER_DAILY_CALL_CAP = origUserCap;
+  if (origEnabled === undefined) delete process.env.AI_ENABLED;
+  else process.env.AI_ENABLED = origEnabled;
 });
 
 function makeKv(stored: string | null = null) {
@@ -99,6 +103,73 @@ describe("aiBudgetExhausted", () => {
     const db = makeDb(0);
     await aiBudgetExhausted(makeEnv({ db }));
     expect(db._stmt.bind).toHaveBeenCalledWith(expect.stringMatching(/^ai:calls:\d{4}-\d{2}-\d{2}$/));
+  });
+});
+
+describe("AI_ENABLED kill switch (aiDisabled)", () => {
+  it("is enabled by default (unset)", () => {
+    delete process.env.AI_ENABLED;
+    expect(aiDisabled({})).toBe(false);
+  });
+
+  it.each(["false", "0", "no", "off", " FALSE ", "Off"])(
+    "disables on explicit falsey value %j (binding)",
+    (v) => {
+      expect(aiDisabled({ AI_ENABLED: v })).toBe(true);
+    },
+  );
+
+  it.each(["true", "1", "yes", "on", "typo"])(
+    "stays enabled on %j (default-on: only explicit falsey disables)",
+    (v) => {
+      expect(aiDisabled({ AI_ENABLED: v })).toBe(false);
+    },
+  );
+
+  it("reads process.env when the binding is absent (main worker / local)", () => {
+    process.env.AI_ENABLED = "false";
+    expect(aiDisabled({})).toBe(true);
+  });
+
+  it("env binding wins over process.env (consumer worker has no process.env)", () => {
+    process.env.AI_ENABLED = "false";
+    expect(aiDisabled({ AI_ENABLED: "true" })).toBe(false);
+  });
+
+  it("makes aiBudgetExhausted report exhausted even with a zero counter", async () => {
+    expect(await aiBudgetExhausted({ ...makeEnv({ db: makeDb(0) }), AI_ENABLED: "false" })).toBe(true);
+  });
+
+  it("wins even when DB_CORE is absent (where the breaker would fail open)", async () => {
+    expect(await aiBudgetExhausted({ AI_ENABLED: "false" })).toBe(true);
+  });
+
+  it("withAiBudget serves the fallback and records nothing when disabled", async () => {
+    const db = makeDb(0);
+    const run      = jest.fn().mockResolvedValue("ai result");
+    const fallback = jest.fn().mockReturnValue("fallback result");
+
+    const result = await withAiBudget(
+      { ...makeEnv({ db }), AI_ENABLED: "false" }, "test_feature", run, fallback,
+    );
+
+    expect(result).toBe("fallback result");
+    expect(run).not.toHaveBeenCalled();
+    expect(db._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("withUserBudget serves the fallback when disabled", async () => {
+    const kv = makeKv();
+    const run      = jest.fn().mockResolvedValue("ai result");
+    const fallback = jest.fn().mockReturnValue("fallback result");
+
+    const result = await withUserBudget(
+      { ...makeEnv({ db: makeDb(0), kv }), AI_ENABLED: "false" }, "ask", "user-1", run, fallback,
+    );
+
+    expect(result).toBe("fallback result");
+    expect(run).not.toHaveBeenCalled();
+    expect(kv.put).not.toHaveBeenCalled();
   });
 });
 
