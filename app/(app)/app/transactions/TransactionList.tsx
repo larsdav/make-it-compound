@@ -113,6 +113,9 @@ interface Props {
    *  attached receipts. Drives each row's 📎 badge. Plain object (not a Map)
    *  so it survives the RSC → client-component serialization boundary. */
   attachmentCounts?: Record<string, number>;
+  /** txnId → matched receipt line-item name for the active `q` search
+   *  (2026-07-16) — renders the "Receipt: …" hint on the row. */
+  receiptMatches?: Record<string, string>;
 }
 
 function fmt(cents: number) {
@@ -128,7 +131,7 @@ function formatDateHeader(iso: string) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberInfo = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCounts = {} }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberInfo = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCounts = {}, receiptMatches = {} }: Props) {
   const router = useRouter();
   // Evaluated on each render so "today" is never stale past midnight.
   const today = new Date().toISOString().split("T")[0]!;
@@ -557,6 +560,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       methodLabel={methodLabel ?? null}
                       categoryLinks={categoryLinks}
                       attachmentCount={attachmentCounts[t.id] ?? 0}
+                      receiptMatch={receiptMatches[t.id] ?? null}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows
                       // can't be mutated by anyone but their owner —

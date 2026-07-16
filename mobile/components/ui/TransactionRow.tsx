@@ -118,6 +118,14 @@ function TransactionRowInner({
             {t.pending ? " · Pending" : ""}
           </Text>
         </View>
+        {/* Receipt item-search hit (2026-07-16, web parity): why this row
+            matched the search when the txn name doesn't say so. Optional
+            wire field — absent off-search / on older servers. */}
+        {t.receiptItemMatch ? (
+          <Text className="mt-0.5 font-sans text-xs text-muted-foreground" numberOfLines={1}>
+            Receipt: {t.receiptItemMatch}
+          </Text>
+        ) : null}
       </View>
       <CurrencyDisplay amountCents={-t.amountCents} colorCoded showSign={t.amountCents < 0} />
     </Pressable>

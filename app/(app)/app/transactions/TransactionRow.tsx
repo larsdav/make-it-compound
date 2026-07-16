@@ -16,6 +16,7 @@ import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import MethodBucketChip from "./MethodBucketChip";
+import ReceiptPeekDialog from "./ReceiptPeekDialog";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
@@ -110,8 +111,12 @@ interface Props {
    *  in <bucket>" offer and the category-change auto-assign toast copy. */
   categoryLinks?: Record<string, string>;
   /** Receipt-attachment count (migration 0137) — drives the 📎 badge next to
-   *  the pending/recurring badges. 0/undefined renders nothing. */
+   *  the pending/recurring badges. 0/undefined renders nothing. When > 0 the
+   *  badge is a button opening the receipt peek dialog (2026-07-16). */
   attachmentCount?: number;
+  /** Matched receipt line-item name for the active search (2026-07-16) —
+   *  explains why this row is in the results when the txn name doesn't. */
+  receiptMatch?: string | null;
 }
 
 function fmt(cents: number) {
@@ -143,7 +148,7 @@ export function ownerInitials(name: string): string {
   return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, owner, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCount = 0 }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, owner, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {}, attachmentCount = 0, receiptMatch = null }: Props) {
   // Household members may now edit each other's transaction METADATA (category,
   // note, split, one-off) — the server authorizes household-wide. The `owner`
   // chip still shows whose row it is; it no longer locks editing. Only delete
@@ -163,6 +168,10 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const [splits, setSplits] = useState<SplitInput[]>(() => makeSplitRows(t.amount_cents));
   const [splitSaving, setSplitSaving] = useState(false);
   const [unsplitConfirmOpen, setUnsplitConfirmOpen] = useState(false);
+
+  // Receipt peek (2026-07-16): the 📎 badge opens the read-only preview
+  // dialog (fetches the detail endpoint on demand) — no navigation needed.
+  const [peekOpen, setPeekOpen] = useState(false);
 
   // Quick-attach: a receipt uploaded straight from the row's expanded panel
   // (no need to open the full detail page). Same REST route + upload
@@ -520,11 +529,25 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
             {attachmentCount > 0 && (
-              <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
-                title="Receipts attached"
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPeekOpen(true);
+                }}
+                title="View receipt"
+                aria-label={`View ${attachmentCount > 1 ? `${attachmentCount} receipts` : "receipt"} for ${displayName(t)}`}
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80 hover:bg-stone-200 dark:hover:bg-ink-700 transition-colors cursor-pointer"
               >
                 📎{attachmentCount > 1 ? ` ${attachmentCount}` : ""}
+              </button>
+            )}
+            {receiptMatch && (
+              <span
+                className="text-xs px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-500 dark:text-ink-50/65 truncate max-w-[16rem]"
+                title={`Matched a receipt item: ${receiptMatch}`}
+              >
+                Receipt: {receiptMatch}
               </span>
             )}
             {methodKey && (methodBucket || methodBucketOptions.length > 0) && (
@@ -933,6 +956,17 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           The transaction will go back to a single category. This cannot be undone.
         </p>
       </Dialog>
+
+      {/* Receipt peek — mounted only after the first badge click so the
+          list never pays the dialog cost for rows nobody peeks at. */}
+      {peekOpen && (
+        <ReceiptPeekDialog
+          open={peekOpen}
+          onClose={() => setPeekOpen(false)}
+          transactionId={t.id}
+          merchantLabel={displayName(t)}
+        />
+      )}
     </div>
   );
 }

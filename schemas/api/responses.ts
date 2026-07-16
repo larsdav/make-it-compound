@@ -105,6 +105,11 @@ export const transactionSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** Receipt line-item search hit (2026-07-16): when a `q` search matched
+   *  this row via its RECEIPT's items rather than the txn name, the matched
+   *  item's name — drives the "Receipt: …" hint so the result explains
+   *  itself. Null/absent off-search or on older servers. */
+  receiptItemMatch: z.string().nullable().optional(),
 });
 export const transactionsResponseSchema = z.object({
   transactions: z.array(transactionSchema),

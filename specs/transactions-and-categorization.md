@@ -353,6 +353,22 @@ be confused.
   a re-scan overwrites corrections (explicit start-over). Items never
   explode into child transactions — one bank charge stays one ledger row;
   the category-level split IS the breakdown (industry-standard shape).
+- **Receipt item search + list peek (2026-07-16):** the transactions-list
+  `q` search (web page + `GET /api/transactions`, so mobile inherits) ALSO
+  matches receipt LINE-ITEM names — `searchReceiptItems`
+  ([lib/transactions/receipt-item-search.ts](../lib/transactions/receipt-item-search.ts))
+  prefilters DB_CORE with LIKE, verifies in JS against parsed item names
+  only (word-PREFIX per token, mirroring FTS semantics — "shake" matches
+  "Shakes", not vice versa), and the ids are OR'd into the ledger WHERE
+  (cross-DB, so never a join; capped at 50, best-effort — failure degrades
+  to plain FTS). Matched rows carry `receiptItemMatch` (additive-optional)
+  → the "Receipt: …" hint on both clients so a result that doesn't mention
+  the query in its name explains itself. The web list's 📎 badge is a
+  button opening `ReceiptPeekDialog` — an on-demand fetch of the existing
+  detail endpoint rendering receipts READ-ONLY (image/PDF + extraction
+  summary + items; all editing stays on the detail page). Mobile
+  deliberately skips the peek (row tap = detail, one tap away —
+  rationale in mobile/docs/web-parity-gaps.md).
 
 ### Receipt inbox (2026-07-15, migration 0139)
 - Capture-FIRST receipts: upload/photograph with no transaction chosen

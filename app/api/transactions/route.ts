@@ -122,6 +122,19 @@ export async function GET(req: NextRequest) {
   } else if (category_id) {
     wheres.push("category_id = ?"); params.push(category_id);
   }
+  // Receipt line-item matches (2026-07-16): "protein shake" finds the Costco
+  // charge whose RECEIPT lists one, even though the txn name never mentions
+  // it. Cross-DB (attachments live in DB_CORE), so the ids are OR'd into the
+  // ledger WHERE; the map also feeds the per-row `receiptItemMatch` hint.
+  // Best-effort — a failure degrades to plain FTS.
+  let receiptMatches = new Map<string, string>();
+  if (q) {
+    const { searchReceiptItems } = await import("@/lib/transactions/receipt-item-search");
+    receiptMatches = await searchReceiptItems(env, scope.userIds, q).catch((err) => {
+      log.warn("receipt_item_search_failed", { userId: user.id, err });
+      return new Map<string, string>();
+    });
+  }
   if (q) {
     // FTS5 token-prefix match against transactions_fts (populated by triggers
     // on transactions). Avoids the LIKE scan when q is combined with date /
@@ -131,12 +144,23 @@ export async function GET(req: NextRequest) {
     // outer composite index still drives ordering + pagination. Scoped to
     // the same household member set as the main query.
     const ftsQuery = toFtsPrefixQuery(q);
-    if (ftsQuery) {
+    const receiptIds = [...receiptMatches.keys()];
+    if (ftsQuery && receiptIds.length > 0) {
+      const ftsScope = householdScopeSql(scope, "user_id");
+      wheres.push(
+        `(id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})
+          OR id IN (${receiptIds.map(() => "?").join(",")}))`,
+      );
+      params.push(ftsQuery, ...ftsScope.binds, ...receiptIds);
+    } else if (ftsQuery) {
       const ftsScope = householdScopeSql(scope, "user_id");
       wheres.push(
         `id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})`,
       );
       params.push(ftsQuery, ...ftsScope.binds);
+    } else if (receiptIds.length > 0) {
+      wheres.push(`id IN (${receiptIds.map(() => "?").join(",")})`);
+      params.push(...receiptIds);
     }
   }
 
@@ -245,6 +269,9 @@ export async function GET(req: NextRequest) {
       isManual:     r.is_manual === 1,
       methodBucket: methodBuckets.get(r.id)?.bucketOrCategory ?? null,
       methodBucketId: methodBuckets.get(r.id)?.bucketOrCategoryId ?? null,
+      // Why this row matched the search when the txn name doesn't say so —
+      // the receipt line item that hit (2026-07-16). Null off-search.
+      receiptItemMatch: receiptMatches.get(r.id) ?? null,
       // Non-null only for a sibling member's row — drives the attribution
       // chip + read-only treatment on the client.
       owner: r.user_id !== user.id
