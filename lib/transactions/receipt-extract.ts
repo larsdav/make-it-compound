@@ -184,12 +184,78 @@ pdfjsLib.getDocument({ data: arr }).promise
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       log.warn("pdf_raster_failed", { attachmentId, status: res.status, detail: detail.slice(0, 300) });
+      await debugRasterFailure(accountId, apiToken, b64, PDFJS, attachmentId);
       return null;
     }
     return new Uint8Array(await res.arrayBuffer());
   } catch (err) {
     log.warn("pdf_raster_failed", { attachmentId, err });
     return null;
+  }
+}
+
+/**
+ * Post-mortem for a raster timeout: re-run the SAME pdf.js flow via the
+ * /content endpoint with an instrumented page whose #done marker ALWAYS
+ * appears carrying stage + error text, and log what the page reported —
+ * a selector timeout alone can't distinguish "render slow" from "pdf.js
+ * threw on line 1". Costs one extra render, only on the failure path.
+ */
+async function debugRasterFailure(
+  accountId: string,
+  apiToken: string,
+  b64: string,
+  pdfjsBase: string,
+  attachmentId: string,
+): Promise<void> {
+  const html = `<!doctype html><html><body style="margin:0">
+<script>window.__err="";window.onerror=function(m){window.__err+=" onerror:"+String(m).slice(0,200)};</script>
+<script src="${pdfjsBase}/pdf.min.js"></script>
+<script src="${pdfjsBase}/pdf.worker.min.js"></script>
+<script>
+(async () => {
+  const d = document.createElement("div");
+  let s = "lib:" + (typeof pdfjsLib) + " worker:" + (typeof pdfjsWorker);
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "${pdfjsBase}/pdf.worker.min.js";
+    const raw = atob("${b64}");
+    s += " b64:" + raw.length;
+    const arr = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    const pdf = await pdfjsLib.getDocument({ data: arr }).promise;
+    s += " pages:" + pdf.numPages;
+    const page = await pdf.getPage(1);
+    const vp = page.getViewport({ scale: 400 / page.getViewport({ scale: 1 }).width });
+    const c = document.createElement("canvas");
+    c.width = vp.width; c.height = vp.height;
+    await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+    s += " render:ok";
+  } catch (e) {
+    s += " ERR:" + String((e && e.message) || e).slice(0, 300);
+  }
+  d.id = "done";
+  d.textContent = s + (window.__err || "");
+  document.body.appendChild(d);
+})();
+</script></body></html>`;
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/browser-rendering/content`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ html, waitForSelector: { selector: "#done", timeout: 30000 } }),
+      },
+    );
+    const text = await res.text().catch(() => "");
+    const marker = /id="done"[^>]*>([^<]*)</.exec(text);
+    log.warn("pdf_raster_debug", {
+      attachmentId,
+      status: res.status,
+      marker: marker?.[1]?.slice(0, 600) ?? text.slice(-400),
+    });
+  } catch (err) {
+    log.warn("pdf_raster_debug", { attachmentId, err });
   }
 }
 
