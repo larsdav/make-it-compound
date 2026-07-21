@@ -385,7 +385,8 @@
       "Bash(curl -s -o /dev/null -w 'dev  https://dev.makeitcompound.com -> %{http_code}\\\\n' https://dev.makeitcompound.com)",
       "Bash(curl -s -o /dev/null -w 'prod UA-browser -> %{http_code}\\\\n' -A 'Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com)",
       "Bash(curl -sI https://makeitcompound.com)",
-      "Bash(grep -n 'Warnings about `duplicate-case`' CLAUDE.md)"
+      "Bash(grep -n 'Warnings about `duplicate-case`' CLAUDE.md)",
+      "Bash(NODE_OPTIONS=\"--max-old-space-size=6144\" npx tsc --noEmit)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
