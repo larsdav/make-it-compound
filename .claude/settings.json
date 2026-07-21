@@ -363,7 +363,8 @@
       "Bash(grep -B 30 \"compound-cache$\")",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://dev.makeitcompound.com/api/health)",
       "Bash(grep -i -E \"[0-9],?[0-9]{3}|scale|handful|thousand\")",
-      "Bash(grep -n \"^- \\\\`plaid_items\\\\`\" \"/run/media/merlinsstaff/F/make-it-compound/specs/plaid-integration.md\")"
+      "Bash(grep -n \"^- \\\\`plaid_items\\\\`\" \"/run/media/merlinsstaff/F/make-it-compound/specs/plaid-integration.md\")",
+      "Bash(rm -rf .open-next .next *.tsbuildinfo && echo done)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
