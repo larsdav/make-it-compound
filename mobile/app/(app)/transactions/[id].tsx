@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Linking, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import * as Application from "expo-application";
@@ -571,6 +571,29 @@ export default function TransactionDetailScreen() {
   // Plaid Enrich's cleaned merchant name wins for display when present; the
   // raw bank descriptor (`t.name`) still shows below it when it differs.
   const displayName = t.merchantNameNormalized ?? t.merchantName ?? t.name;
+  const marketplace = t.counterparties?.find((c) => c.type === "marketplace");
+  const marketplaceCaption =
+    marketplace && marketplace.name.toLowerCase() !== displayName.toLowerCase()
+      ? marketplace.name
+      : null;
+  // "13425 Community Rd #1700 · Poway, CA" — as much as Plaid gave us, most
+  // specific first. Null for online purchases/transfers/manual rows/
+  // pre-migration syncs, where Plaid returns no location at all.
+  const locationCaption = (() => {
+    const loc = t.location;
+    if (!loc) return null;
+    const parts: string[] = [];
+    if (loc.address) parts.push(loc.storeNumber ? `${loc.address} #${loc.storeNumber}` : loc.address);
+    else if (loc.storeNumber) parts.push(`#${loc.storeNumber}`);
+    const cityRegion = [loc.city, loc.region].filter(Boolean).join(", ");
+    if (cityRegion) parts.push(cityRegion);
+    return parts.length > 0 ? parts.join(" · ") : null;
+  })();
+  // Plaid's `website` is a bare domain ("walmart.com") — add a scheme so
+  // Linking.openURL gets a valid URL.
+  const websiteHref = t.website
+    ? (t.website.startsWith("http://") || t.website.startsWith("https://") ? t.website : `https://${t.website}`)
+    : null;
   const budgetRow = (budgetQuery.data?.budgets ?? []).find((b) => b.categoryId === t.categoryId);
   const budgetPct =
     budgetRow && budgetRow.amountCents + budgetRow.rolloverCents > 0 && t.amountCents > 0
@@ -617,7 +640,34 @@ export default function TransactionDetailScreen() {
               On your statement: “{t.name}”
             </Text>
           ) : null}
+          {/* Marketplace/merchant disambiguation (2026-07-21) — e.g. "via
+              DoorDash" when Plaid's counterparties[] separates the actual
+              merchant (Burger King) from the marketplace that processed the
+              charge. Mirrors the web detail page. */}
+          {marketplaceCaption ? (
+            <Text className="mt-0.5 text-center font-sans text-xs text-muted-foreground">
+              via {marketplaceCaption}
+            </Text>
+          ) : null}
+          {/* Where the charge happened (2026-07-21, Plaid location). Absent
+              for online purchases/transfers/manual rows/pre-migration syncs. */}
+          {locationCaption ? (
+            <Text className="mt-0.5 text-center font-sans text-xs text-muted-foreground">
+              📍 {locationCaption}
+            </Text>
+          ) : null}
           <Text className="mt-1 font-sans text-sm text-muted-foreground">{formatFullDate(t)}</Text>
+          {/* Merchant website (2026-07-21, Plaid website). */}
+          {websiteHref ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(websiteHref)}
+              hitSlop={8}
+              className="mt-1 active:opacity-70"
+            >
+              <Text className="font-sans text-xs font-semibold text-primary">Visit website →</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {/* Account — the server-resolved account (name/mask/institution) wins;

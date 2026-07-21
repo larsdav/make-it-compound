@@ -50,6 +50,7 @@ const TTL_SECONDS = 6 * 60 * 60;
 
 export interface CashflowBucket { month: string; income: number; expense: number }
 export interface PrevAggBucket  { category_id: string | null; month: string; spent: number }
+export interface ChannelBucket  { payment_channel: string | null; amount: number }
 
 function monthKey(d = new Date()): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -66,6 +67,10 @@ function cashflowKey(scope: HouseholdReadScope): string {
 
 function prevAggKey(scope: HouseholdReadScope): string {
   return `dash-prevagg:${scopeDiscriminator(scope)}:${monthKey()}`;
+}
+
+function channelKey(scope: HouseholdReadScope): string {
+  return `dash-channel:${scopeDiscriminator(scope)}:${monthKey()}`;
 }
 
 /**
@@ -154,6 +159,49 @@ export async function getDashboardPrevAgg(
 }
 
 /**
+ * Read-through cache of the CURRENT month's spend grouped by Plaid
+ * `payment_channel` ('in store' | 'online' | 'other' | null — pre-0140 rows
+ * and manual entries), transfer-excluded, positive amounts only. Powers the
+ * dashboard's online-vs-in-store breakdown. `sinceDate` is the inclusive
+ * lower bound (YYYY-MM-DD), same convention as getDashboardCashflowAgg.
+ */
+export async function getDashboardChannelAgg(
+  userId:      string,
+  env:         CompoundEnv,
+  scope:       HouseholdReadScope,
+  transferIds: string[],
+  sinceDate:   string,
+): Promise<ChannelBucket[]> {
+  const key = channelKey(scope);
+  const cached = await env.KV_CACHE.get(key).catch(() => null);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached) as ChannelBucket[];
+      log.debug("dash_channel_cache_hit", { userId, count: parsed.length });
+      return parsed;
+    } catch { /* recompute */ }
+  }
+  log.debug("dash_channel_cache_miss", { userId });
+
+  const xSc  = transferExclusionClause(transferIds);
+  const chSc = householdScopeSql(scope, "user_id");
+  const { results } = await ledgerForUser(userId, env)
+    .prepare(
+      `SELECT payment_channel,
+              COALESCE(SUM(CASE WHEN amount_cents > 0 THEN amount_cents ELSE 0 END), 0) AS amount
+       FROM transactions
+       WHERE ${chSc.whereClause} AND date >= ?${xSc.sql}
+       GROUP BY payment_channel`,
+    )
+    .bind(...chSc.binds, sinceDate, ...xSc.binds)
+    .all<ChannelBucket>();
+
+  const list = results ?? [];
+  await env.KV_CACHE.put(key, JSON.stringify(list), { expirationTtl: TTL_SECONDS }).catch(() => undefined);
+  return list;
+}
+
+/**
  * Drop both dashboard-aggregate keys for the user's scope. Called from
  * invalidateRecurringCaches() (lib/recurring.ts) so every transaction-write
  * path that already busts the recurring caches busts these too — one contract,
@@ -178,6 +226,7 @@ export async function invalidateDashboardAggCaches(
   await Promise.all([
     env.KV_CACHE.delete(cashflowKey(useScope)).catch(() => undefined),
     env.KV_CACHE.delete(prevAggKey(useScope)).catch(() => undefined),
+    env.KV_CACHE.delete(channelKey(useScope)).catch(() => undefined),
   ]);
   log.info("dash_agg_cache_invalidated", { userId });
 }

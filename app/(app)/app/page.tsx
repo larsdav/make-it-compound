@@ -13,7 +13,7 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { getWealthBuildingTotals } from "@/lib/wealth-building";
-import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-agg-cache";
+import { getDashboardCashflowAgg, getDashboardPrevAgg, getDashboardChannelAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
@@ -268,6 +268,11 @@ export default async function AppDashboard({
   const upcomingRecurringP = getRecurringForUser(userId, env, timezone);
 
   const prevAggRawP = getDashboardPrevAgg(userId, env, scope, transferIds, threeMonthsBackStart, monthStart)
+    .then((results) => ({ results }));
+
+  // Current-month online-vs-in-store spend breakdown (Plaid payment_channel,
+  // migration 0140). Same KV-cache/invalidation contract as cashflow/prevAgg.
+  const channelAggP = getDashboardChannelAgg(userId, env, scope, transferIds, monthStart)
     .then((results) => ({ results }));
 
   const roundupWindowTxnsP = ledgerForUser(userId, env).prepare(
@@ -758,6 +763,7 @@ export default async function AppDashboard({
           recentTxnsP={recentTxnsRawP}
           cashFlowAggP={cashFlowAggP}
           prevAggRawP={prevAggRawP}
+          channelAggP={channelAggP}
           roundupWindowTxnsP={roundupWindowTxnsP}
           wealthBuildingP={wealthBuildingP}
           coachConnectionRowP={coachConnectionRowP}

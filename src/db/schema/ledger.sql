@@ -37,6 +37,26 @@ CREATE TABLE IF NOT EXISTS transactions (
   -- spending charts / budgets, so a genuine emergency-fund spend doesn't drag
   -- the rate while still showing as real spending.
   excluded_from_rate       INTEGER NOT NULL DEFAULT 0,
+  -- Plaid enrichment (migration 0140). location_* + payment_channel + the two
+  -- datetimes are queryable columns; pfc_primary/pfc_detailed/pfc_confidence
+  -- persist Plaid's own classifier signal for the LAZY budget-method mapping
+  -- read path (sync time has already passed by then). enrichment_data is one
+  -- JSON blob for everything else Plaid returns (full counterparties[],
+  -- location.address/postal_code/store_number, PFC icon url, transaction_
+  -- type/code, website) — queryable fields get columns, the rest lives here so
+  -- a new Plaid enrichment field never needs its own migration.
+  location_city            TEXT,
+  location_region          TEXT,
+  location_country         TEXT,
+  location_lat             REAL,
+  location_lon             REAL,
+  payment_channel          TEXT,                         -- 'in store' | 'online' | 'other'
+  txn_datetime              TEXT,                         -- Plaid `datetime`, full timestamp
+  authorized_datetime       TEXT,
+  pfc_primary               TEXT,
+  pfc_detailed              TEXT,
+  pfc_confidence            TEXT,                         -- Plaid personal_finance_category.confidence_level
+  enrichment_data           TEXT,                         -- JSON blob, see above
   created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -215,12 +235,13 @@ CREATE INDEX IF NOT EXISTS idx_account_holdings_plaid_security
   ON account_holdings(account_id, plaid_security_id)
   WHERE plaid_security_id IS NOT NULL;
 
--- ── recurring_streams (migrations 0062 + 0063 + 0124) ──────────────────────
+-- ── recurring_streams (migrations 0062 + 0063 + 0124 + 0140) ───────────────
 -- Plaid Recurring Transactions streams (outflow/inflow subscriptions + bills)
 -- cached per user. Enriches the heuristic recurring detector in
 -- lib/recurring.ts. merchant_entity_id added by 0063 for entity-keyed lookups;
 -- is_active added by 0124 (Plaid liveness — status alone is detection
 -- confidence, so a paid-off loan stays MATURE with is_active=false).
+-- pfc_confidence/is_user_modified/last_user_modified_at added by 0140.
 CREATE TABLE IF NOT EXISTS recurring_streams (
   id                   TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   user_id              TEXT NOT NULL,
@@ -241,6 +262,9 @@ CREATE TABLE IF NOT EXISTS recurring_streams (
   raw_json             TEXT,
   merchant_entity_id   TEXT,                    -- Plaid Enrich entity (migration 0063) — preferred rule key
   is_active            INTEGER,                 -- Plaid stream liveness (0124); NULL = pre-column row, treated active
+  pfc_confidence       TEXT,                    -- Plaid personal_finance_category.confidence_level (migration 0140)
+  is_user_modified     INTEGER,                 -- Plaid is_user_modified (0140) — user edited this stream at Plaid's end
+  last_user_modified_at TEXT,                   -- Plaid last_user_modified_datetime (0140)
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

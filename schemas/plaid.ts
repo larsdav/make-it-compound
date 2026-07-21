@@ -77,6 +77,32 @@ export const plaidAccountsResponseSchema = z.object({
 
 // ── Transactions /sync ────────────────────────────────────────────────────────
 
+export const plaidLocationSchema = z.object({
+  address:      z.string().nullable().optional(),
+  city:         z.string().nullable().optional(),
+  region:       z.string().nullable().optional(),
+  postal_code:  z.string().nullable().optional(),
+  country:      z.string().nullable().optional(),
+  lat:          z.number().nullable().optional(),
+  lon:          z.number().nullable().optional(),
+  store_number: z.string().nullable().optional(),
+}).passthrough();
+
+export const plaidCounterpartySchema = z.object({
+  name:             z.string().nullable().optional(),
+  type:             z.string().nullable().optional(),
+  logo_url:         z.string().nullable().optional(),
+  website:          z.string().nullable().optional(),
+  entity_id:        z.string().nullable().optional(),
+  confidence_level: z.string().nullable().optional(),
+}).passthrough();
+
+export const plaidPersonalFinanceCategorySchema = z.object({
+  primary:          z.string().nullable().optional(),
+  detailed:         z.string().nullable().optional(),
+  confidence_level: z.string().nullable().optional(),
+}).passthrough();
+
 export const plaidTransactionSchema = z.object({
   transaction_id: z.string(),
   account_id:     z.string(),
@@ -84,11 +110,22 @@ export const plaidTransactionSchema = z.object({
   iso_currency_code: z.string().nullable().optional(),
   date:           z.string(), // YYYY-MM-DD
   authorized_date: z.string().nullable().optional(),
+  datetime:            z.string().nullable().optional(),
+  authorized_datetime: z.string().nullable().optional(),
   name:           z.string(),
   merchant_name:  z.string().nullable().optional(),
   pending:        z.boolean(),
+  pending_transaction_id: z.string().nullable().optional(),
   category:       z.array(z.string()).nullable().optional(),
   payment_channel: z.string().optional(),
+  location:              plaidLocationSchema.nullable().optional(),
+  counterparties:         z.array(plaidCounterpartySchema).nullable().optional(),
+  personal_finance_category: plaidPersonalFinanceCategorySchema.nullable().optional(),
+  personal_finance_category_icon_url: z.string().nullable().optional(),
+  website:          z.string().nullable().optional(),
+  logo_url:         z.string().nullable().optional(),
+  transaction_type: z.string().nullable().optional(),
+  transaction_code: z.string().nullable().optional(),
 }).passthrough();
 
 export const plaidTransactionsSyncSchema = z.object({

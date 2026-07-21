@@ -47,6 +47,7 @@ interface PlaidItemRow {
   institution_name: string | null;
   status: string;
   last_synced_at: string | null;
+  transactions_update_status: string | null;
 }
 
 export default async function AccountsPage() {
@@ -116,7 +117,7 @@ export default async function AccountsPage() {
       .all<AccountRow>(),
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, institution_name, status, last_synced_at
+        `SELECT id, user_id, institution_name, status, last_synced_at, transactions_update_status
          FROM plaid_items WHERE ${plaidItemsScope.whereClause} AND status != 'disconnected'
          ORDER BY created_at DESC`,
       )

@@ -95,6 +95,42 @@ function displayName(d: { merchantNameNormalized?: string | null; merchantName: 
   return d.merchantNameNormalized || d.merchantName || d.name;
 }
 
+/** "via DoorDash" caption when Plaid's counterparties[] separates the actual
+ *  merchant (e.g. Burger King) from the marketplace that processed the charge
+ *  (DoorDash). Null when there's no distinct marketplace party, or the
+ *  marketplace IS the displayed name (nothing to disambiguate). */
+function marketplaceCaptionFor(
+  counterparties: TransactionDetailResponse["counterparties"],
+  displayedName: string,
+): string | null {
+  const marketplace = counterparties?.find((c) => c.type === "marketplace");
+  if (!marketplace || marketplace.name.toLowerCase() === displayedName.toLowerCase()) return null;
+  return marketplace.name;
+}
+
+/** "13425 Community Rd #1700 · Poway, CA" — as much as Plaid gave us, most
+ *  specific first. Null when Plaid returned no location for this transaction
+ *  (common for online purchases, transfers, and pre-migration-0140 rows). */
+function locationCaptionFor(location: TransactionDetailResponse["location"]): string | null {
+  if (!location) return null;
+  const parts: string[] = [];
+  if (location.address) {
+    parts.push(location.storeNumber ? `${location.address} #${location.storeNumber}` : location.address);
+  } else if (location.storeNumber) {
+    parts.push(`#${location.storeNumber}`);
+  }
+  const cityRegion = [location.city, location.region].filter(Boolean).join(", ");
+  if (cityRegion) parts.push(cityRegion);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** Plaid's `website` is a bare domain ("walmart.com") — add a scheme so it's
+ *  a valid href. Null when there's no website to link. */
+function websiteHrefFor(website: string | null | undefined): string | null {
+  if (!website) return null;
+  return website.startsWith("http://") || website.startsWith("https://") ? website : `https://${website}`;
+}
+
 /** Full "Weekday, Month Day, Year" from a YYYY-MM-DD posting date. Split on
  *  "-" and build a LOCAL date — `new Date("YYYY-MM-DD")` parses as UTC
  *  midnight, which renders as the PREVIOUS day in negative-UTC timezones. */
@@ -213,6 +249,9 @@ export default function TransactionDetailClient({ detail, categories, methodProp
   const [editIsIncome, setEditIsIncome] = useState(detail.amountCents < 0);
 
   const name = displayName(detail);
+  const marketplaceCaption = marketplaceCaptionFor(detail.counterparties, name);
+  const locationCaption = locationCaptionFor(detail.location);
+  const websiteHref = websiteHrefFor(detail.website);
   const hasSplits = (detail.splits?.length ?? 0) > 0;
   const foundCategory = categories.find((c) => c.id === categoryId) ?? null;
   const cat: CatLike | null = foundCategory ?? detail.category ?? null;
@@ -578,6 +617,36 @@ export default function TransactionDetailClient({ detail, categories, methodProp
           <p className="text-xs text-gray-400 dark:text-ink-50/50 italic mt-1">
             Appears on your bank statement as &ldquo;{detail.name}&rdquo;
           </p>
+        )}
+
+        {/* Marketplace/merchant disambiguation (2026-07-21) — e.g. "via
+            DoorDash" when Plaid's counterparties[] shows the actual merchant
+            (Burger King) separately from the marketplace that processed the
+            charge (DoorDash). */}
+        {marketplaceCaption && (
+          <p className="text-xs text-gray-400 dark:text-ink-50/50 italic mt-1">
+            via {marketplaceCaption}
+          </p>
+        )}
+
+        {/* Where the charge happened (2026-07-21, Plaid location). Absent for
+            online purchases/transfers/manual rows/pre-migration syncs. */}
+        {locationCaption && (
+          <p className="text-xs text-gray-400 dark:text-ink-50/50 mt-1">
+            📍 {locationCaption}
+          </p>
+        )}
+
+        {/* Merchant website (2026-07-21, Plaid website). */}
+        {websiteHref && (
+          <a
+            href={websiteHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-medium text-brand-green dark:text-mint hover:underline mt-1"
+          >
+            Visit website →
+          </a>
         )}
       </Card>
 

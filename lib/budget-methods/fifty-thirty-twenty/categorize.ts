@@ -37,6 +37,7 @@ import {
   type FiftyThirtyTwentyBucket,
 } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { FIFTY_THIRTY_TWENTY_BUCKETS } from "@/lib/budget-methods/types";
+import { resolveFiftyThirtyTwentyPfc } from "@/lib/budget-methods/fifty-thirty-twenty/pfc-mapping";
 
 const log = logger.child({ module: "budget-methods.fifty-thirty-twenty.categorize" });
 
@@ -142,7 +143,14 @@ export async function mapTransactionsToBuckets(
 export async function mapUnmappedToBuckets(
   env: CompoundEnv,
   ownerId: string,
-  unmapped: Array<{ id: string; merchant: string; amountCents: number }>,
+  unmapped: Array<{
+    id: string; merchant: string; amountCents: number;
+    /** Plaid's own classification (migration 0140, read off `transactions`
+     *  at this lazy read-time call) — used for the pre-AI static-map pass
+     *  below. Absent on pre-0140 rows or manual entries; falls through to
+     *  rules/links/AI exactly as before. */
+    pfcPrimary?: string | null; pfcDetailed?: string | null; pfcConfidence?: string | null;
+  }>,
   /** The user the transactions belong to — a household partner when their
    *  own-account spend is mapped into the OWNER's buckets. Rules/links/abstain
    *  and the AI example categories stay owner-keyed; the mapping ROW, the AI
@@ -180,7 +188,25 @@ export async function mapUnmappedToBuckets(
     "rule",
   );
   for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
-  const remaining = unmapped.filter((t) => !ruleMappedIds.has(t.id));
+  let remaining = unmapped.filter((t) => !ruleMappedIds.has(t.id));
+
+  // Pre-AI static PFC pass (migration 0141) — Plaid's own classifier, applied
+  // ONLY when Plaid's confidence_level is VERY_HIGH (the most conservative
+  // gate: a wrong bucket here isn't as easily corrected as a wrong system
+  // category). Runs even for AI-opted-out users, same as rules/links above —
+  // no model call involved. Never assigns 'savings' (see pfc-mapping.ts).
+  const pfcMatches: Array<{ transactionId: string; bucket: FiftyThirtyTwentyBucket; categoryId: null }> = [];
+  for (const t of remaining) {
+    if (t.pfcConfidence !== "VERY_HIGH") continue;
+    const bucket = resolveFiftyThirtyTwentyPfc(t.pfcPrimary, t.pfcDetailed);
+    if (bucket) pfcMatches.push({ transactionId: t.id, bucket, categoryId: null });
+  }
+  if (pfcMatches.length > 0) {
+    await dbInsertAiBucketMappings(env.DB_CORE, writerId, pfcMatches, "pfc");
+    const pfcMappedIds = new Set(pfcMatches.map((m) => m.transactionId));
+    for (const id of pfcMappedIds) ruleMappedIds.add(id);
+    remaining = remaining.filter((t) => !pfcMappedIds.has(t.id));
+  }
 
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; bucket: FiftyThirtyTwentyBucket; categoryId: string | null }> = [];

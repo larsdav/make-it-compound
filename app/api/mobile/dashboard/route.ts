@@ -66,6 +66,7 @@ interface AccountRow {
   plaid_item_id: string | null;
   item_status: string | null;
   last_synced_at: string | null;
+  transactions_update_status: string | null;
 }
 
 function accountHealth(a: AccountRow): "healthy" | "stale" | "reauth" {
@@ -75,6 +76,13 @@ function accountHealth(a: AccountRow): "healthy" | "stale" | "reauth" {
   if (!lastSync) return "stale";
   const age = Date.now() - new Date(lastSync).getTime();
   return Number.isFinite(age) && age <= STALE_AFTER_MS ? "healthy" : "stale";
+}
+
+/** Orthogonal to accountHealth — an item mid-historical-backfill is still
+ *  perfectly "healthy". Only an explicit non-final status counts; NULL
+ *  (pre-migration row / item mid-first-incremental-page) never does. */
+function isImportingHistory(a: AccountRow): boolean {
+  return a.transactions_update_status === "INITIAL_UPDATE_COMPLETE";
 }
 
 export async function GET() {
@@ -105,11 +113,11 @@ export async function GET() {
       await Promise.all([
         ledger
           .prepare(
-            `SELECT amount_cents, category_id FROM transactions
+            `SELECT amount_cents, category_id, payment_channel FROM transactions
              WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
           )
           .bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds)
-          .all<{ amount_cents: number; category_id: string | null }>(),
+          .all<{ amount_cents: number; category_id: string | null; payment_channel: string | null }>(),
         ledger
           .prepare(
             `SELECT id, date, name, merchant_name, amount_cents, category_id,
@@ -130,7 +138,7 @@ export async function GET() {
           .prepare(
             `SELECT a.id, a.name, a.mask, a.type, a.subtype, a.institution_name, a.institution_id,
                     a.current_balance_cents, a.balance_updated_at, a.plaid_item_id,
-                    pi.status AS item_status, pi.last_synced_at
+                    pi.status AS item_status, pi.last_synced_at, pi.transactions_update_status
              FROM accounts a
              LEFT JOIN plaid_items pi ON pi.id = a.plaid_item_id
              WHERE ${acctSc.whereClause.replace(/\buser_id\b/g, "a.user_id").replace(/\bhousehold_id\b/g, "a.household_id")}
@@ -153,6 +161,8 @@ export async function GET() {
 
     let totalSpent = 0;
     let totalIncome = 0;
+    let onlineSpentCents = 0;
+    let inStoreSpentCents = 0;
     const spendByCat = new Map<string, number>();
     for (const t of monthRows) {
       if (t.amount_cents > 0) {
@@ -160,6 +170,11 @@ export async function GET() {
         if (t.category_id && !catById.get(t.category_id)?.is_income) {
           spendByCat.set(t.category_id, (spendByCat.get(t.category_id) ?? 0) + t.amount_cents);
         }
+        // Online-vs-in-store split (Plaid payment_channel, migration 0140).
+        // Null/'other' (manual rows, pre-0140 syncs) contribute to neither —
+        // channelBreakdown is omitted entirely when nothing is known yet.
+        if (t.payment_channel === "online") onlineSpentCents += t.amount_cents;
+        else if (t.payment_channel === "in store") inStoreSpentCents += t.amount_cents;
       } else if (t.amount_cents < 0) {
         totalIncome += -t.amount_cents;
       }
@@ -284,8 +299,16 @@ export async function GET() {
         balanceUpdatedAt:    a.balance_updated_at,
         plaidItemId:         a.plaid_item_id,
         health:              accountHealth(a),
+        // Omitted (not false) when not importing — mirrors the optional-field
+        // convention used elsewhere on this response for degrade-gracefully.
+        ...(isImportingHistory(a) ? { importingHistory: true } : {}),
       })),
       hasCoach: Boolean(coachRow),
+      // Omitted entirely when there's no channel data this month yet — the
+      // client hides the card rather than showing a misleading $0/$0 split.
+      channelBreakdown: (onlineSpentCents + inStoreSpentCents) > 0
+        ? { onlineCents: onlineSpentCents, inStoreCents: inStoreSpentCents }
+        : undefined,
     } satisfies MobileDashboardResponse;
 
     // Same engagement event the web dashboard RSC fires — reuses the budget

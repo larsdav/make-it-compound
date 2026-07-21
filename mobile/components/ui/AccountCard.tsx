@@ -19,6 +19,10 @@ export interface AccountView {
   balanceUpdatedAt: string | null;
   plaidItemId: string | null;
   health: AccountHealth;
+  /** Orthogonal to `health` — Plaid's historical backfill is still running
+   *  behind the recent window that's already visible. Absent (not false) on
+   *  manual accounts / older servers. */
+  importingHistory?: boolean;
 }
 
 export interface AccountCardProps {
@@ -115,6 +119,12 @@ export function AccountCard({ account, onReconnect, onDisconnect, highlighted = 
             <Button variant="danger" size="sm" onPress={onReconnect}>
               Reconnect
             </Button>
+          </View>
+        ) : a.health !== "reauth" && a.importingHistory ? (
+          <View className="mt-3 rounded-xl px-3 py-2" style={{ backgroundColor: colors.muted }}>
+            <Text className="font-sans text-sm font-medium" style={{ color: colors.primary }}>
+              Importing transaction history…
+            </Text>
           </View>
         ) : null}
       </Card>

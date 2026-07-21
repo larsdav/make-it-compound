@@ -245,6 +245,35 @@ export const transactionDetailResponseSchema = transactionSchema.extend({
       pending:     z.boolean(),
     })),
   }).nullable().optional(),
+  /** Plaid location (migration 0140) — rides the base Transactions product,
+   *  no separate billing. Null when Plaid didn't return location data for
+   *  this transaction (e.g. an online-only merchant, or a manual row). */
+  location: z.object({
+    city:    z.string().nullable(),
+    region:  z.string().nullable(),
+    country: z.string().nullable(),
+    lat:     z.number().nullable(),
+    lon:     z.number().nullable(),
+    /** Street address + store/unit number (2026-07-21), parsed from the
+     *  enrichment_data blob rather than their own columns — display-only,
+     *  never queried/filtered on. */
+    address:     z.string().nullable(),
+    storeNumber: z.string().nullable(),
+  }).nullable().optional(),
+  /** Plaid's payment_channel ('in store' | 'online' | 'other'), migration 0140. */
+  paymentChannel: z.string().nullable().optional(),
+  /** Multi-party breakdown from Plaid's counterparties[] (migration 0140) —
+   *  e.g. DoorDash the marketplace vs. Burger King the actual merchant.
+   *  Display-only; drives the "via X" caption. Capped at 3, most-confident
+   *  first (Plaid's own ordering). */
+  counterparties: z.array(z.object({
+    name:    z.string(),
+    type:    z.string().nullable(),
+    logoUrl: z.string().nullable(),
+  })).nullable().optional(),
+  /** Merchant website (2026-07-21), parsed from the enrichment_data blob.
+   *  Drives a "Visit merchant" link on the detail page. */
+  website: z.string().nullable().optional(),
 });
 
 // ── Receipt inbox (0139) ─────────────────────────────────────────────────────
@@ -333,9 +362,10 @@ export const plannedEventDeleteResponseSchema = z.object({ ok: z.literal(true) }
 // PYF (no buckets, by design) do not.
 export const bucketTransactionRowSchema = transactionSchema.extend({
   /** How this transaction came to be mapped here — 'manual' (user), 'ai'
-   *  (confident model pass), or 'rule' (merchant/category rule replay). Drives
-   *  the "AI-categorized" affordance. */
-  mappingSource: z.enum(["manual", "ai", "rule"]).optional(),
+   *  (confident model pass), 'rule' (merchant/category rule replay), or
+   *  'pfc' (50/30/20 only, migration 0141 — Plaid's own classifier at
+   *  VERY_HIGH confidence). Drives the "AI-categorized" affordance. */
+  mappingSource: z.enum(["manual", "ai", "rule", "pfc"]).optional(),
   /** The household member who owns this transaction — for "you vs partner"
    *  attribution in a shared budget. Optional (older clients ignore it; absent
    *  for solo budgets where it would always be the viewer). */
@@ -1035,6 +1065,12 @@ export const mobileDashboardAccountSchema = z.object({
   /** healthy | stale (last sync >24h) | reauth (Plaid login required).
    *  Manual accounts are always healthy. */
   health:              z.enum(["healthy", "stale", "reauth"]),
+  /** True while Plaid's historical backfill is still running behind the
+   *  recent window that's already visible (migration 0142's
+   *  transactions_update_status === 'INITIAL_UPDATE_COMPLETE'). Orthogonal
+   *  to `health` — an importing item is still perfectly healthy, just not
+   *  done yet. Omitted (not false) for manual accounts / older servers. */
+  importingHistory:    z.boolean().optional(),
 });
 
 /** GET /api/mobile/dashboard — one-round-trip home screen aggregate.
@@ -1090,6 +1126,13 @@ export const mobileDashboardResponseSchema = z.object({
   recentTransactions: z.array(transactionSchema),
   accounts:           z.array(mobileDashboardAccountSchema),
   hasCoach:           z.boolean(),
+  /** Current-month online-vs-in-store spend split (Plaid payment_channel,
+   *  migration 0140). Optional/omitted when there's no channel data yet
+   *  (older synced rows, manual-only accounts) — hide the card when absent. */
+  channelBreakdown: z.object({
+    onlineCents:  z.number(),
+    inStoreCents: z.number(),
+  }).optional(),
 });
 
 // ── Client's connected coach (GET /api/coach/mine) ─────────────────────────
@@ -1888,7 +1931,10 @@ export const fiftyThirtyTwentySummaryResponseSchema = z.object({
     amountCents: z.number(),
     date:        z.string(),
     bucket:      fiftyThirtyTwentyBucketSchema.nullable(),
-    source:      z.enum(["manual", "ai", "rule"]).nullable(),
+    /** 'pfc' (migration 0141) — Plaid's own classifier, applied via a static
+     *  needs/wants map when Plaid's confidence_level is VERY_HIGH, skipping
+     *  the AI call for that transaction. */
+    source:      z.enum(["manual", "ai", "rule", "pfc"]).nullable(),
   })),
 });
 

@@ -67,11 +67,54 @@ interface DetailRow {
   created_at:               string;
   excluded_from_rate:       number;
   is_manual:                number;
+  location_city:            string | null;
+  location_region:          string | null;
+  location_country:         string | null;
+  location_lat:             number | null;
+  location_lon:             number | null;
+  payment_channel:          string | null;
+  enrichment_data:          string | null;
 }
 
 const DETAIL_COLUMNS = `id, user_id, date, merchant_name, merchant_name_normalized, name,
   amount_cents, category_id, category_source, ai_confidence, account_id, notes,
-  pending, merchant_logo_url, merchant_entity_id, created_at, excluded_from_rate, is_manual`;
+  pending, merchant_logo_url, merchant_entity_id, created_at, excluded_from_rate, is_manual,
+  location_city, location_region, location_country, location_lat, location_lon,
+  payment_channel, enrichment_data`;
+
+/** Everything the enrichment_data JSON blob (migration 0140) can carry —
+ *  parsed once per detail read and shared by the location/website/
+ *  counterparties extractors below, rather than each re-parsing the string. */
+interface ParsedEnrichmentBlob {
+  address?:      string | null;
+  storeNumber?:  string | null;
+  website?:      string | null;
+  counterparties?: Array<{ name?: string | null; type?: string | null; logoUrl?: string | null }>;
+}
+
+function parseEnrichmentBlob(enrichmentData: string | null): ParsedEnrichmentBlob | null {
+  if (!enrichmentData) return null;
+  try {
+    return JSON.parse(enrichmentData) as ParsedEnrichmentBlob;
+  } catch {
+    return null;
+  }
+}
+
+/** Small display-only counterparty list — e.g. distinguishing "DoorDash" the
+ *  marketplace from "Burger King" the actual merchant. Capped at 3; this is
+ *  purely additive display data and separate from merchant_entity_id /
+ *  counterparty_entity_id, which still own rule-keying. */
+function extractCounterparties(
+  blob: ParsedEnrichmentBlob | null,
+): TransactionDetailResponse["counterparties"] {
+  if (!blob?.counterparties?.length) return null;
+  const out = blob.counterparties
+    .filter((c) => c.name)
+    .slice(0, 3)
+    .map((c) => ({ name: c.name as string, type: c.type ?? null, logoUrl: c.logoUrl ?? null }));
+  return out.length > 0 ? out : null;
+}
 
 /** The date `MERCHANT_HISTORY_MONTHS` before today, as YYYY-MM-DD. */
 function historyFloor(): string {
@@ -344,6 +387,9 @@ export async function getTransactionDetail(
     .first<DetailRow>();
   if (!row) return null;
 
+  // Parsed once, shared by the location/website/counterparties fields below.
+  const enrichmentBlob = parseEnrichmentBlob(row.enrichment_data);
+
   // Every enrichment is independent + best-effort; run the batch in parallel.
   const displayMerchant = (row.merchant_name ?? row.name).toLowerCase().trim();
   const [account, allCategories, splits, transferPair, merchantHistory, recurringBadges, tier, owner, rawAttachments] =
@@ -440,5 +486,21 @@ export async function getTransactionDetail(
     recurringStream,
     merchantHistory,
     attachments,
+    location: (row.location_city || row.location_region || row.location_country
+      || row.location_lat != null || row.location_lon != null
+      || enrichmentBlob?.address || enrichmentBlob?.storeNumber)
+      ? {
+          city:        row.location_city,
+          region:      row.location_region,
+          country:     row.location_country,
+          lat:         row.location_lat,
+          lon:         row.location_lon,
+          address:     enrichmentBlob?.address ?? null,
+          storeNumber: enrichmentBlob?.storeNumber ?? null,
+        }
+      : null,
+    paymentChannel: row.payment_channel,
+    counterparties: extractCounterparties(enrichmentBlob),
+    website: enrichmentBlob?.website ?? null,
   };
 }

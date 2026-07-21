@@ -192,6 +192,12 @@ export default function AccountsScreen() {
     () => new Map((dashboard.data?.accounts ?? []).map((a) => [a.id, a.health])),
     [dashboard.data],
   );
+  // Orthogonal to health — Plaid's historical backfill still running behind
+  // the recent window that's already visible (migration 0142).
+  const importingById = useMemo(
+    () => new Map((dashboard.data?.accounts ?? []).map((a) => [a.id, a.importingHistory ?? false])),
+    [dashboard.data],
+  );
 
   const rows = useMemo(() => accounts.data?.accounts ?? [], [accounts.data]);
 
@@ -451,6 +457,7 @@ export default function AccountsScreen() {
             );
             const itemIds = [...new Set(accts.map((a) => a.plaidItemId).filter((v): v is string => !!v))];
             const needsReauth = accts.some((a) => healthById.get(a.id) === "reauth");
+            const isImportingGroup = accts.some((a) => importingById.get(a.id));
             // Item-level sync stamp (plaid_items.last_synced_at) — the same
             // field the web accounts page shows. balanceUpdatedAt moves on a
             // different cadence (balance cache) and made mobile disagree
@@ -489,6 +496,10 @@ export default function AccountsScreen() {
                       needsReauth ? (
                         <Text className="font-sans text-xs font-medium" style={{ color: colors.danger }}>
                           Needs reconnection
+                        </Text>
+                      ) : isImportingGroup ? (
+                        <Text className="font-sans text-xs font-medium" style={{ color: colors.primary }}>
+                          Importing transaction history…
                         </Text>
                       ) : (
                         <Text className="font-sans text-xs text-muted-foreground">

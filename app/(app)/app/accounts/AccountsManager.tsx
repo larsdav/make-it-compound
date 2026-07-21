@@ -403,6 +403,17 @@ interface PlaidItem {
   institution_name: string | null;
   status:           string;
   last_synced_at:   string | null;
+  /** Plaid's transactions_update_status (migration 0142) — 'INITIAL_UPDATE_
+   *  COMPLETE' while the historical backfill is still running behind the
+   *  recent window that's already visible. Null for pre-migration rows/an
+   *  item mid-first-incremental-page — never treated as "importing". */
+  transactions_update_status: string | null;
+}
+
+/** True only for an explicit non-final status — null/'HISTORICAL_UPDATE_
+ *  COMPLETE' both mean "nothing to report" here. */
+function isImportingHistory(item: PlaidItem): boolean {
+  return item.transactions_update_status === "INITIAL_UPDATE_COMPLETE";
 }
 
 export default function AccountsManager({
@@ -905,6 +916,7 @@ export default function AccountsManager({
         const groupItems = groupBy === "institution" ? (itemsByInstitution.get(groupKey) ?? []) : [];
         const ownedItems = groupItems.filter((it) => it.user_id === currentUserId);
         const groupNeedsReauth = groupItems.some((it) => it.status === "needs_reauth");
+        const groupImporting = groupItems.some((it) => isImportingHistory(it));
         const lastSynced = groupItems
           .map((it) => it.last_synced_at)
           .filter((s): s is string => !!s)
@@ -928,6 +940,8 @@ export default function AccountsManager({
                     <p className="text-xs text-gray-500 dark:text-ink-50/65">
                       {groupNeedsReauth ? (
                         <span className="text-amber-600 font-medium">Needs re-auth</span>
+                      ) : groupImporting ? (
+                        <span className="text-blue-500 font-medium">Importing transaction history…</span>
                       ) : lastSynced ? (
                         <ClientTimestamp iso={lastSynced} mode="relative" prefix="Synced" />
                       ) : (

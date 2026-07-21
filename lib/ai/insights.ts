@@ -30,6 +30,11 @@ export interface InsightInput {
   biggestStress?:        BiggestStress | null;
   /** Top category totals last 30 days — {category: dollars}. May be empty. */
   topCategories?:        Array<{ category: string; dollars: number }>;
+  /** Online-vs-in-store spend split last 30 days, dollars (Plaid
+   *  payment_channel, migration 0140). Omitted entirely when there's no
+   *  channel data yet (manual-only accounts, pre-migration syncs) rather
+   *  than a misleading $0/$0 pair. */
+  channelBreakdown?:     { onlineDollars: number; inStoreDollars: number };
   /** Tone hint: "onboarding" = warmer, "weekly" = check-in style. */
   variant:               "onboarding" | "weekly";
 }
@@ -57,6 +62,9 @@ function buildPrompt(input: InsightInput): string {
   const topCats = (input.topCategories ?? []).slice(0, 5)
     .map((c) => `${c.category}: $${Math.round(c.dollars)}`)
     .join(", ") || "no transaction data yet";
+  const channelLine = input.channelBreakdown
+    ? `\n- Online vs. in-store: $${Math.round(input.channelBreakdown.onlineDollars)} online, $${Math.round(input.channelBreakdown.inStoreDollars)} in-store`
+    : "";
 
   const stressBlurb: Record<BiggestStress, string> = {
     not_enough_month:  "you feel like there's not enough month at the end of the money",
@@ -77,7 +85,7 @@ function buildPrompt(input: InsightInput): string {
 
 User context:
 - Monthly take-home: ${income}
-- Top spending last 30 days: ${topCats}
+- Top spending last 30 days: ${topCats}${channelLine}
 ${stressLine}
 
 ${tone}`;

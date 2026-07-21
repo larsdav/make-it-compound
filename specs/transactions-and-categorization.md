@@ -58,7 +58,10 @@ be confused.
   (2026-06-12 incident). Archive/unarchive is audited (`settings.update`,
   `op: archive|unarchive`) from BOTH the web action and the REST mirror.
 - **Transaction writes bust the dashboard-aggregate cache.** The dashboard's
-  6-month cash-flow trend + prior-3-month category spend are KV-cached
+  6-month cash-flow trend + prior-3-month category spend + current-month
+  online-vs-in-store spend split (`getDashboardChannelAgg`, migration 0140's
+  `payment_channel` column — the mobile equivalent computes it inline in
+  `GET /api/mobile/dashboard` rather than via this cache) are KV-cached
   (`lib/dashboard-agg-cache.ts`, household-scoped, month-keyed, 6h TTL). Any
   add/edit/delete/recategorize/split — and any Plaid sync that lands new/changed
   rows — MUST call `invalidateRecurringCaches(userId, env)`, which now busts the
@@ -276,6 +279,27 @@ be confused.
   splits are editable in place on the web detail page (same
   `splitTransaction`/`unsplitTransaction` actions as the list row); recurring
   cards cross-link to `/app/subscriptions` (expenses only).
+- **Round 3 (2026-07-21, migration 0140) — location + payment channel +
+  marketplace disambiguation.** `location` (`city`/`region`/`country`/`lat`/
+  `lon`, null when Plaid didn't return one) and `paymentChannel` (`in store`/
+  `online`/`other`) are additive-optional detail fields, both detail-only —
+  list rows are unchanged. `counterparties` (capped at 3, parsed from the
+  `enrichment_data` JSON blob) drives a small "via X" caption under the
+  merchant name when a `type==='marketplace'` party differs from the
+  displayed merchant (e.g. "via DoorDash" when the actual merchant is Burger
+  King) — mirrors the existing "Appears on your bank statement as…" caption
+  pattern on both clients, not a new card. This is purely a DISPLAY concern:
+  `merchant_entity_id`/`counterparty_entity_id` (the single, index-0
+  counterparty) still own rule-keying — untouched.
+- **Round 4 (2026-07-21, same migration) — address/store number + website.**
+  `location.address`/`storeNumber` and a top-level `website` field are parsed
+  out of the SAME `enrichment_data` blob (via `parseEnrichmentBlob`, shared
+  by all three blob-derived fields so the JSON is only parsed once per detail
+  read) rather than getting their own columns — display-only, matching the
+  "queryable fields get columns, the rest lives in the blob" rule. Drives a
+  "📍 city/address" caption (mirroring the marketplace caption's placement)
+  and a "Visit website →" link on both clients. All absent (not error) on a
+  pre-migration row or one Plaid didn't enrich this far.
 
 ### Receipt attachments (2026-07-15, migration 0137)
 - A transaction holds up to **3** receipt/photo/PDF attachments (**5 MB**

@@ -14,6 +14,7 @@
 import {
   getDashboardCashflowAgg,
   getDashboardPrevAgg,
+  getDashboardChannelAgg,
   invalidateDashboardAggCaches,
 } from "@/lib/dashboard-agg-cache";
 import type { HouseholdReadScope } from "@/lib/household";
@@ -105,12 +106,48 @@ describe("getDashboardPrevAgg", () => {
   });
 });
 
+describe("getDashboardChannelAgg", () => {
+  it("returns cached data without querying the ledger on a HIT", async () => {
+    env.KV_CACHE.get.mockResolvedValue(JSON.stringify([{ payment_channel: "online", amount: 500 }]));
+    const result = await getDashboardChannelAgg(USER_A, env as never, soloScope, [], "2026-01-01");
+    expect(result).toEqual([{ payment_channel: "online", amount: 500 }]);
+    expect(ledgerDb.prepare).not.toHaveBeenCalled();
+  });
+
+  it("queries the ledger on a MISS and stores under dash-channel:<userId>:<month>", async () => {
+    ledgerStmt.all.mockResolvedValue({
+      results: [{ payment_channel: "in store", amount: 1200 }, { payment_channel: "online", amount: 800 }],
+    });
+    const result = await getDashboardChannelAgg(USER_A, env as never, soloScope, [], "2026-01-01");
+    expect(result).toHaveLength(2);
+    expect(ledgerDb.prepare).toHaveBeenCalled();
+    expect(env.KV_CACHE.put).toHaveBeenCalledWith(
+      `dash-channel:${USER_A}:${month}`,
+      expect.any(String),
+      expect.objectContaining({ expirationTtl: expect.any(Number) }),
+    );
+  });
+
+  it("keys on hh:<householdId> for a household scope", async () => {
+    await getDashboardChannelAgg(USER_A, env as never, hhScope, [], "2026-01-01");
+    expect(env.KV_CACHE.get).toHaveBeenCalledWith(`dash-channel:hh:${HID}:${month}`);
+  });
+
+  it("falls through to the ledger when cached JSON is corrupt", async () => {
+    env.KV_CACHE.get.mockResolvedValue("not-json{{");
+    const result = await getDashboardChannelAgg(USER_A, env as never, soloScope, [], "2026-01-01");
+    expect(result).toEqual([]);
+    expect(ledgerDb.prepare).toHaveBeenCalled();
+  });
+});
+
 describe("invalidateDashboardAggCaches", () => {
-  it("deletes both the cashflow and prevagg keys for the resolved scope", async () => {
+  it("deletes the cashflow, prevagg, AND channel keys for the resolved scope", async () => {
     mockGetScope.mockResolvedValue(soloScope);
     await invalidateDashboardAggCaches(USER_A, env as never);
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-cf:${USER_A}:${month}`);
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-prevagg:${USER_A}:${month}`);
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-channel:${USER_A}:${month}`);
   });
 
   // 2026-07-10 perf fix: invalidateRecurringCaches (lib/recurring.ts) resolves
@@ -123,6 +160,7 @@ describe("invalidateDashboardAggCaches", () => {
     expect(mockGetScope).not.toHaveBeenCalled();
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-cf:hh:${HID}:${month}`);
     expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-prevagg:hh:${HID}:${month}`);
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`dash-channel:hh:${HID}:${month}`);
   });
 
   it("falls back to resolving its own scope when the third argument is omitted", async () => {

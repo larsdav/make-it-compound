@@ -70,7 +70,14 @@ interface PlaidRecurringStream {
   personal_finance_category?: {
     primary?:   string | null;
     detailed?:  string | null;
+    /** Plaid's confidence in its own classification (migration 0140). */
+    confidence_level?: string | null;
   } | null;
+  /** True when the user edited this stream at Plaid's end (e.g. via a
+   *  connected finance app) — a signal the existing status/is_active fields
+   *  don't carry. Not consulted by any cancellation heuristic yet; persisted
+   *  (migration 0140) for future use. */
+  is_user_modified?: boolean | null;
   last_user_modified_datetime?: string | null;
 }
 
@@ -403,8 +410,9 @@ export async function syncRecurringStreams(
                 average_amount_cents, last_amount_cents,
                 pfc_primary, pfc_detailed, merchant_entity_id,
                 first_date, last_date, next_date, is_active, raw_json,
+                pfc_confidence, is_user_modified, last_user_modified_at,
                 created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                      strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                      strftime('%Y-%m-%dT%H:%M:%fZ','now'))
              ON CONFLICT (user_id, plaid_stream_id) DO UPDATE SET
@@ -424,6 +432,9 @@ export async function syncRecurringStreams(
                next_date            = excluded.next_date,
                is_active            = excluded.is_active,
                raw_json             = excluded.raw_json,
+               pfc_confidence       = excluded.pfc_confidence,
+               is_user_modified     = excluded.is_user_modified,
+               last_user_modified_at = excluded.last_user_modified_at,
                updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
           )
           .bind(
@@ -447,6 +458,9 @@ export async function syncRecurringStreams(
             // loan stays MATURE with is_active=false. Missing field → active.
             stream.is_active === false ? 0 : 1,
             JSON.stringify(stream),
+            stream.personal_finance_category?.confidence_level ?? null,
+            stream.is_user_modified === true ? 1 : stream.is_user_modified === false ? 0 : null,
+            stream.last_user_modified_datetime ?? null,
           ),
       );
 

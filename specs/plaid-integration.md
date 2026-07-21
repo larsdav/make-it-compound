@@ -70,12 +70,45 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
 - `plaid_items` — one row per linked institution. `status` ∈ active /
   needs_reauth / disconnected; `cursor` (NULL = first sync), `requires_reauth_at`,
   `last_error`, `last_error_at`. Tokens/item-id encrypted.
+  **`transactions_update_status` (migration 0142, 2026-07-21)** — Plaid's
+  top-level `/transactions/sync` field, `'INITIAL_UPDATE_COMPLETE'` while the
+  historical backfill is still running behind the already-visible recent
+  window, then `'HISTORICAL_UPDATE_COMPLETE'`. Only `incrementalSync`/
+  `syncOnePage`'s incremental branch ever populate it — the legacy
+  `/transactions/get` call `initialSync`/`syncOnePage`'s initial branch use
+  for the first 24-month backfill doesn't return this field at all. NULL
+  (pre-migration row, or an item mid-first-incremental-page) is never treated
+  as "importing" — only the explicit non-final status is. Surfaced as an
+  "Importing transaction history…" line on `/app/accounts` (institution
+  grouping only) and as `accounts[].importingHistory` on
+  `GET /api/mobile/dashboard` (orthogonal to `health` — an importing item is
+  still perfectly healthy, just not done yet).
 - `accounts` — connected accounts; `current_balance_cents`, `balance_updated_at`,
   `plaid_item_id`. Canonical balance source.
 - `transactions` (compound-ledger) — synced transactions (24-month hot window;
   see [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)).
-- `recurring_streams` (compound-ledger, migration 0062/0063) — Plaid recurring
-  transactions product output.
+  **Enrichment (migration 0140):** `location_city`/`location_region`/
+  `location_country`/`location_lat`/`location_lon`, `payment_channel`
+  (`in store`/`online`/`other`), `txn_datetime`/`authorized_datetime`,
+  `pfc_primary`/`pfc_detailed`/`pfc_confidence` (Plaid's own classifier +
+  its confidence — persisted for the LAZY budget-method bucket mapper, since
+  sync time has already passed by the time that runs), and one
+  `enrichment_data` JSON blob (full `counterparties[]`, `location.address`/
+  `postal_code`/`store_number`, the PFC icon url, `transaction_type`/`code`,
+  `website`) — queryable fields get columns, everything else lives in the
+  blob so a future Plaid enrichment field never needs its own migration.
+  All of this rides the base Transactions product already reported above —
+  confirmed against the Plaid SDK types that `counterparties` is on the
+  base `Transaction` object, NOT gated behind the separately-billed
+  `/transactions/enrich` call (`lib/plaid/enrich.ts`, used for a different
+  purpose — backfilling manually-added/legacy transactions). No new Plaid
+  billing from any of this.
+- `recurring_streams` (compound-ledger, migration 0062/0063/0140) — Plaid recurring
+  transactions product output. 0140 adds `pfc_confidence`, `is_user_modified`
+  (Plaid's `is_user_modified` — not consulted by any cancellation heuristic
+  yet), and `last_user_modified_at` (wires up `last_user_modified_datetime`,
+  which was declared in the sync code's type since before 0140 but never
+  actually read — a dead field until now).
 - `account_holdings` / `plaid_holdings` (0023/0042) — investment holdings (gated).
 - `transactions_sync_queue` (D1) — reconciliation-path job tracking, NOT the
   primary webhook path.
@@ -188,9 +221,12 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   husk for the admin orphaned-items sweep; it never blocks the link. Before this
   fix a user who retried Link N times accumulated N−1 zombie Items (the admin
   active-Item count diverged from the accounts the user actually saw).
-- **Re-link/duplicate ingest dedup is id-first, then tuple (2026-07-08).**
+- **Re-link/duplicate ingest dedup is id-first, then tuple (2026-07-08;
+  pending_transaction_id promoted to authoritative 2026-07-21).**
   `upsertTransactions` ([lib/plaid/sync.ts](../lib/plaid/sync.ts)) dedups a
-  batch against existing rows in the batch's date window in this order:
+  batch against existing rows via the pure, separately-tested
+  `resolveTransactionDedup` (`__tests__/lib/plaid/dedup-decision.test.ts`), in
+  this precedence order:
   1. **Known `plaid_transaction_id` → always the `INSERT … ON CONFLICT`
      upsert path**, even when the row's (date|amount|merchant) tuple drifted —
      Plaid moves `date` when `authorized_date` lands late and fills
@@ -201,19 +237,33 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
      transactions.plaid_transaction_id`, which fails the whole D1 batch and
      wedges the Item's sync permanently (the 2026-07-08 founder re-link
      incident).
-  2. New id whose tuple matches an existing **pending** row → pending→posted
-     **promotion** (existing row adopts the new id). Promotions are verified
-     against a direct id-existence query first (the window fetch can miss a
-     row whose date moved across the window edge); colliding promotions are
-     dropped with a `pending_promotion_id_collision_skipped` warn — a
-     promotion must never violate the `plaid_transaction_id` UNIQUE index.
-  3. New id whose tuple matches an existing **posted** row → re-link
-     duplicate, skipped.
-  Known limitation: the tuple is exact-match, so a re-linked Item's backfill
-  row that arrives with a shifted date or un-enriched merchant name slips past
-  step 3 and duplicates history, and a removed Item's stale pending rows are
-  never promoted once tuples drift. Cleanup of such rows is a manual/admin
-  operation.
+  2. **Plaid's own `pending_transaction_id` resolves to a row we still hold
+     pending → promotion, the authoritative signal.** Resolved via a
+     SEPARATE, UNWINDOWED `plaid_transaction_id IN (...)` query (not the
+     [minDate, maxDate]-bounded existing-row fetch step 4 below reuses) —
+     a pending charge can take days or weeks to post, so its stored `date`
+     may fall well outside the current batch's window. Unlike the tuple
+     match, this isn't fooled by an amount/merchant drift between the
+     pending and posted versions (a restaurant tip finalizing the charge is
+     the canonical case) — closing the "known limitation" this section used
+     to document for exactly that scenario. The promotion UPDATE refreshes
+     `amount_cents`/`date`/`name`/`merchant_name` from the posted version (a
+     no-op for the tuple-matched path below, since its match criteria already
+     requires those to be identical).
+  3. A household sibling already holds this exact tuple → skip (joint-account
+     double-count guard; the row isn't ours to update).
+  4. Tuple match (date|amount|merchant) against our OWN existing rows,
+     windowed by the current batch's date range: **pending** → promotion
+     (same refresh as above); **posted** → re-link duplicate, skipped.
+  Promotions from either signal are verified against a direct id-existence
+  query before applying (the window fetch can miss a row whose date moved
+  across the window edge); colliding promotions are dropped with a
+  `pending_promotion_id_collision_skipped` warn — a promotion must never
+  violate the `plaid_transaction_id` UNIQUE index.
+  Remaining known limitation: a re-linked Item's backfill row that arrives
+  with BOTH a shifted date/merchant AND no `pending_transaction_id` (Plaid
+  doesn't always populate it) still slips past step 4 and duplicates
+  history. Cleanup of such rows is a manual/admin operation.
   - **Sibling case fixed 2026-07-10: `deleteTransactions` had the same wedge
     shape.** [lib/plaid/sync.ts](../lib/plaid/sync.ts)'s `deleteTransactions`
     bound `data.removed` unchunked into `IN (...)` on BOTH its SELECT and its
@@ -520,6 +570,11 @@ entitlement-lapsed users.
 - `PLAID_COST_PER_ACCOUNT` defaults to `0.30`; legacy `PLAID_COST_PER_ITEM` read
   as fallback. `/admin` computes active items, active accounts, needs-reauth,
   estimated monthly cost, and cost per paying user from these columns.
+- **Transaction enrichment (location, counterparties, payment_channel,
+  PFC confidence — migration 0140) is free**, riding the base Transactions
+  row above. It is NOT the same thing as the separately-billed Enrich row
+  below — Enrich (`lib/plaid/enrich.ts`) exists for a different purpose
+  (backfilling manually-added/legacy transactions) and is unaffected by 0140.
 - **[lib/plaid/cost-model.ts](../lib/plaid/cost-model.ts) is the single source
   of truth for these unit economics (2026-07-10)** — per-account rates, the
   Plus-only recurring/investments adders, Paddle fee constants, and the

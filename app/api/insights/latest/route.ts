@@ -96,6 +96,27 @@ export async function GET() {
       .all<{ category_id: string | null; total_cents: number }>(),
   ]);
 
+  // Online-vs-in-store split (Plaid payment_channel, migration 0140) — same
+  // 30-day window as topCategories. Best-effort; a failure just omits the
+  // channelBreakdown context line rather than blocking the insight.
+  const channelBreakdown = await ledgerForUser(user.id, env)
+    .prepare(
+      `SELECT payment_channel, SUM(amount_cents) AS total_cents
+       FROM transactions
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
+       GROUP BY payment_channel`,
+    )
+    .bind(...txnSc.binds, since, ...xSc.binds)
+    .all<{ payment_channel: string | null; total_cents: number }>()
+    .then(({ results }) => {
+      const online  = (results ?? []).find((r) => r.payment_channel === "online")?.total_cents ?? 0;
+      const inStore = (results ?? []).find((r) => r.payment_channel === "in store")?.total_cents ?? 0;
+      return (online + inStore) > 0
+        ? { onlineDollars: online / 100, inStoreDollars: inStore / 100 }
+        : undefined;
+    })
+    .catch(() => undefined);
+
   let topCategories: Array<{ category: string; dollars: number }> = [];
   const catIds = (results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
   if (catIds.length > 0) {
@@ -132,6 +153,7 @@ export async function GET() {
     monthlyTakeHomeCents: answers?.monthly_take_home ?? null,
     biggestStress:        answers?.biggest_stress    ?? null,
     topCategories,
+    channelBreakdown,
     variant:              "weekly",
   });
 

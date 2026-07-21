@@ -566,6 +566,24 @@ export default function DashboardScreen() {
         </View>
         )}
 
+        {/* Online vs. in-store split (Plaid payment_channel, migration 0140).
+            Omitted by the server entirely when there's no channel data yet
+            (manual-only accounts, pre-migration syncs) — mirrors the web
+            dashboard's placement near top spending. */}
+        {d.channelBreakdown && (
+          <View className="mt-5 px-4">
+            <Card>
+              <View className="flex-row items-center justify-between">
+                <Text className="font-sans text-xs text-muted-foreground">Online vs. in-store</Text>
+                <Text className="font-sans text-xs font-medium text-foreground">
+                  {formatCurrency(d.channelBreakdown.onlineCents, { compact: true })} online ·{" "}
+                  {formatCurrency(d.channelBreakdown.inStoreCents, { compact: true })} in-store
+                </Text>
+              </View>
+            </Card>
+          </View>
+        )}
+
         {/* Recent transactions */}
         <View className="mt-5">
           <SectionLabel topClassName="mt-0">Recent transactions</SectionLabel>

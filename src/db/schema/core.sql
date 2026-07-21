@@ -731,6 +731,11 @@ CREATE TABLE IF NOT EXISTS plaid_items (
   last_error             TEXT,
   last_error_at          TEXT,
   requires_reauth_at     TEXT,
+  -- Plaid's /transactions/sync top-level transactions_update_status
+  -- (migration 0142) — 'INITIAL_UPDATE_COMPLETE' while historical backfill
+  -- is still in progress, 'HISTORICAL_UPDATE_COMPLETE' once done. NULL for
+  -- pre-migration rows or an item mid-first-incremental-page.
+  transactions_update_status TEXT,
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -1475,7 +1480,7 @@ CREATE TABLE IF NOT EXISTS fifty_thirty_twenty_mappings (
   transaction_id  TEXT NOT NULL,   -- transactions.id in the ledger DB (app-enforced)
   bucket          TEXT NOT NULL CHECK (bucket IN ('needs','wants','savings')),
   category_id     TEXT REFERENCES fifty_thirty_twenty_categories(id) ON DELETE SET NULL,
-  source          TEXT NOT NULL CHECK (source IN ('manual','ai','rule')),
+  source          TEXT NOT NULL CHECK (source IN ('manual','ai','rule','pfc')), -- 'pfc' added by migration 0141
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_5320_mappings_user_txn ON fifty_thirty_twenty_mappings(user_id, transaction_id);

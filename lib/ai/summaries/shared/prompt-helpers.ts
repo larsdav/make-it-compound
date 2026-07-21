@@ -12,6 +12,7 @@ import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } fr
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
 import { aiResponseText } from "@/lib/ai/response-text";
+import type { InsightInput } from "@/lib/ai/insights";
 
 export const FAST_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -21,6 +22,24 @@ export function fmtUsd(cents: number): string {
 
 export function monthStartUtc(now = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/**
+ * Shared "- Top spending / Online vs. in-store" context lines, so each
+ * method's template doesn't re-derive the same two fields from InsightInput.
+ * channelBreakdown is a trailing optional line — absent whenever there's no
+ * channel data yet (manual-only accounts, pre-migration-0140 syncs).
+ */
+export function topCatsLine(input: InsightInput): string {
+  return (input.topCategories ?? []).slice(0, 5)
+    .map((c) => `${c.category}: $${Math.round(c.dollars)}`)
+    .join(", ") || "no transaction data yet";
+}
+
+export function channelBreakdownLine(input: InsightInput): string {
+  return input.channelBreakdown
+    ? `\n- Online vs. in-store: $${Math.round(input.channelBreakdown.onlineDollars)} online, $${Math.round(input.channelBreakdown.inStoreDollars)} in-store`
+    : "";
 }
 
 /** First JSON object in a model response, or null. */

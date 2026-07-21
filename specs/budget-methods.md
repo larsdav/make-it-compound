@@ -422,6 +422,26 @@ drains.
   zero-based, via the method's own prompt file
   (`lib/budget-methods/fifty-thirty-twenty/{categorize,prompts}.ts`); an
   unknown category_id from the model degrades to bucket-only.
+- **50/30/20 has a pre-AI static PFC pass (migration 0141, 2026-07-21) — the
+  ONE method with this lever.** `lib/budget-methods/fifty-thirty-twenty/
+  pfc-mapping.ts` maps Plaid's `personal_finance_category` primary/detailed
+  (persisted on `transactions` by migration 0140, read lazily at summary
+  time since sync time has already passed) to `needs`/`wants` ONLY — never
+  `savings`, which needs more context than a bare PFC code can reliably give.
+  `categorize.ts`'s `mapUnmappedToBuckets` applies it, after rules/links and
+  BEFORE the AI batch, ONLY when Plaid's own `personal_finance_category.
+  confidence_level` is `VERY_HIGH` (the most conservative gate — a wrong
+  50/30/20 bucket is less correctable today than a wrong system category,
+  which at least gets a "make this a rule" pill), skipping the model call
+  entirely for that transaction and inserting `source='pfc'` (new CHECK
+  value, `fifty_thirty_twenty_mappings.source IN ('manual','ai','rule',
+  'pfc')`). Runs even for AI-opted-out users, same as rules/links — no model
+  call involved. **`zero_based`/`envelope`/`custom` do NOT get this lever** —
+  their buckets are user-defined (no fixed taxonomy), so there's no static
+  target to map a PFC code onto the way there is for 50/30/20's fixed three
+  buckets or the general category flow's fixed system categories
+  ([lib/categories/pfc-mapping.ts](../lib/categories/pfc-mapping.ts)). This
+  is an intentional scope boundary, not a gap.
 - **Custom clients run on a TEMPLATE SNAPSHOT, never the live template.**
   Completing custom setup copies the coach's template + non-archived buckets
   into `custom_method_client_setup.template_snapshot` (JSON, zod-validated by
@@ -1827,8 +1847,9 @@ Sprint 1 files unchanged, plus:
   `__tests__/app/onboarding/actions.test.ts`
 
 Sprint 3 files:
-- `src/db/migrations/0086_fifty_thirty_twenty.sql`
-- `lib/budget-methods/fifty-thirty-twenty/{setup,percentages,categorize,prompts}.ts`
+- `src/db/migrations/0086_fifty_thirty_twenty.sql` ·
+  `0141_fifty_thirty_twenty_pfc_source.sql` (adds `source='pfc'`)
+- `lib/budget-methods/fifty-thirty-twenty/{setup,percentages,categorize,prompts,pfc-mapping}.ts`
   · `lib/budget-methods/types.ts` (buckets, pct schema, derived targets) ·
   `lib/budget-methods/availability.ts` (50/30/20 flag)
 - `app/api/onboarding/fifty-thirty-twenty/{income,percentages,categories,complete}/route.ts`

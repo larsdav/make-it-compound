@@ -69,6 +69,10 @@ interface BelowFoldProps {
   recentTxnsP: Promise<{ results?: RecentRow[] }>;
   cashFlowAggP: Promise<{ results?: { month: string; income: number; expense: number }[] }>;
   prevAggRawP: Promise<{ results?: { category_id: string | null; month: string; spent: number }[] }>;
+  /** Current-month online-vs-in-store spend breakdown (Plaid payment_channel,
+   *  migration 0140). `payment_channel` is null for manual rows and
+   *  transactions synced before this migration. */
+  channelAggP: Promise<{ results?: { payment_channel: string | null; amount: number }[] }>;
   roundupWindowTxnsP: Promise<{ results?: { amount_cents: number; date: string }[] }>;
   wealthBuildingP: Promise<WealthBuildingTotals | null>;
   coachConnectionRowP: Promise<{ id: string } | null>;
@@ -91,7 +95,7 @@ export default async function DashboardBelowFold({
   userId, env, monthStart, monthLabel,
   categories, currentMonthRows, budgetRows, goals, snapshots, accountsCount,
   upcomingRecurring, netWorthMilestone, netWorthMilestoneInitiallyDismissed,
-  recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
+  recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
   coachConnectionRowP, coachNudgeDismissedP,
   hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
 }: BelowFoldProps) {
@@ -102,16 +106,31 @@ export default async function DashboardBelowFold({
   const homeworkPromise           = listAssignmentsForClient(userId).catch(() => []);
 
   const [
-    recentTxnsRaw, cashFlowAgg, prevAggRaw, roundupWindowTxns, wealthBuilding,
+    recentTxnsRaw, cashFlowAgg, prevAggRaw, channelAgg, roundupWindowTxns, wealthBuilding,
     coachConnectionRow, coachNudgeDismissed,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
     coachActionItems, coachGoalProposals, homework,
   ] = await Promise.all([
-    recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
+    recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
     coachConnectionRowP, coachNudgeDismissedP,
     hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
     coachActionItemsPromise, coachGoalProposalsPromise, homeworkPromise,
   ]);
+
+  // Online vs. in-store spend breakdown (current month). 'in store' + 'online'
+  // are Plaid's own payment_channel values; everything else (null, 'other')
+  // rolls into "other" so a partial-coverage household (mix of pre-0140 rows
+  // and fresh syncs) doesn't undercount silently.
+  const channelTotals = (channelAgg.results ?? []).reduce(
+    (acc, r) => {
+      if (r.payment_channel === "online") acc.online += r.amount;
+      else if (r.payment_channel === "in store") acc.inStore += r.amount;
+      else acc.other += r.amount;
+      return acc;
+    },
+    { online: 0, inStore: 0, other: 0 },
+  );
+  const channelKnownTotal = channelTotals.online + channelTotals.inStore;
 
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -422,6 +441,17 @@ export default async function DashboardBelowFold({
                         <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-gray-600 dark:text-ink-50/80"}`}>
                           {fmt(projectedMonthEnd)}
                           {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
+                        </span>
+                      </div>
+                    )}
+                    {/* Online vs. in-store split (Plaid payment_channel,
+                        migration 0140) — only when there's enough coverage to
+                        be meaningful. */}
+                    {channelKnownTotal > 0 && (
+                      <div className="mt-3 pt-3 border-t border-stone-100 dark:border-white/8 flex items-center justify-between text-xs">
+                        <span className="text-gray-500 dark:text-ink-50/65">Online vs. in-store</span>
+                        <span className="text-gray-600 dark:text-ink-50/80">
+                          {fmt(channelTotals.online)} online · {fmt(channelTotals.inStore)} in-store
                         </span>
                       </div>
                     )}

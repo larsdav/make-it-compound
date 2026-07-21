@@ -100,7 +100,10 @@ export async function dbReplaceFiftyThirtyTwentyCategories(
   await db.batch(stmts);
 }
 
-export type MappingSource = "manual" | "ai" | "rule";
+/** 'pfc' (migration 0141) — Plaid's own personal_finance_category classifier,
+ *  applied via the static needs/wants map (pfc-mapping.ts) when Plaid's
+ *  confidence_level is VERY_HIGH, skipping the AI call for that transaction. */
+export type MappingSource = "manual" | "ai" | "rule" | "pfc";
 
 /** Upsert a transaction→bucket mapping. A manual assign replaces any AI row
  *  (unique index on user_id+transaction_id). */
@@ -153,6 +156,12 @@ export interface FiftyThirtyTwentyTxn {
   /** Bucket when mapped, null when awaiting AI/manual review. */
   bucket: FiftyThirtyTwentyBucket | null;
   source: MappingSource | null;
+  /** Plaid's own classification (migration 0140) — carried through so an
+   *  unmapped row can take the pre-AI static-map pass in categorize.ts
+   *  without a second query. Null on pre-0140 rows / manual entries. */
+  pfcPrimary?: string | null;
+  pfcDetailed?: string | null;
+  pfcConfidence?: string | null;
 }
 
 export interface FiftyThirtyTwentyMonthSpend {
@@ -238,13 +247,17 @@ export async function computeFiftyThirtyTwentySpendForUsers(
   // lib/budget-methods/mapping.ts:151-169 (resolveTransactionMappings).
   const { results: txnResults } = await ledgerForUser(userIds[0]!, env)
     .prepare(
-      `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
+      `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date,
+              pfc_primary, pfc_detailed, pfc_confidence
        FROM transactions
        WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
        ORDER BY date DESC`,
     )
     .bind(...userIds, monthStart, ...cashExcl.binds)
-    .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>();
+    .all<{
+      id: string; user_id: string; merchant: string | null; amount_cents: number; date: string;
+      pfc_primary: string | null; pfc_detailed: string | null; pfc_confidence: string | null;
+    }>();
   const txns = txnResults ?? [];
 
   const mappingByUserTxn = new Map<string, { bucket: FiftyThirtyTwentyBucket; source: MappingSource }>();
@@ -280,6 +293,9 @@ export async function computeFiftyThirtyTwentySpendForUsers(
       date:        t.date,
       bucket:      mapping?.bucket ?? null,
       source:      mapping?.source ?? null,
+      pfcPrimary:    t.pfc_primary,
+      pfcDetailed:   t.pfc_detailed,
+      pfcConfidence: t.pfc_confidence,
     };
     entry.transactions.push(txn);
     if (mapping) {

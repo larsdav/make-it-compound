@@ -38,7 +38,7 @@ import { writeMetric } from "@/lib/analytics/metric";
 const log = logger.child({ module: "plaid.sync" });
 import type { SyncStats } from "@/schemas/domain/queue";
 
-interface PlaidTx {
+export interface PlaidTx {
   transaction_id: string;
   account_id: string;
   amount: number;
@@ -53,12 +53,91 @@ interface PlaidTx {
   name: string;
   merchant_name?: string | null;
   pending: boolean;
+  /** Links a POSTED transaction back to the transaction_id its PENDING
+   *  predecessor had — Plaid's own direct pending→posted signal. Present
+   *  only on rows Plaid formed from a pending charge; absent otherwise.
+   *  Used as the authoritative promotion match (below), ahead of the
+   *  date+amount+merchant tuple heuristic — unlike the tuple, it isn't
+   *  fooled by an amount/merchant drift between the pending and posted
+   *  versions (e.g. a restaurant tip finalizing the charge). */
+  pending_transaction_id?: string | null;
   category_id?: string | null;
   /** Plaid's own classification — passed to Workers AI as a hint. */
-  personal_finance_category?: { primary?: string | null; detailed?: string | null } | null;
+  personal_finance_category?: {
+    primary?: string | null;
+    detailed?: string | null;
+    /** Plaid's confidence in its own classification (VERY_HIGH/HIGH/MEDIUM/
+     *  LOW/UNKNOWN). Persisted (migration 0140) for the lazy budget-method
+     *  bucket mapper — see lib/budget-methods/fifty-thirty-twenty/categorize.ts. */
+    confidence_level?: string | null;
+  } | null;
   /** Plaid's merchant logo URL when available. We persist it so the UI
    *  doesn't need a per-render network call. */
   logo_url?: string | null;
+  /** Full timestamps (migration 0140) — `date`/`authorized_date` above stay
+   *  the source of truth for budget-month grouping; these are additive. */
+  datetime?: string | null;
+  authorized_datetime?: string | null;
+  /** 'in store' | 'online' | 'other' (migration 0140). */
+  payment_channel?: string | null;
+  /** Rides the base Transactions product — no separate Plaid billing
+   *  (verified against the Plaid SDK types; see migration 0140's header). */
+  location?: {
+    address?: string | null;
+    city?: string | null;
+    region?: string | null;
+    postal_code?: string | null;
+    country?: string | null;
+    lat?: number | null;
+    lon?: number | null;
+    store_number?: string | null;
+  } | null;
+  /** Multi-party breakdown (e.g. DoorDash the marketplace vs. Burger King the
+   *  actual merchant) — display-only. lib/merchants/intelligence.ts's single
+   *  counterparty (index 0, from the separate billed Enrich call) still owns
+   *  rule-keying; this is purely additive for the transaction detail UI. */
+  counterparties?: Array<{
+    name?: string | null;
+    type?: string | null;
+    logo_url?: string | null;
+    website?: string | null;
+    entity_id?: string | null;
+    confidence_level?: string | null;
+  }> | null;
+  website?: string | null;
+  personal_finance_category_icon_url?: string | null;
+  transaction_type?: string | null;
+  transaction_code?: string | null;
+}
+
+/**
+ * Everything from the raw Plaid transaction that's worth keeping but isn't
+ * queried/filtered on — full counterparties[], the location fields nobody
+ * aggregates by, the PFC icon, transaction_type/code, website. One JSON blob
+ * (migration 0140) so a future Plaid enrichment field never needs its own
+ * migration. Returns null when there's nothing to store (keeps rows from
+ * accounts/items with no enrichment data free of an empty "{}" blob).
+ */
+export function buildEnrichmentData(t: PlaidTx): string | null {
+  const data: Record<string, unknown> = {};
+  if (t.location?.address)      data.address = t.location.address;
+  if (t.location?.postal_code)  data.postalCode = t.location.postal_code;
+  if (t.location?.store_number) data.storeNumber = t.location.store_number;
+  if (t.counterparties && t.counterparties.length > 0) {
+    data.counterparties = t.counterparties.map((c) => ({
+      name:            c.name ?? null,
+      type:            c.type ?? null,
+      logoUrl:         c.logo_url ?? null,
+      website:         c.website ?? null,
+      entityId:        c.entity_id ?? null,
+      confidenceLevel: c.confidence_level ?? null,
+    }));
+  }
+  if (t.personal_finance_category_icon_url) data.pfcIconUrl = t.personal_finance_category_icon_url;
+  if (t.transaction_type) data.transactionType = t.transaction_type;
+  if (t.transaction_code) data.transactionCode = t.transaction_code;
+  if (t.website)          data.website = t.website;
+  return Object.keys(data).length > 0 ? JSON.stringify(data) : null;
 }
 
 interface PlaidItemRow {
@@ -198,6 +277,64 @@ export function needsAiCategorization(
   return !alreadyCategorizedPlaidIds.has(plaidTransactionId);
 }
 
+export type DedupDecision =
+  | { action: "insert" }
+  | { action: "skip" }
+  | { action: "promote"; existingId: string };
+
+/**
+ * Pure re-link-dedup / pending-promotion decision for one incoming Plaid
+ * transaction against the existing-row lookups upsertTransactions has
+ * already built. Extracted (mirrors buildAlreadyCategorizedPlaidIds /
+ * needsAiCategorization above) so this correctness-sensitive logic is
+ * unit-testable without standing up the full D1-backed pipeline — see
+ * __tests__/lib/plaid/dedup-decision.test.ts.
+ *
+ * Precedence, most specific first:
+ *   1. exact (date|amount|merchant|plaid_transaction_id) match → insert
+ *      (upsert path; ON CONFLICT handles it)
+ *   2. this exact plaid_transaction_id already persisted (tuple drifted
+ *      since we stored it) → insert (same upsert path)
+ *   3. Plaid's own pending_transaction_id resolves to a row we still have
+ *      marked pending → promote. Authoritative: not windowed by date, not
+ *      fooled by an amount/merchant drift between pending and posted.
+ *   4. a household sibling already holds this exact tuple → skip (joint
+ *      account double-count guard; the row isn't ours to update)
+ *   5. tuple match against our OWN existing rows: promote if that row is
+ *      still pending, else it's a genuine re-link duplicate → skip
+ *   6. no match at all → insert
+ */
+export function resolveTransactionDedup(
+  t: {
+    transaction_id: string; date: string; amount: number;
+    merchant_name?: string | null; name: string; pending_transaction_id?: string | null;
+  },
+  existingKeys: ReadonlySet<string>,
+  existingPlaidIds: ReadonlySet<string>,
+  pendingRefMap: ReadonlyMap<string, { id: string; pending: number }>,
+  householdSiblingKeys: ReadonlySet<string>,
+  existingByTuple: ReadonlyMap<string, { id: string; plaid_transaction_id: string | null; pending: number }>,
+): DedupDecision {
+  const merchantLower = (t.merchant_name ?? t.name).toLowerCase();
+  const amountCents = Math.round(t.amount * 100);
+  const key      = `${t.date}|${amountCents}|${merchantLower}`;
+  const exactKey = `${key}|${t.transaction_id}`;
+
+  if (existingKeys.has(exactKey)) return { action: "insert" };
+  if (existingPlaidIds.has(t.transaction_id)) return { action: "insert" };
+
+  if (t.pending_transaction_id) {
+    const ref = pendingRefMap.get(t.pending_transaction_id);
+    if (ref && ref.pending === 1) return { action: "promote", existingId: ref.id };
+  }
+
+  if (householdSiblingKeys.has(key)) return { action: "skip" };
+
+  const existing = existingByTuple.get(key);
+  if (!existing) return { action: "insert" };
+  return existing.pending === 1 ? { action: "promote", existingId: existing.id } : { action: "skip" };
+}
+
 async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: CompoundEnv): Promise<number> {
   if (txs.length === 0) return 0;
   const env = await resolveEnv(envArg);
@@ -302,6 +439,33 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     existingByTuple.set(tupleKey, {
       id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
     });
+  }
+
+  // Direct pending→posted link (Plaid's `pending_transaction_id`) — resolved
+  // via its OWN unwindowed query, not the [minDate, maxDate]-bounded
+  // `existingRes` above. A pending charge can take days or weeks to post, so
+  // its stored `date` may fall well outside this batch's window; the tuple
+  // path (windowed) would simply miss it and insert a duplicate. Scoped to
+  // `user_id = ?` like every other lookup here, so this can never resolve to
+  // a household sibling's row.
+  const pendingRefIds = Array.from(new Set(
+    usable.map((t) => t.pending_transaction_id).filter((id): id is string => !!id),
+  ));
+  const pendingRefMap = new Map<string, { id: string; pending: number }>();
+  if (pendingRefIds.length > 0) {
+    const REF_CHUNK = 80; // D1 bound-parameter limit headroom
+    for (let i = 0; i < pendingRefIds.length; i += REF_CHUNK) {
+      const chunk = pendingRefIds.slice(i, i + REF_CHUNK);
+      const ph = chunk.map(() => "?").join(",");
+      const { results } = await ledger
+        .prepare(
+          `SELECT id, plaid_transaction_id, pending FROM transactions
+           WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+        )
+        .bind(userId, ...chunk)
+        .all<{ id: string; plaid_transaction_id: string; pending: number }>();
+      for (const r of results ?? []) pendingRefMap.set(r.plaid_transaction_id, { id: r.id, pending: r.pending });
+    }
   }
 
   // ── User's categories: needed for both AI prompt + name→id mapping ─────────
@@ -659,35 +823,33 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // first sync of the 90-day window) issues a NEW transaction_id when a
   // pending row clears. Without this we'd skip the new row entirely as a
   // re-link dup, leaving the existing row stuck displaying "Pending"
-  // forever. When we detect that case (same date+amount+merchant tuple
-  // already exists AND its row is pending), promote the existing row:
-  // flip pending → 0 and adopt the new plaid_transaction_id so future
-  // /sync `modified` arrays can target it.
-  const pendingPromotions: Array<{ existingId: string; newPlaidId: string }> = [];
+  // forever. Promote the existing row: flip pending → 0, adopt the new
+  // plaid_transaction_id so future /sync `modified` arrays can target it,
+  // AND refresh amount_cents/date/name/merchant_name from the posted
+  // version — the posted charge is the authoritative one (a pending hold's
+  // amount is often provisional; a restaurant tip is the canonical example).
+  // Refreshing these is a no-op for the tuple-matched path below (its match
+  // criteria already requires date+amount+merchant to be identical) and only
+  // actually changes anything for the pending_transaction_id path, where a
+  // drifted amount is exactly why the tuple match wouldn't have fired.
+  interface PendingPromotion {
+    existingId: string; newPlaidId: string;
+    amountCents: number; date: string; name: string; merchantName: string | null;
+  }
+  const pendingPromotions: PendingPromotion[] = [];
 
   const dedupedUsable = usable.filter((t) => {
-    const merchantLower = (t.merchant_name ?? t.name).toLowerCase();
-    const amountCents = Math.round(t.amount * 100);
-    const key      = `${t.date}|${amountCents}|${merchantLower}`;
-    const exactKey = `${key}|${t.transaction_id}`;
-    if (existingKeys.has(exactKey))     return true;
-    // Id already persisted (tuple drifted since we stored it) → upsert path.
-    // Must run before the tuple lookup — see existingPlaidIds above.
-    if (existingPlaidIds.has(t.transaction_id)) return true;
-    // Joint-account dedup: a household sibling has the same tuple on a
-    // (institution, mask)-matched account → it's the same real-world
-    // transaction. Skip without queuing a pending promotion (the row is
-    // owned by the other member, not ours to update).
-    if (householdSiblingKeys.has(key))  return false;
-    const existing = existingByTuple.get(key);
-    if (!existing)                       return true;
-    // Same tuple, different plaid_transaction_id. If the existing row is
-    // pending, this is a pending→posted promotion — queue the UPDATE,
-    // skip the insert. Otherwise it's a true re-link dup — skip.
-    if (existing.pending === 1) {
-      pendingPromotions.push({ existingId: existing.id, newPlaidId: t.transaction_id });
+    const decision = resolveTransactionDedup(
+      t, existingKeys, existingPlaidIds, pendingRefMap, householdSiblingKeys, existingByTuple,
+    );
+    if (decision.action === "promote") {
+      pendingPromotions.push({
+        existingId: decision.existingId, newPlaidId: t.transaction_id,
+        amountCents: Math.round(t.amount * 100), date: t.date, name: t.name,
+        merchantName: t.merchant_name ?? null,
+      });
     }
-    return false;
+    return decision.action === "insert";
   });
   if (dedupedUsable.length < usable.length) {
     log.info("relink_dedup", {
@@ -739,10 +901,14 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
             `UPDATE transactions
                SET pending = 0,
                    plaid_transaction_id = ?,
+                   amount_cents = ?,
+                   date = ?,
+                   name = ?,
+                   merchant_name = ?,
                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ? AND user_id = ?`,
           )
-          .bind(p.newPlaidId, p.existingId, userId),
+          .bind(p.newPlaidId, p.amountCents, p.date, p.name, p.merchantName, p.existingId, userId),
       ),
     );
   }
@@ -792,8 +958,12 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
               merchant_name_normalized, category_id, ai_confidence, category_source,
               merchant_logo_url, merchant_entity_id, counterparty_entity_id,
-              pending, plaid_transaction_id, is_manual)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              pending, plaid_transaction_id, is_manual,
+              location_city, location_region, location_country, location_lat, location_lon,
+              payment_channel, txn_datetime, authorized_datetime,
+              pfc_primary, pfc_detailed, pfc_confidence, enrichment_data)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(plaid_transaction_id) DO UPDATE SET
              account_id               = excluded.account_id,
              amount_cents             = excluded.amount_cents,
@@ -825,6 +995,21 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              merchant_entity_id       = COALESCE(excluded.merchant_entity_id, transactions.merchant_entity_id),
              counterparty_entity_id   = COALESCE(excluded.counterparty_entity_id, transactions.counterparty_entity_id),
              pending                  = excluded.pending,
+             -- Enrichment fields (0140): COALESCE like the logo/entity columns
+             -- above — a redelivery that temporarily omits a field (or an
+             -- older cached page) must never blank out a value we already have.
+             location_city            = COALESCE(excluded.location_city, transactions.location_city),
+             location_region          = COALESCE(excluded.location_region, transactions.location_region),
+             location_country         = COALESCE(excluded.location_country, transactions.location_country),
+             location_lat             = COALESCE(excluded.location_lat, transactions.location_lat),
+             location_lon             = COALESCE(excluded.location_lon, transactions.location_lon),
+             payment_channel          = COALESCE(excluded.payment_channel, transactions.payment_channel),
+             txn_datetime             = COALESCE(excluded.txn_datetime, transactions.txn_datetime),
+             authorized_datetime      = COALESCE(excluded.authorized_datetime, transactions.authorized_datetime),
+             pfc_primary              = COALESCE(excluded.pfc_primary, transactions.pfc_primary),
+             pfc_detailed             = COALESCE(excluded.pfc_detailed, transactions.pfc_detailed),
+             pfc_confidence           = COALESCE(excluded.pfc_confidence, transactions.pfc_confidence),
+             enrichment_data          = COALESCE(excluded.enrichment_data, transactions.enrichment_data),
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
         )
         .bind(
@@ -844,6 +1029,18 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           cached?.counterpartyEntityId ?? null,
           t.pending ? 1 : 0,
           t.transaction_id,
+          t.location?.city    ?? null,
+          t.location?.region  ?? null,
+          t.location?.country ?? null,
+          t.location?.lat     ?? null,
+          t.location?.lon     ?? null,
+          t.payment_channel   ?? null,
+          t.datetime            ?? null,
+          t.authorized_datetime ?? null,
+          t.personal_finance_category?.primary          ?? null,
+          t.personal_finance_category?.detailed         ?? null,
+          t.personal_finance_category?.confidence_level ?? null,
+          buildEnrichmentData(t),
         );
     }),
   );
@@ -1166,10 +1363,11 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
           `UPDATE plaid_items SET
              cursor     = ?,
              status     = 'active',
+             transactions_update_status = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE item_id = ? AND status != 'disconnected'`,
         )
-        .bind(cursor, plaidItemId)
+        .bind(cursor, data.transactions_update_status ?? null, plaidItemId)
         .run();
 
       if (!data.has_more) break;
@@ -1351,8 +1549,8 @@ export async function syncOnePage(
     // Persist the cursor per page (resume point); last_synced_at waits for finalize.
     const env = await resolveEnv(envArg);
     await env.DB_CORE
-      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ? AND status != 'disconnected'`)
-      .bind(nextCursor, plaidItemId)
+      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', transactions_update_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ? AND status != 'disconnected'`)
+      .bind(nextCursor, data.transactions_update_status ?? null, plaidItemId)
       .run();
 
     const done = !data.has_more;
