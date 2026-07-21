@@ -1,5 +1,13 @@
 # Coach Outreach System
 
+> **⚠️ 2026-07-13 migration: the lead pipeline now lives in HubSpot, not this
+> directory.** Leads are Contacts + Deals in the HubSpot "Coaches" pipeline
+> (stages Identified / Contacted / Replied / Call Booked / Trial Started /
+> Founding Cohort / Not a Fit; touch history in the `outreach_log` contact
+> property). `leads/coach-leads.json` is a **frozen pre-migration archive** —
+> never read it for pipeline state or report activity from it. Templates and
+> the other subdirectories below are still live.
+
 Operational home for the Compound for Coaches acquisition funnel. Nothing in
 this directory ships to production — it is founder tooling. (The lead-magnet
 landing page lives in the app at `/coaches/toolkit`.)
@@ -22,7 +30,7 @@ mail that reads human because it was human-approved.
 
 | File | Purpose |
 |---|---|
-| `leads/coach-leads.json` | The living lead list. Appended by the weekly gather routine; status updated by the daily draft routine and by hand. |
+| `leads/coach-leads.json` | **ARCHIVED 2026-07-13** — pre-migration snapshot only. The living pipeline is in HubSpot (see banner above). |
 | `templates/cold-email.md` | 3-touch cold sequence templates + personalization rules the draft routine follows. |
 | `templates/nurture-sequence.md` | 5-email nurture copy — implemented in-product on Resend (see the note at its top). |
 | `listening/` | Community-listening digests + `seen.json` dedup state (M/W/F routine). |
