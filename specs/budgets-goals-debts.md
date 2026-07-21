@@ -409,9 +409,12 @@ score, and coach views.
     formula without the user's dollars. `computeSafeToSpend`
     ([lib/budget/safe-to-spend.ts](../lib/budget/safe-to-spend.ts)) returns the
     parts (`upcomingBillsCents`/`earmarkedMonthlyCents`/`pyfAvailableCents`/
-    `pyfSavingsTargetCents`) so the mobile mirror
+    `pyfSavingsTargetCents`/`pyfSpentCents`) so the mobile mirror
     (`safeToSpendBreakdown` on `GET /api/mobile/dashboard`, optional) shares
-    them without re-deriving.
+    them without re-deriving. A PYF breakdown's "spent" line uses
+    `pyfSpentCents` (budget-judgment spend, one-offs excluded — see
+    [budget-methods.md](budget-methods.md) §Pay Yourself First), never the
+    cash-flow total, so the lines always sum to the hero figure.
   - **Extended to the other money headers (2026-07-13):** the budget page's
     overall remaining bar gains a today tick + a pace caption for the LIVE
     month only (`pace` prop computed server-side in budget/page.tsx from the

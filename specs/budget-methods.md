@@ -1052,6 +1052,21 @@ One sentence: move your savings first, spend the rest however you like.
 - **Available-to-spend is always `monthly_income_cents −
   savings_target_cents`.** Nothing else is ever subtracted — no bills, no
   fixed expenses; that would change the method's character.
+- **PYF month spend is BUDGET-JUDGMENT spend, month-bounded on both ends
+  (2026-07-21).** Every "available-to-spend − spent" surface subtracts the
+  same figure: `budgetSpendExclusionClause` (transfers/rewards excluded AND
+  one-off `excluded_from_rate = 1` rows dropped), `monthStart ≤ date ≤
+  monthEnd`. Four surfaces share the basis — the PYF dashboard/summary route
+  (`computePayYourselfFirstActivityForUsers`), the pace alert
+  (threshold-alerts PYF branch), the safe-to-spend helper's PYF override
+  (`computeSafeToSpend` → daily push + mobile hero, which runs its own
+  judgment SUM and returns it as `pyfSpentCents` for breakdown displays),
+  and the web hero's inline PYF branch. Never subtract the transfer-only
+  cash-flow total (that's the stat strip's Spent cell) — a one-off row made
+  the push/hero disagree with the budget page at the same instant — and
+  never drop the `date <= monthEnd` bound (a future-dated manual row counted
+  against the current month on the page only). Guard:
+  `__tests__/lib/budget/safe-to-spend-pyf.test.ts`.
 - **Derived values are recomputed on every save, never trusted stale.**
   `method_data` carries `savings_target_type` ('fixed_amount' | 'percentage'),
   `savings_target_value` (cents or integer % 1–95), and the derived

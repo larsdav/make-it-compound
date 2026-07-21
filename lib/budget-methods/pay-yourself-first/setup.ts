@@ -37,8 +37,11 @@ export interface PayYourselfFirstTxn {
 }
 
 export interface PayYourselfFirstMonthActivity {
-  /** Current-month cash-flow spend (standard transfer exclusion — the
-   *  savings transfer itself never counts as spending). */
+  /** Current-month BUDGET-JUDGMENT spend, month-bounded on both ends
+   *  (budgetSpendExclusionClause: transfers/rewards excluded — the savings
+   *  transfer itself never counts as spending — and one-off rows dropped).
+   *  Same basis as the safe-to-spend helper's PYF override and the pace
+   *  alert, so page/hero/push/alert all agree. */
   spentCents: number;
   /** Current-month spend transactions, newest first. */
   transactions: PayYourselfFirstTxn[];
@@ -115,6 +118,13 @@ export async function householdSavingsTransfer(
   return { status: "untrackable", detectedDate: null, detectedAmountCents: null };
 }
 
+/** 'YYYY-MM-01' → 'YYYY-MM-<last day>' for that month. */
+function lastDayOfMonth(monthStart: string): string {
+  const y = Number(monthStart.slice(0, 4));
+  const m = Number(monthStart.slice(5, 7));
+  return `${monthStart.slice(0, 8)}${new Date(Date.UTC(y, m, 0)).getUTCDate()}`;
+}
+
 /**
  * Current-month spend + feed + open-flag counts for a set of PYF users.
  * Roster reads are cross-tenant: routed via the first user's ledger store,
@@ -133,15 +143,21 @@ export async function computePayYourselfFirstActivityForUsers(
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
   const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
+  // Bounded on BOTH ends. The original `date >= ?`-only filter let a
+  // future-dated row (a manual entry dated next month) count against THIS
+  // month's available-to-spend — and diverge from the month-bounded
+  // safe-to-spend helper feeding the hero/push (2026-07-21).
+  const monthEnd = lastDayOfMonth(monthStart);
+
   const [txns, flags] = await Promise.all([
     ledgerForUser(userIds[0]!, env)
       .prepare(
         `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
          FROM transactions
-         WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+         WHERE user_id IN (${ph}) AND date >= ? AND date <= ? AND amount_cents > 0${cashExcl.sql}
          ORDER BY date DESC`,
       )
-      .bind(...userIds, monthStart, ...cashExcl.binds)
+      .bind(...userIds, monthStart, monthEnd, ...cashExcl.binds)
       .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>(),
     env.DB_CORE
       .prepare(

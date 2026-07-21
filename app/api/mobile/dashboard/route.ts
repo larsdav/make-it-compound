@@ -262,7 +262,11 @@ export async function GET() {
               incomeCents:        (sts.pyfAvailableCents ?? 0) + (sts.pyfSavingsTargetCents ?? 0),
               savingsTargetCents: sts.pyfSavingsTargetCents ?? 0,
               availableCents:     sts.pyfAvailableCents ?? 0,
-              spentCents:         totalSpent,
+              // Judgment spend (one-offs excluded) — the figure the override
+              // subtracted, so available − spent === safeToSpendCents. The
+              // cash-flow totalSpent above would break that identity whenever
+              // a one-off exists.
+              spentCents:         sts.pyfSpentCents ?? totalSpent,
             }
           : {
               kind:               "default" as const,

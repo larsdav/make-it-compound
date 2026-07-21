@@ -21,7 +21,13 @@
  *   • Pay Yourself First overrides the formula: the method defines one
  *     spendable number (available-to-spend − month spend), so PYF clients never
  *     see a second, conflicting estimate. The setup row is the budget OWNER's
- *     (Gap 2 — household shares one budget).
+ *     (Gap 2 — household shares one budget). The spend the override subtracts
+ *     is BUDGET-JUDGMENT spend (`budgetSpendExclusionClause` — one-off rows
+ *     with excluded_from_rate = 1 don't count), the same basis as the PYF
+ *     dashboard (computePayYourselfFirstActivityForUsers) and the PYF pace
+ *     alert — NOT the transfer-only cash-flow total above. Before 2026-07-21
+ *     it used the cash-flow total, so marking a transaction one-off made the
+ *     push/hero disagree with the budget page at the same instant.
  *
  * Binding-first (takes CompoundEnv) so it runs identically in the Next.js
  * worker (REST route) and the consumer/cron worker (daily push producer).
@@ -33,7 +39,11 @@ import {
   householdScopeSql,
   type HouseholdReadScope,
 } from "@/lib/household";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import {
+  getCashflowExcludedCategoryIdsForUsers,
+  transferExclusionClause,
+  budgetSpendExclusionClause,
+} from "@/lib/categories/system";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 import { getRecurringForUser } from "@/lib/recurring";
 import { computeEarmarked } from "@/lib/budget/earmarked";
@@ -57,6 +67,10 @@ export interface SafeToSpend {
   /** Set only when the PYF override produced the figure. */
   pyfAvailableCents:     number | null;
   pyfSavingsTargetCents: number | null;
+  /** Budget-judgment month spend (one-offs excluded) the PYF override
+   *  subtracted — the "spent" line of a PYF breakdown MUST use this, not
+   *  totalSpentCents, or the breakdown won't sum to safeToSpendCents. */
+  pyfSpentCents:         number | null;
 }
 
 export interface SafeToSpendInputs {
@@ -179,11 +193,30 @@ export async function computeSafeToSpend(
 
   let pyfAvailableCents:     number | null = null;
   let pyfSavingsTargetCents: number | null = null;
+  let pyfSpentCents:         number | null = null;
   if (setupRow?.budget_method === "pay_yourself_first" && setupRow.completed_at) {
     const { parsePayYourselfFirstMethodData } = await import("@/lib/budget-methods/setup");
     const pyf = parsePayYourselfFirstMethodData(setupRow.method_data);
     if (pyf.available_to_spend_cents > 0) {
-      safeToSpendCents      = pyf.available_to_spend_cents - totalSpentCents;
+      // Budget-judgment spend for the override (see the math contract above):
+      // one-off rows don't count against available-to-spend, matching the PYF
+      // dashboard and pace alert. This is a separate sum from totalSpentCents
+      // on purpose — that figure stays the cash-flow total callers display.
+      // getCashflowExcludedCategoryIdsForUsers is React.cache'd, so inside a
+      // request this re-resolve is free even when `inputs.totals` skipped it.
+      const judgmentIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
+      const jSc    = budgetSpendExclusionClause(judgmentIds);
+      const jTxnSc = householdScopeSql(scope, "user_id");
+      const jRow = await ledgerForUser(userId, env)
+        .prepare(
+          `SELECT COALESCE(SUM(amount_cents), 0) AS spent
+           FROM transactions
+           WHERE ${jTxnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${jSc.sql}`,
+        )
+        .bind(...jTxnSc.binds, monthStart, monthEnd, ...jSc.binds)
+        .first<{ spent: number }>();
+      pyfSpentCents         = jRow?.spent ?? 0;
+      safeToSpendCents      = pyf.available_to_spend_cents - pyfSpentCents;
       safeToSpendSource     = "pay_yourself_first";
       pyfAvailableCents     = pyf.available_to_spend_cents;
       pyfSavingsTargetCents = pyf.savings_target_cents;
@@ -211,5 +244,6 @@ export async function computeSafeToSpend(
     earmarkedMonthlyCents: earmarked.totalMonthlyCents,
     pyfAvailableCents,
     pyfSavingsTargetCents,
+    pyfSpentCents,
   };
 }

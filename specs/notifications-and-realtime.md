@@ -431,7 +431,12 @@ is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
   (`computeSafeToSpend`), the SAME helper the mobile dashboard hero
   (`/api/mobile/dashboard`) calls — so the push can never disagree with the
   app. Adding a third copy of this math is forbidden; both surfaces read the
-  helper.
+  helper. For PYF users the override subtracts BUDGET-JUDGMENT spend
+  (one-offs excluded — the same basis as the PYF budget page; see
+  [budget-methods.md](budget-methods.md) §Pay Yourself First), so marking a
+  transaction one-off can't make the push disagree with the page. The push
+  is still a point-in-time snapshot: a bank sync landing after the morning
+  send legitimately moves the app's number for the rest of the day.
 - **No-activity days are skipped** (zero income AND zero spend this month → no
   push). A Safe-to-Spend figure built from no data is noise — same
   hollow-is-worse-than-silence principle as the digest/wins crons.

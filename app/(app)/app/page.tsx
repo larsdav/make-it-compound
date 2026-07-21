@@ -139,9 +139,9 @@ export default async function AppDashboard({
   ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; subtype: string; current_balance_cents: number }>();
 
   const currentMonthTxnsP = ledgerForUser(userId, env).prepare(
-    `SELECT amount_cents, category_id FROM transactions
+    `SELECT amount_cents, category_id, excluded_from_rate FROM transactions
      WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
-  ).bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds).all<{ amount_cents: number; category_id: string | null }>();
+  ).bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds).all<{ amount_cents: number; category_id: string | null; excluded_from_rate: number }>();
 
   const budgetsRawP = env.DB_CORE.prepare(
     `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
@@ -476,8 +476,16 @@ export default async function AppDashboard({
       ? budgetSetupRow.payYourselfFirstData
       : null;
   const pyfHero = pyfHeroData !== null && pyfHeroData.available_to_spend_cents > 0;
+  // PYF subtracts BUDGET-JUDGMENT spend — one-off rows (excluded_from_rate = 1)
+  // don't count against available-to-spend, matching the PYF dashboard/summary
+  // route and the canonical helper (lib/budget/safe-to-spend.ts). totalSpent
+  // stays the cash-flow figure for the stat strip's Spent cell, the generic
+  // estimate, and month pace (the health score grades the same basis).
+  const pyfSpent = pyfHero
+    ? spendRows.reduce((s, t) => s + (t.excluded_from_rate === 1 ? 0 : t.amount_cents), 0)
+    : 0;
   const safeToSpend = pyfHero
-    ? pyfHeroData!.available_to_spend_cents - totalSpent
+    ? pyfHeroData!.available_to_spend_cents - pyfSpent
     : genericSafeToSpend;
 
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -506,7 +514,8 @@ export default async function AppDashboard({
         incomeCents:        budgetSetupRow?.monthlyIncomeCents ?? 0,
         savingsTargetCents: pyfHeroData!.savings_target_cents,
         availableCents:     pyfHeroData!.available_to_spend_cents,
-        spentCents:         totalSpent,
+        // Judgment spend, so available − spent === the hero figure above.
+        spentCents:         pyfSpent,
       }
     : {
         kind:               "default",
