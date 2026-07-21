@@ -266,6 +266,25 @@ also matches receipt line-item names; matched rows carry
 "Receipt: …" row hint. The web list's receipt-peek dialog is a documented
 web-only non-goal (web-parity-gaps.md).
 
+**HSA vault + FIRE plan (2026-07-21).** REST-only like receipts (no
+Server-Action twin): `GET /api/hsa/vault`, `POST /api/hsa/reimbursables`,
+`PATCH|DELETE /api/hsa/reimbursables/[id]`, `GET /api/hsa/packet` (PDF —
+binary, web-first like the tax zip), `GET|PUT /api/planning/settings`. All
+402 `plus_required` on base tier (whole surface is Plus, no free leg). Wire
+shapes `hsaVaultResponseSchema` / `planningSettingsResponseSchema`
+(camelCase, in `schemas/api/responses.ts`). Stable codes: `already_tagged`
+(409), `bad_transaction`, `bad_amount`, `bad_attachment` (400). Accounts
+create/PATCH accept optional `taxTreatment` ('' clears, omitted leaves
+untouched); GET `/api/accounts` echoes it (additive-optional). **HSA vault
+native screens SHIPPED (2026-07-21)** — vault screen, transaction-detail
+tag action, account picker (mobile analytics are server-emitted by these
+routes; clients add none). The PDF packet is web-only by design (binary,
+tax-zip precedent). **The FIRE plan screen is the one deferral** —
+rationale + pickup notes in `mobile/docs/session-handoff.md` (2026-07-21)
+and [financial-planning.md](financial-planning.md) §Mobile parity; the
+client event `plan_whatif_used` is allowlisted on `/api/analytics/event`
+for when it lands.
+
 **Manual core-field edits over PATCH (2026-07-15).** `PATCH
 /api/transactions/[id]` additionally accepts optional `name` / `date` /
 `amount` (positive dollars string, like create) / `isIncome` — manual rows

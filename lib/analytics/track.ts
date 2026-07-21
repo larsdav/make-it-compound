@@ -33,6 +33,16 @@ export type CompoundEvent =
   | "transaction_categorized_ai"
   | "goal_created"
   | "goal_completed"
+  // HSA vault (Plus; value = amount_cents where set)
+  | "hsa_expense_tagged"
+  | "hsa_expense_reimbursed"
+  | "hsa_expense_deleted"
+  | "hsa_packet_exported"
+  // FIRE plan (/app/plan, Plus). plan_whatif_used is client-emitted
+  // (metadata.lever names the toggle) — the Phase-C go/no-go metric.
+  | "plan_viewed"
+  | "plan_whatif_used"
+  | "plan_settings_updated"
   // Existing-user budget-method migration (welcome-back interstitial)
   | "budget_method_migration_initialized"
   | "budget_method_migration_completed"

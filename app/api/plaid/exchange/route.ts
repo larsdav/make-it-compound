@@ -74,6 +74,43 @@ const PLAID_SUBTYPE_TO_DB = (s: string | null | undefined): string => {
   }
 };
 
+// Plaid subtype → tax_treatment (migration 0143). Seeds the tax bucket at
+// link time; unknown/liability subtypes stay NULL (untagged) — we never
+// guess. The repoint path only fills a NULL (COALESCE), so a user's manual
+// tag is never clobbered by a re-link.
+const PLAID_SUBTYPE_TO_TAX = (s: string | null | undefined): string | null => {
+  switch (s) {
+    case "hsa":                     return "hsa";
+    case "roth":
+    case "roth 401k":               return "roth";
+    case "401k":
+    case "403B":
+    case "457b":
+    case "401a":
+    case "ira":
+    case "sep ira":
+    case "simple ira":
+    case "sarsep":
+    case "keogh":
+    case "pension":
+    case "retirement":
+    case "profit sharing plan":
+    case "thrift savings plan":     return "traditional";
+    case "529":                     return "529";
+    case "brokerage":
+    case "stock plan":
+    case "mutual fund":
+    case "ugma":
+    case "utma":                    return "taxable";
+    case "checking":
+    case "savings":
+    case "cd":
+    case "money market":
+    case "cash management":         return "cash";
+    default:                        return null;
+  }
+};
+
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
@@ -400,6 +437,7 @@ export async function POST(req: NextRequest) {
                ${currentIsNull ? "" : "current_balance_cents   = ?,"}
                available_balance_cents = ?,
                balance_updated_at      = ?,
+               tax_treatment           = COALESCE(tax_treatment, ?),
                updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ? AND user_id = ?`,
           )
@@ -410,6 +448,7 @@ export async function POST(req: NextRequest) {
               ...(currentIsNull ? [] : [Math.round((a.balances.current as number) * 100)]),
               a.balances.available != null ? Math.round(a.balances.available * 100) : null,
               new Date().toISOString(),
+              PLAID_SUBTYPE_TO_TAX(a.subtype),
               existingId,
               user.id,
             ],
@@ -423,8 +462,8 @@ export async function POST(req: NextRequest) {
                                    institution_name, institution_id,
                                    current_balance_cents, available_balance_cents,
                                    is_manual, plaid_account_id, plaid_item_id,
-                                   balance_updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+                                   balance_updated_at, tax_treatment)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
           )
           .bind(
             crypto.randomUUID(), user.id, a.name,
@@ -438,6 +477,7 @@ export async function POST(req: NextRequest) {
             Math.round((a.balances.current ?? 0) * 100),
             a.balances.available != null ? Math.round(a.balances.available * 100) : null,
             a.account_id, itemRowId, new Date().toISOString(),
+            PLAID_SUBTYPE_TO_TAX(a.subtype),
           ),
       );
     }

@@ -58,6 +58,8 @@ const NAV: NavItem[] = [
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
   { label: "Interest Paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
+  { label: "HSA Vault",    href: "/app/hsa",          icon: VaultIcon,    section: "taxes", plus: true },
+  { label: "FIRE Plan",    href: "/app/plan",         icon: FlameIcon,    section: "taxes", plus: true },
 
   { label: "Find a Coach",        href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
   { label: "Coach Messages", href: "/app/coach-thread", icon: CoachIcon,  section: "account" },
@@ -874,6 +876,21 @@ function InterestIcon() {
   return (
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8L11 17l-4-4-6 6" />
+    </svg>
+  );
+}
+function VaultIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 10-8 0v2" />
+    </svg>
+  );
+}
+function FlameIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z" />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18a3.75 3.75 0 00.495-7.468 5.99 5.99 0 00-1.925 3.547 5.975 5.975 0 01-2.133-1.001A3.75 3.75 0 0012 18z" />
     </svg>
   );
 }

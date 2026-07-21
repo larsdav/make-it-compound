@@ -373,6 +373,13 @@ consumer app and that households share one subscription.
     corroboration. The manual trigger `/api/plaid/recurring/sync` 402s
     `plus_required` for a base caller before attempting any work. Full detail:
     [plaid-integration.md](plaid-integration.md) §Recurring streams.
+  - **HSA vault + FIRE plan (2026-07-21)** — `/app/hsa`, `/app/plan`, and the
+    whole `app/api/hsa/*` + `app/api/planning/*` REST surface are Plus END TO
+    END (no free capture leg — the tax-export precedent, unlike receipt
+    capture). Tripwire test `__tests__/security/plus-gate-hsa-planning.test.ts`
+    fails on any new ungated route in those dirs. The account `tax_treatment`
+    picker itself is free (it's just an account attribute). Full behavioral
+    contract: [financial-planning.md](financial-planning.md).
 
   Web base users see `<UpgradeToPlus>` (gold = premium); the CTA starts a Plus
   checkout. A gated affordance must NEVER be a plain link/navigation to the 402

@@ -9,6 +9,17 @@ export const accountTypeSchema    = z.enum(["depository", "credit", "loan", "inv
 export const accountSubtypeSchema = z.string().trim().max(50);
 
 /**
+ * Tax buckets (migration 0143, accounts.tax_treatment). Orthogonal to
+ * type/subtype: a 'money market' can be taxable OR sit inside an IRA. Drives
+ * the HSA vault ('hsa' identifies the account) and the FIRE planning engine's
+ * contribution/drawdown treatment. NULL/undefined = untagged — readers must
+ * treat that as "no bucket", never default to 'taxable'.
+ */
+export const TAX_TREATMENTS = ["taxable", "traditional", "roth", "hsa", "529", "cash"] as const;
+export const taxTreatmentSchema = z.enum(TAX_TREATMENTS);
+export type TaxTreatment = (typeof TAX_TREATMENTS)[number];
+
+/**
  * Illiquid asset subtypes (held under type='other'): real estate and vehicles
  * with a manually maintained valuation. They count toward NET WORTH asset
  * totals via isAssetAccount, but MUST NOT enter liquid/FI math

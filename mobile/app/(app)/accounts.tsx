@@ -56,6 +56,23 @@ const SUBTYPES = [
   "student", "money market", "vehicle", "other",
 ] as const;
 
+/** Tax buckets (migration 0143, accounts.tax_treatment) — orthogonal to
+ *  type/subtype (a "money market" can be taxable or sit inside an IRA).
+ *  Drives net-worth tax buckets + identifies the HSA vault's tagged
+ *  account(s). Mirrors schemas/domain/account.ts's TAX_TREATMENTS (mobile
+ *  can't import server schemas, so the tuple + labels are duplicated here —
+ *  same convention as the TYPES/SUBTYPES pick lists above). */
+const TAX_TREATMENTS = ["taxable", "traditional", "roth", "hsa", "529", "cash"] as const;
+type TaxTreatment = (typeof TAX_TREATMENTS)[number];
+const TAX_TREATMENT_LABELS: Record<TaxTreatment, string> = {
+  taxable: "Taxable (brokerage)",
+  traditional: "Pre-tax retirement (401k, Trad IRA)",
+  roth: "Roth",
+  hsa: "HSA",
+  "529": "529 education",
+  cash: "Cash",
+};
+
 const TYPE_LABEL: Record<string, string> = {
   depository: "Checking / Savings",
   credit:     "Credit",
@@ -97,6 +114,14 @@ interface AccountFormState {
   availableCents: number | null;
   /** Plain street address (property/home only; ignored server-side otherwise). */
   address: string;
+  /** Tax treatment picker: GET /api/accounts doesn't echo the stored value
+   *  back (server response has no taxTreatment field), so there's no way to
+   *  pre-fill an existing account's current setting. `touched` distinguishes
+   *  "user explicitly picked a chip (including 'Not set', which clears it)"
+   *  from "never touched" — only a touched selection is sent, so an edit the
+   *  user doesn't make never silently wipes out an already-tagged account. */
+  taxTreatmentTouched: boolean;
+  taxTreatment: string;
 }
 
 const DEFAULT_FORM: AccountFormState = {
@@ -109,6 +134,8 @@ const DEFAULT_FORM: AccountFormState = {
   owed: false,
   availableCents: null,
   address: "",
+  taxTreatmentTouched: false,
+  taxTreatment: "",
 };
 
 function formFromAccount(a: Account): AccountFormState {
@@ -122,6 +149,9 @@ function formFromAccount(a: Account): AccountFormState {
     owed: a.currentBalanceCents < 0,
     availableCents: a.availableBalanceCents,
     address: a.address ?? "",
+    // Untouched until the user taps a chip — see the field's doc comment.
+    taxTreatmentTouched: false,
+    taxTreatment: "",
   };
 }
 
@@ -327,6 +357,9 @@ export default function AccountsScreen() {
         // Only a property carries an address; harmless for other kinds (the
         // server ignores it unless type=other/subtype=property).
         address: form.address.trim(),
+        // Omitted entirely unless the user explicitly touched the picker —
+        // see AccountFormState.taxTreatmentTouched's doc comment.
+        ...(form.taxTreatmentTouched ? { taxTreatment: form.taxTreatment } : {}),
       };
       if (editTarget) {
         await api.accounts.update(editTarget.id, body);
@@ -746,6 +779,28 @@ export default function AccountsScreen() {
                   />
                 ))}
               </View>
+
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">
+                Tax treatment (optional)
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                <SelectChip
+                  label="Not set"
+                  active={form.taxTreatmentTouched && form.taxTreatment === ""}
+                  onPress={() => setForm((f) => ({ ...f, taxTreatmentTouched: true, taxTreatment: "" }))}
+                />
+                {TAX_TREATMENTS.map((tt) => (
+                  <SelectChip
+                    key={tt}
+                    label={TAX_TREATMENT_LABELS[tt]}
+                    active={form.taxTreatmentTouched && form.taxTreatment === tt}
+                    onPress={() => setForm((f) => ({ ...f, taxTreatmentTouched: true, taxTreatment: tt }))}
+                  />
+                ))}
+              </View>
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                Used by net-worth tax buckets and the HSA vault. Leave alone to keep the current setting.
+              </Text>
 
               <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Current balance</Text>
               <CurrencyInput

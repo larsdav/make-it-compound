@@ -80,6 +80,9 @@ interface BelowFoldProps {
   hasCategoryRuleRowP: Promise<{ x: number } | null>;
   getStartedRowP: Promise<{ getting_started_dismissed: number } | null>;
   dismissedHintsP: Promise<Set<string>>;
+  /** Gates the compact "FIRE Plan" dashboard card (Compound Plus feature,
+   *  /app/plan). Resolved concurrently with the hero so it never blocks it. */
+  isPlusP: Promise<boolean>;
 }
 
 /**
@@ -97,7 +100,7 @@ export default async function DashboardBelowFold({
   upcomingRecurring, netWorthMilestone, netWorthMilestoneInitiallyDismissed,
   recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
   coachConnectionRowP, coachNudgeDismissedP,
-  hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
+  hasCategoryRuleRowP, getStartedRowP, dismissedHintsP, isPlusP,
 }: BelowFoldProps) {
   // Coach action items + goal proposals + homework — kicked off here; all
   // resolve to empty arrays when the client has no active coach connection.
@@ -110,11 +113,13 @@ export default async function DashboardBelowFold({
     coachConnectionRow, coachNudgeDismissed,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
     coachActionItems, coachGoalProposals, homework,
+    isPlus,
   ] = await Promise.all([
     recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
     coachConnectionRowP, coachNudgeDismissedP,
     hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
     coachActionItemsPromise, coachGoalProposalsPromise, homeworkPromise,
+    isPlusP,
   ]);
 
   // Online vs. in-store spend breakdown (current month). 'in store' + 'online'
@@ -391,6 +396,28 @@ export default async function DashboardBelowFold({
             headingId="section-coach-heading"
           />
         </section>
+      )}
+
+      {/* ── FIRE plan nudge (Compound Plus) — compact link card, no data of
+            its own, so it never adds a query to the dashboard's hot path ── */}
+      {isPlus && (
+        <Link
+          href="/app/plan"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 px-5 py-3.5 hover:border-brand-green/40 dark:hover:border-mint/30 transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span aria-hidden="true" className="text-lg shrink-0">🔥</span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-brand-black dark:text-ink-50">FIRE Plan</p>
+              <p className="text-xs text-gray-500 dark:text-ink-50/65 truncate">
+                See your work-optional date and run what-if scenarios
+              </p>
+            </div>
+          </div>
+          <span aria-hidden="true" className="text-sm font-semibold text-brand-green dark:text-mint shrink-0">
+            View →
+          </span>
+        </Link>
       )}
 
       {/* ══ This month — budget alerts/anomalies, wealth-building, top

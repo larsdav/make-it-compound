@@ -2,6 +2,12 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"main": ".open-next/worker.js",
 	"name": "make-it-compound",
+	// The OpenNext server bundle crossed Cloudflare's 10 MiB compressed
+	// upload limit on 2026-07-21 (~9.6 MiB worker + ~0.75 MiB wasm/fonts).
+	// wrangler's esbuild minify pass shrinks the unminified portions to
+	// ~7.7 MiB gzipped — without this, every deploy fails with error 10027.
+	// Inherited by env.dev (minify is an inheritable key).
+	"minify": true,
 	// workers.dev URL DISABLED for prod — only the custom domain
 	// makeitcompound.com serves prod traffic. The dev environment has
 	// workers_dev:true (see env.dev below) for accessibility without DNS.

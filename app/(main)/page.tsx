@@ -665,7 +665,7 @@ function IndividualsSection() {
         <p className="text-sm text-gray-500 leading-relaxed mb-6">
           It&apos;s a serious budgeting app on its own — no coach required. Start a{" "}
           {TRIAL_DAYS}-day free trial, from ${PRICE_MONTHLY_USD}/mo (${PRICE_ANNUAL_USD}/yr), or
-          ${PRICE_PLUS_MONTHLY_USD}/mo with AI, investing, bill-tracking, and tax tools.
+          ${PRICE_PLUS_MONTHLY_USD}/mo with AI, investing, FIRE planning, bill-tracking, and tax tools.
         </p>
         <Link
           href="/pricing"

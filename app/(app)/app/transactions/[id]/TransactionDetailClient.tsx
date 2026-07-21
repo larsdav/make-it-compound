@@ -28,6 +28,7 @@ import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import AttachmentsCard from "./AttachmentsCard";
+import HsaClaimCard from "./HsaClaimCard";
 import MethodBucketChip, { type MappingMethod } from "../MethodBucketChip";
 import { makeSplitRows } from "../TransactionRow";
 import Card from "@/components/ui/Card";
@@ -42,6 +43,7 @@ import { recordRecentCategory } from "@/lib/ui/category-sort";
 import { logClientError } from "@/lib/log-client";
 import type { CategoryLite } from "@/lib/categories-cache";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
+import type { HsaReimbursableRow } from "@/lib/mutations/hsa";
 
 export interface MethodProps {
   method:       MappingMethod;
@@ -73,6 +75,10 @@ interface Props {
   budgetImpact: BudgetImpact | null;
   /** Viewer's tier — receipt AI extraction is Plus-gated (2026-07-15). */
   isPlus: boolean;
+  /** Existing HSA vault claim on this transaction, server-resolved
+   *  (findHsaReimbursableByTransaction) — null when untagged or not a
+   *  settled expense. Compound Plus feature (2026-07-21). */
+  hsaClaim: HsaReimbursableRow | null;
 }
 
 type CatLike = { id: string; name: string; icon: string | null; color: string | null };
@@ -223,7 +229,7 @@ function ownerInitials(name: string): string {
   return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-export default function TransactionDetailClient({ detail, categories, methodProps, budgetImpact, isPlus }: Props) {
+export default function TransactionDetailClient({ detail, categories, methodProps, budgetImpact, isPlus, hsaClaim }: Props) {
   const router = useRouter();
   const [categoryId, setCategoryId] = useState(detail.categoryId ?? "");
   const [notes, setNotes] = useState(detail.notes ?? "");
@@ -999,6 +1005,16 @@ export default function TransactionDetailClient({ detail, categories, methodProp
 
       {/* ── Receipts ───────────────────────────────────────────────────── */}
       <AttachmentsCard transactionId={detail.id} initial={detail.attachments ?? []} txnAmountCents={detail.amountCents} merchantLabel={name} isPlus={isPlus} categories={categories} />
+
+      {/* ── HSA vault ──────────────────────────────────────────────────── */}
+      <HsaClaimCard
+        transactionId={detail.id}
+        amountCents={detail.amountCents}
+        pending={detail.pending}
+        isPlus={isPlus}
+        attachmentId={detail.attachments?.[0]?.id ?? null}
+        initialClaim={hsaClaim}
+      />
 
       {/* ── Note ───────────────────────────────────────────────────────── */}
       <Card bordered className="p-5 sm:p-6">

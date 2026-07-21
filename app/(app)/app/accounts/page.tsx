@@ -39,6 +39,7 @@ interface AccountRow {
   home_value_is_manual_override: number;
   home_value_last_synced_at: string | null;
   home_value_address_encrypted: string | null;
+  tax_treatment: string | null;
 }
 
 interface PlaidItemRow {
@@ -101,7 +102,7 @@ export default async function AccountsPage() {
                 current_balance_cents, available_balance_cents, is_manual,
                 plaid_item_id, home_value_provider, home_value_auto_sync,
                 home_value_is_manual_override, home_value_last_synced_at,
-                home_value_address_encrypted
+                home_value_address_encrypted, tax_treatment
          FROM accounts
          WHERE ${accountsScope.whereClause}
            AND (

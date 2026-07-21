@@ -12,6 +12,11 @@ export type {
   TransactionDetailResponse as TransactionDetail,
   ReceiptInboxItem,
   ReceiptInboxResponse,
+  /** HSA vault (migration 0144; Plus-gated) — the shoebox for qualified
+   *  medical expenses, tracked as future tax-free reimbursement claims.
+   *  See app/api/hsa/vault + app/api/hsa/reimbursables on the server. */
+  HsaReimbursableResponse as HsaReimbursable,
+  HsaVaultResponse,
   TransactionsResponse,
   BucketTransactionRow,
   BucketTransactionsResponse,

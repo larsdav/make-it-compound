@@ -13,7 +13,7 @@ query rules that keep plans flat at scale.
 
   | DB | Owns |
   |---|---|
-  | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits, coach_connections, coach_invoices, coach_services, coach_onboarding_progress) |
+  | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits, hsa_reimbursables, planning_settings, coach_connections, coach_invoices, coach_services, coach_onboarding_progress) |
   | `compound-ledger` | transactions + holdings + `transaction_monthly_summary` + recurring_streams |
   | `compound-audit` | `audit_log` + `webhook_events` + `email_events` + `email_send_counters` + `coach_nurture_enrollments` (0125 — email-pipeline state for non-user leads) + `coach_reengagement_enrollments` (0135 — applied-but-no-plan coach drip state) + `budget_reallocations` + `failed_webhooks` |
   | `compound-sessions` | coach↔client interaction tables (coach_profiles, session_notes, invitations, messages, etc.) |

@@ -46,6 +46,9 @@ export const accountSchema = z.object({
    *  independent of the AVM auto-valuation link. `.optional()` so an app build
    *  that predates the server field degrades instead of failing to parse. */
   address:               z.string().nullable().optional(),
+  /** Tax bucket (migration 0143) — null = untagged. `.optional()` for the
+   *  same older-build reason as address; lets clients prefill the picker. */
+  taxTreatment:          z.string().nullable().optional(),
 });
 export const accountsResponseSchema = z.object({ accounts: z.array(accountSchema) });
 
@@ -618,6 +621,58 @@ export const goalSchema = z.object({
   projection:      goalProjectionSchema,
 });
 export const goalsResponseSchema = z.object({ goals: z.array(goalSchema) });
+
+// ── HSA vault (migration 0144; Plus-gated) ──────────────────────────────────
+
+export const hsaReimbursableStatusSchema = z.enum(["unreimbursed", "reimbursed"]);
+
+/** One shoebox claim. amountCents is the ELIGIBLE portion. */
+export const hsaReimbursableSchema = z.object({
+  id:            z.string(),
+  transactionId: z.string().nullable(),
+  attachmentId:  z.string().nullable(),
+  amountCents:   z.number(),
+  serviceDate:   z.string(),
+  provider:      z.string().nullable(),
+  status:        hsaReimbursableStatusSchema,
+  reimbursedAt:  z.string().nullable(),
+  notes:         z.string().nullable(),
+  createdAt:     z.string(),
+});
+
+/** GET /api/planning/settings — FIRE plan config (defaults when unsaved). */
+export const planningSettingsResponseSchema = z.object({
+  fireTargetCents:       z.number().nullable(),
+  targetAge:             z.number().nullable(),
+  expectedRealReturnBps: z.number(),
+  swrBps:                z.number(),
+  waterfall: z.object({
+    schemaVersion: z.number(),
+    steps: z.array(z.object({
+      key:               z.string(),
+      label:             z.string(),
+      enabled:           z.boolean(),
+      targetMode:        z.enum(["max", "custom", "none"]),
+      customTargetCents: z.number().nullish(),
+      manualYtdCents:    z.number().nullish(),
+      hsaCoverage:       z.enum(["self", "family"]).nullish(),
+    })),
+  }),
+  birthYear: z.number().nullable(),
+});
+
+/** GET /api/hsa/vault — summary + claims in one shot. */
+export const hsaVaultResponseSchema = z.object({
+  unreimbursedCents: z.number(),
+  unreimbursedCount: z.number(),
+  reimbursedCents:   z.number(),
+  hsaAccounts: z.array(z.object({
+    id:           z.string(),
+    name:         z.string(),
+    balanceCents: z.number(),
+  })),
+  reimbursables: z.array(hsaReimbursableSchema),
+});
 
 export const goalContributionSchema = z.object({
   id:             z.string(),
@@ -2394,6 +2449,9 @@ export type GoalType               = z.infer<typeof goalTypeSchema>;
 export type GoalProjectionResponse = z.infer<typeof goalProjectionSchema>;
 export type GoalResponse           = z.infer<typeof goalSchema>;
 export type GoalsResponse          = z.infer<typeof goalsResponseSchema>;
+export type HsaReimbursableResponse = z.infer<typeof hsaReimbursableSchema>;
+export type HsaVaultResponse        = z.infer<typeof hsaVaultResponseSchema>;
+export type PlanningSettingsResponse = z.infer<typeof planningSettingsResponseSchema>;
 export type GoalContributionResponse = z.infer<typeof goalContributionSchema>;
 export type GoalDetailResponse     = z.infer<typeof goalDetailSchema>;
 export type DebtPayoffStrategy     = z.infer<typeof debtPayoffStrategySchema>;

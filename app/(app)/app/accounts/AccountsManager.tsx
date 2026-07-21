@@ -24,7 +24,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
 import { formatHomeValueAddress } from "@/lib/home-value/provider";
-import { isLiabilityAccount } from "@/schemas/domain/account";
+import { isLiabilityAccount, TAX_TREATMENTS, type TaxTreatment } from "@/schemas/domain/account";
 import {
   type AccountFormConfig,
   type AddKind,
@@ -79,6 +79,9 @@ type Account = {
    *  attribute — independent of the AVM link). Null/absent for non-property or
    *  when no address is on file. */
   address?: string | null;
+  /** Tax bucket (migration 0143) — orthogonal to type/subtype. Null/absent =
+   *  untagged. Drives net-worth tax buckets and the HSA vault. */
+  tax_treatment?: string | null;
 };
 
 type FieldErrors = {
@@ -109,6 +112,18 @@ const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-white/5 r
 const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-ink-750";
 const labelCls = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-1";
 const errCls = "text-xs text-rose-600 mt-1";
+
+// Human labels for the tax_treatment picker (migration 0143). Keyed off the
+// canonical TAX_TREATMENTS tuple so a new value fails typecheck here until
+// it gets a label.
+const TAX_TREATMENT_LABELS: Record<TaxTreatment, string> = {
+  taxable:     "Taxable (brokerage)",
+  traditional: "Pre-tax retirement (401k, Trad IRA)",
+  roth:        "Roth (tax-free growth)",
+  hsa:         "HSA",
+  "529":       "529 education",
+  cash:        "Cash (checking / savings)",
+};
 
 const SUBTYPE_COLOR: Record<string, string> = {
   checking:      "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
@@ -286,6 +301,24 @@ function AccountForm({
           </div>
         </>
       )}
+
+      {/* Tax treatment (migration 0143) — orthogonal to type/subtype (a
+          "money market" can be taxable or sit inside an IRA). Drives the
+          net-worth tax buckets and the HSA vault ('hsa' identifies the
+          account). '' submits as clear-to-untagged (resolveTaxTreatment). */}
+      <div className="sm:col-span-2">
+        <Select
+          id={`${formId}-tax-treatment`}
+          label="Tax treatment"
+          name="tax_treatment"
+          defaultValue={initial?.tax_treatment ?? ""}
+          form={formId}
+          hint="Used by net-worth tax buckets and the HSA vault."
+        >
+          <option value="">Not set</option>
+          {TAX_TREATMENTS.map((t) => <option key={t} value={t}>{TAX_TREATMENT_LABELS[t]}</option>)}
+        </Select>
+      </div>
 
       <div className={showBankFields ? "" : "sm:col-span-2"}>
         <label htmlFor={`${formId}-current-balance`} className={labelCls}>

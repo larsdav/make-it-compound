@@ -107,6 +107,7 @@ import type {
   GettingStartedResponse,
   RoundupResponse,
   ReceiptInboxResponse,
+  HsaVaultResponse,
 } from "@compound/shared";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
@@ -407,9 +408,19 @@ export const api = {
       /** Plain street address for a property/home; persisted only for
        *  type=other/subtype=property, ignored otherwise. */
       address?: string;
+      /** Tax bucket (migration 0143) — one of TAX_TREATMENTS ("taxable" |
+       *  "traditional" | "roth" | "hsa" | "529" | "cash"), or "" to leave
+       *  untagged. Omitted = untouched (matches the server's contract —
+       *  GET /api/accounts does NOT echo this back, so callers that can't
+       *  see the current value should only send it when the user explicitly
+       *  picks one, never a default). Drives the HSA vault + net-worth tax
+       *  buckets. */
+      taxTreatment?: string;
     }) => request<{ id: string }>("/api/accounts", { method: "POST", body: body as Json }),
     /** PATCH — `{ name }` alone is a rename (works on Plaid rows too);
-     *  the full shape edits a manual account. */
+     *  the full shape edits a manual account. `taxTreatment` follows the same
+     *  contract as `create` above ('' clears, omitted leaves untouched) — the
+     *  generic `Json` body already carries it through, no separate param. */
     update: (id: string, body: Json) =>
       request<Json>(`/api/accounts/${id}`, { method: "PATCH", body }),
     /** Delete a manual account AND its transactions (mirrors the web
@@ -1039,6 +1050,50 @@ export const api = {
      *  page (lib/interest/summary.ts). Clients derive sorting / MoM / refi
      *  candidates from the payload. */
     summary: () => request<InterestSummaryResponse>("/api/interest"),
+  },
+
+  /** HSA vault (migration 0144) — the shoebox for qualified medical expenses
+   *  paid out of pocket, tracked as future tax-free reimbursement claims.
+   *  Compound Plus feature end to end (402 `plus_required` on base tier).
+   *  REST-only (no Server Action twin, the receipts rule) — see
+   *  app/api/hsa/vault + app/api/hsa/reimbursables[/[id]] on the server. */
+  hsa: {
+    /** Summary (headline totals + tagged HSA account balances) + the claim
+     *  list in one shot. */
+    vault: () => request<HsaVaultResponse>("/api/hsa/vault"),
+    /** Tag an expense as HSA-reimbursable. Two shapes: `transactionId` set
+     *  rides a settled household EXPENSE (amountCents defaults to the txn
+     *  amount, overridable DOWN to the eligible portion; serviceDate/provider
+     *  default from the transaction); omitted = a manual/cash entry
+     *  (serviceDate required). `attachmentId` is evidence — must be a
+     *  receipt already on the same transaction. Stable codes: `plus_required`
+     *  (402) | `already_tagged` (409) | `bad_transaction` | `bad_amount` |
+     *  `bad_attachment`. */
+    createReimbursable: (input: {
+      transactionId?: string;
+      attachmentId?: string;
+      amountCents: number;
+      serviceDate?: string; // YYYY-MM-DD — required for manual entries
+      provider?: string;
+      notes?: string;
+    }) => request<{ id: string }>("/api/hsa/reimbursables", { method: "POST", body: input as Json }),
+    /** Edit a claim's fields and/or flip its status (unreimbursed ↔
+     *  reimbursed — marking reimbursed stamps `reimbursedAt`, undoing clears
+     *  it). Household members may edit each other's claims (shared household
+     *  resource, goals rule). */
+    updateReimbursable: (
+      id: string,
+      patch: {
+        amountCents?: number;
+        serviceDate?: string;
+        provider?: string | null;
+        notes?: string | null;
+        status?: "unreimbursed" | "reimbursed";
+      },
+    ) => request<{ ok: true }>(`/api/hsa/reimbursables/${id}`, { method: "PATCH", body: patch as Json }),
+    /** Remove a mistaken tag — the transaction + receipt are left untouched. */
+    deleteReimbursable: (id: string) =>
+      request<{ ok: true }>(`/api/hsa/reimbursables/${id}`, { method: "DELETE" }),
   },
 
   taxInputs: {

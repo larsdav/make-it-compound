@@ -45,6 +45,9 @@ const CLIENT_EVENTS = [
   "push_notification_tapped",
   "dashboard_tab_switched",
   "review_prompted",
+  // FIRE plan what-if levers (web + mobile; metadata.lever names the toggle).
+  // The Phase-C scenario-engine go/no-go metric — keep client-emittable.
+  "plan_whatif_used",
 ] as const satisfies readonly CompoundEvent[];
 
 const BodySchema = z.object({

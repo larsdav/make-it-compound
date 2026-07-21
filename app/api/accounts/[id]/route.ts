@@ -19,6 +19,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { encryptHomeValueAddress } from "@/lib/encryption";
+import { TAX_TREATMENTS } from "@/schemas/domain/account";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
@@ -43,6 +44,8 @@ const fullSchema = z.object({
   currentBalance:    z.string().regex(/^-?\d*\.?\d{0,2}$/),
   availableBalance:  z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
   address:           z.string().max(250).optional().default(""),
+  // Tax bucket (0143): '' clears to NULL, omitted leaves the column untouched.
+  taxTreatment:      z.union([z.enum(TAX_TREATMENTS), z.literal("")]).optional(),
 });
 
 // Rename-only shape.
@@ -130,6 +133,9 @@ export async function PATCH(
       currentBalanceCents:   Math.round(parseFloat(input.currentBalance || "0") * 100),
       availableBalanceCents: input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
       addressEncrypted,
+      taxTreatment: input.taxTreatment === undefined
+        ? undefined
+        : (input.taxTreatment === "" ? null : input.taxTreatment),
     });
   } catch (err) {
     log.error("patch_failed", { accountId: rawId, err });

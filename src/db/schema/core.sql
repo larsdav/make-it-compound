@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS profiles (
   pretax_hsa_cents        INTEGER,
   gross_income_cents      INTEGER,
   pretax_source           TEXT,
+  -- Birth YEAR only (migration 0145) — target-age math + catch-up limits on
+  -- /app/plan. Deliberately not a full DOB. Not a KV-profile-cache column.
+  birth_year              INTEGER
+                            CHECK (birth_year IS NULL OR (birth_year >= 1900 AND birth_year <= 2100)),
   coaching_notes          TEXT,
   invited_by              TEXT,
   last_active_at          TEXT,
@@ -715,6 +719,61 @@ CREATE TABLE IF NOT EXISTS receipt_inbox (
 );
 CREATE INDEX IF NOT EXISTS idx_receipt_inbox_user_status
   ON receipt_inbox(user_id, status, created_at DESC);
+
+-- ── hsa_reimbursables (migration 0144) ──────────────────────────────────────
+-- HSA "shoebox": qualified medical expenses paid out of pocket, each a future
+-- tax-free reimbursement claim. transaction_id is cross-DB (compound-ledger,
+-- app-validated, nullable for cash entries); attachment_id is the receipt
+-- evidence (SET NULL on delete — losing the receipt never erases the claim).
+-- amount_cents is the ELIGIBLE portion. One row per transaction. Household
+-- reads via sharedResourceWhere. Contract: specs/financial-planning.md.
+CREATE TABLE IF NOT EXISTS hsa_reimbursables (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id   TEXT,
+  transaction_id TEXT,
+  attachment_id  TEXT REFERENCES transaction_attachments(id) ON DELETE SET NULL,
+  amount_cents   INTEGER NOT NULL CHECK (amount_cents > 0),
+  service_date   TEXT NOT NULL,
+  provider       TEXT,
+  status         TEXT NOT NULL DEFAULT 'unreimbursed'
+                   CHECK (status IN ('unreimbursed','reimbursed')),
+  reimbursed_at  TEXT,
+  notes          TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_hsa_reimb_user_status
+  ON hsa_reimbursables(user_id, status, service_date DESC);
+CREATE INDEX IF NOT EXISTS idx_hsa_reimb_household
+  ON hsa_reimbursables(household_id) WHERE household_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_hsa_reimb_txn
+  ON hsa_reimbursables(transaction_id) WHERE transaction_id IS NOT NULL;
+
+-- ── planning_settings (migration 0145) ──────────────────────────────────────
+-- FIRE plan config, one row per household (goals shared-resource rule: any
+-- member reads and edits via sharedResourceWhere). fire_target_cents NULL =
+-- derived from spend × 25 (never written back). waterfall_json is versioned
+-- display/config JSON (method_data precedent) — the USER's priority order,
+-- never a prescribed one. Contract: specs/financial-planning.md §FIRE plan.
+CREATE TABLE IF NOT EXISTS planning_settings (
+  id                       TEXT PRIMARY KEY,
+  user_id                  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id             TEXT,
+  fire_target_cents        INTEGER CHECK (fire_target_cents IS NULL OR fire_target_cents > 0),
+  target_age               INTEGER CHECK (target_age IS NULL OR (target_age >= 25 AND target_age <= 100)),
+  expected_real_return_bps INTEGER NOT NULL DEFAULT 500
+                             CHECK (expected_real_return_bps >= 0 AND expected_real_return_bps <= 1500),
+  swr_bps                  INTEGER NOT NULL DEFAULT 400
+                             CHECK (swr_bps >= 200 AND swr_bps <= 600),
+  waterfall_json           TEXT,
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_planning_settings_user
+  ON planning_settings(user_id);
+CREATE INDEX IF NOT EXISTS idx_planning_settings_household
+  ON planning_settings(household_id) WHERE household_id IS NOT NULL;
 
 -- ── plaid_items ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS plaid_items (

@@ -13,6 +13,7 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { getWealthBuildingTotals } from "@/lib/wealth-building";
+import { isPlusTier } from "@/lib/billing/tier";
 import { getDashboardCashflowAgg, getDashboardPrevAgg, getDashboardChannelAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
@@ -254,6 +255,10 @@ export default async function AppDashboard({
   const coachConnectionRowP = env.DB_CORE.prepare(
     "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
   ).bind(userId).first<{ id: string }>().catch(() => null);
+
+  // Gates the compact "FIRE Plan" nudge card below the fold — fails closed
+  // (card just doesn't render) rather than blocking/erroring the dashboard.
+  const isPlusP = isPlusTier(userId, env).catch(() => false);
 
   const coachNudgeDismissedP = env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`).catch(() => null);
 
@@ -780,6 +785,7 @@ export default async function AppDashboard({
           hasCategoryRuleRowP={hasCategoryRuleRowP}
           getStartedRowP={getStartedRowP}
           dismissedHintsP={dismissedHintsP}
+          isPlusP={isPlusP}
         />
       </Suspense>
     </PageShell>

@@ -58,7 +58,8 @@ const COACH_FEATURE_GROUPS: { label: string; items: string[] }[] = [
 
 // Everything in the entry tier. The Plus-only surfaces (Ask AI, AI receipt
 // scanning, investing projections, precision bank-powered bill tracking,
-// automatic home valuation, tax export) live in PLUS_EXTRAS — keep this split in sync with the server
+// automatic home valuation, tax export, HSA vault, FIRE plan) live in
+// PLUS_EXTRAS — keep this split in sync with the server
 // gate (lib/billing/tier.ts). Monthly report PDFs and the pattern-based
 // subscription detector are BASE.
 const BASE_FEATURE_GROUPS: { label: string; items: string[] }[] = [
@@ -96,6 +97,8 @@ const PLUS_EXTRAS = [
   "Ask Compound — AI answers about your spending, budgets, and goals",
   "AI receipt scanning — reads the merchant, total, and line items to suggest categories or a split",
   "Investment & retirement projections",
+  "FIRE plan — your work-optional date from live numbers, a contribution priority tracker, and instant what-if levers",
+  "HSA vault — track out-of-pocket medical expenses with receipt evidence and a one-click reimbursement packet",
   "Precision bill tracking — exact due dates and amounts straight from your bank",
   "Automatic home value tracking, refreshed monthly",
   "Year-end tax summary export for your accountant",

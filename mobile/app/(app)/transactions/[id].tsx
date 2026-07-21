@@ -23,6 +23,7 @@ import { queryClient } from "@/lib/queryClient";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
 import { sharePdf } from "@/lib/share-pdf";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
@@ -195,6 +196,8 @@ export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
+  const { planTier } = useCurrentUser();
+  const isPlus = planTier === "plus";
   const [pickerOpen, setPickerOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -543,6 +546,52 @@ export default function TransactionDetailScreen() {
     }
   };
 
+  // ── HSA vault (migration 0144, Compound Plus) ───────────────────────────
+  // Tag a settled expense as an HSA-reimbursable claim. Shares the
+  // queryKeys.hsaVault cache with the dedicated vault screen so tagging/
+  // removing here refreshes both. The query is enabled even before we know
+  // whether this transaction qualifies (pending/isPlus gate the RENDER, not
+  // the fetch) — one vault fetch per detail visit, same cost as the web
+  // page's server read.
+  const [hsaFormOpen, setHsaFormOpen] = useState(false);
+  const [hsaAmountCents, setHsaAmountCents] = useState<number | null>(null);
+  const [hsaNote, setHsaNote] = useState("");
+  const [hsaRemoveConfirm, setHsaRemoveConfirm] = useState(false);
+
+  const hsaVaultQuery = useQuery({
+    queryKey: queryKeys.hsaVault,
+    queryFn: api.hsa.vault,
+    enabled: isPlus,
+    staleTime: 60 * 1000,
+  });
+
+  const tagHsa = useMutation({
+    mutationFn: () =>
+      api.hsa.createReimbursable({
+        transactionId: id,
+        attachmentId: attachmentList[0]?.id,
+        amountCents: hsaAmountCents ?? 0,
+        notes: hsaNote.trim() || undefined,
+      }),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Added to your HSA vault", variant: "success" });
+      setHsaFormOpen(false);
+      setHsaNote("");
+      void queryClient.invalidateQueries({ queryKey: queryKeys.hsaVault });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const removeHsaClaim = useMutation({
+    mutationFn: (claimId: string) => api.hsa.deleteReimbursable(claimId),
+    onSuccess: () => {
+      toast.show({ message: "Removed from your HSA vault", variant: "success" });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.hsaVault });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
   if (txnQuery.isLoading) {
     return (
       <Screen>
@@ -568,6 +617,12 @@ export default function TransactionDetailScreen() {
   const category = t.categoryId ? catById.get(t.categoryId) : undefined;
   const account = (accountsQuery.data?.accounts ?? []).find((a) => a.id === t.accountId);
   const hasSplits = (t.splits?.length ?? 0) > 0;
+  // HSA vault section gate — a settled expense only (never income, never a
+  // still-pending charge you can't yet claim against). Mirrors web's
+  // HsaClaimCard `isSettledExpense` check.
+  const isSettledExpense = t.amountCents > 0 && !t.pending;
+  const showHsaSection = isPlus && isSettledExpense;
+  const hsaClaim = hsaVaultQuery.data?.reimbursables.find((r) => r.transactionId === t.id) ?? null;
   // Plaid Enrich's cleaned merchant name wins for display when present; the
   // raw bank descriptor (`t.name`) still shows below it when it differs.
   const displayName = t.merchantNameNormalized ?? t.merchantName ?? t.name;
@@ -1248,6 +1303,108 @@ export default function TransactionDetailScreen() {
           </Card>
         ) : null}
 
+        {/* HSA vault (migration 0144, Compound Plus) — tag this settled
+            expense as an HSA-reimbursable claim. Hidden entirely on base
+            tier and for non-qualifying transactions (income, still-pending,
+            or already amount_cents <= 0). Mirrors web's HsaClaimCard. */}
+        {showHsaSection ? (
+          <Card style={{ marginBottom: 12 }}>
+            <View className="mb-1 flex-row items-center justify-between gap-3">
+              <Text className="font-sans text-sm font-semibold text-foreground">HSA vault</Text>
+              {hsaClaim ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="View HSA vault"
+                  onPress={() => router.push("/(app)/hsa")}
+                  hitSlop={8}
+                >
+                  <Text className="font-sans text-xs font-semibold text-primary">View vault →</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {hsaClaim ? (
+              <View className="flex-row items-center justify-between gap-3">
+                <Text className="flex-1 font-sans text-sm text-foreground">
+                  In HSA vault — <Text className="font-semibold">{formatCurrency(hsaClaim.amountCents)}</Text>{" "}
+                  <Text className="text-muted-foreground">
+                    · {hsaClaim.status === "reimbursed" ? "Reimbursed" : "Unreimbursed"}
+                  </Text>
+                </Text>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={removeHsaClaim.isPending}
+                  onPress={() => setHsaRemoveConfirm(true)}
+                >
+                  Remove
+                </Button>
+              </View>
+            ) : hsaFormOpen ? (
+              <View className="gap-3">
+                <Text className="font-sans text-xs text-muted-foreground">
+                  Tag this expense as HSA-reimbursable so it shows up in your vault as a tax-free
+                  withdrawal you can claim later.
+                </Text>
+                <CurrencyInput
+                  label="Eligible amount"
+                  valueCents={hsaAmountCents}
+                  onChangeCents={setHsaAmountCents}
+                  hint={`Up to ${formatCurrency(t.amountCents)} — lower it if only part of this charge was HSA-eligible.`}
+                />
+                <Input
+                  label="Note (optional)"
+                  value={hsaNote}
+                  onChangeText={setHsaNote}
+                  maxLength={500}
+                  placeholder="e.g. Dependent's dentist visit"
+                />
+                {hsaAmountCents !== null && hsaAmountCents > t.amountCents ? (
+                  <Text className="font-sans text-xs text-danger">
+                    The eligible amount can&apos;t exceed the transaction amount.
+                  </Text>
+                ) : null}
+                <View className="flex-row justify-end gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={tagHsa.isPending}
+                    onPress={() => setHsaFormOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={tagHsa.isPending}
+                    disabled={hsaAmountCents === null || hsaAmountCents <= 0 || hsaAmountCents > t.amountCents}
+                    onPress={() => tagHsa.mutate()}
+                  >
+                    Add to vault
+                  </Button>
+                </View>
+              </View>
+            ) : (
+              <View className="flex-row items-center justify-between gap-3">
+                <Text className="flex-1 font-sans text-xs text-muted-foreground">
+                  Track this expense as an HSA-reimbursable claim you can withdraw tax-free later.
+                </Text>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    setHsaAmountCents(t.amountCents);
+                    setHsaNote("");
+                    setHsaFormOpen(true);
+                  }}
+                >
+                  Add to HSA vault
+                </Button>
+              </View>
+            )}
+          </Card>
+        ) : null}
+
         {/* Budget impact — hidden for one-offs, which don't count against the
             category envelope. */}
         {budgetPct !== null && category && isCurrentMonth && !t.excludedFromRate ? (
@@ -1341,6 +1498,24 @@ export default function TransactionDetailScreen() {
             onPress: () => {
               setConfirmDelete(false);
               remove.mutate();
+            },
+          },
+        ]}
+      />
+
+      {/* Remove HSA claim — the transaction + receipt are untouched, only the
+          vault tag is removed. */}
+      <ActionSheet
+        isOpen={hsaRemoveConfirm}
+        onClose={() => setHsaRemoveConfirm(false)}
+        title="Remove this expense from your HSA vault? The transaction and any receipt are left untouched."
+        actions={[
+          {
+            label: "Remove",
+            variant: "danger",
+            onPress: () => {
+              setHsaRemoveConfirm(false);
+              if (hsaClaim) removeHsaClaim.mutate(hsaClaim.id);
             },
           },
         ]}

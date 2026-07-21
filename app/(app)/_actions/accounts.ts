@@ -12,6 +12,7 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { encryptHomeValueAddress } from "@/lib/encryption";
 import { uuid as uuidSchema } from "@/schemas/primitives";
+import { TAX_TREATMENTS } from "@/schemas/domain/account";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import {
@@ -65,6 +66,9 @@ export type AccountInput = {
    *  encrypted; ignored for non-property accounts. Editable independent of the
    *  AVM auto-valuation link / Plus tier. */
   address?: string;
+  /** Tax bucket (migration 0143): '' = untagged (stored NULL). Omitted key =
+   *  leave the stored value untouched (forms without the picker). */
+  tax_treatment?: string;
 };
 
 // The locked "Add account" forms for non-bank kinds (loan/vehicle/other/
@@ -81,7 +85,16 @@ const accountSchema = z.object({
   current_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
   available_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
   address: z.string().max(250).optional().default(""),
+  // Distinguish "picker sent empty" ('' → clear to NULL) from "form has no
+  // picker" (undefined → leave untouched) — the dbUpdateAccount touch rule.
+  tax_treatment: z.union([z.enum(TAX_TREATMENTS), z.literal("")]).optional(),
 });
+
+/** '' → clear (NULL); undefined → leave the column untouched. */
+function resolveTaxTreatment(v: string | undefined): string | null | undefined {
+  if (v === undefined) return undefined;
+  return v === "" ? null : v;
+}
 
 /**
  * Resolve the `addressEncrypted` value to pass to the mutation helpers for a
@@ -117,6 +130,7 @@ export async function createAccount(input: AccountInput) {
       currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
       availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
       addressEncrypted:     resolveAddressEncrypted(data.type, data.subtype, data.address),
+      taxTreatment:         resolveTaxTreatment(data.tax_treatment),
     });
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -193,6 +207,7 @@ export async function updateAccount(id: string, input: AccountInput) {
       currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
       availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
       addressEncrypted:     resolveAddressEncrypted(data.type, data.subtype, data.address),
+      taxTreatment:         resolveTaxTreatment(data.tax_treatment),
     });
   } catch (err) {
     return { error: toUserMessage(err) };

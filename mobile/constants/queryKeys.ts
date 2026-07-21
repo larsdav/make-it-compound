@@ -37,6 +37,10 @@ export const queryKeys = {
   /** GET /api/receipts/inbox — capture-first receipts awaiting a
    *  user-confirmed transaction match (migration 0139). */
   receiptInbox: ["receipt-inbox"] as const,
+  /** GET /api/hsa/vault — the HSA shoebox summary + claims (migration 0144,
+   *  Compound Plus). Shared by the vault screen and the transaction-detail
+   *  HSA tag section so one invalidation refreshes both. */
+  hsaVault: ["hsa-vault"] as const,
   goals: {
     all: ["goals"] as const,
     detail: (id: string) => ["goals", id] as const,

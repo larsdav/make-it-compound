@@ -167,6 +167,7 @@ export default function SettingsScreen() {
           <SettingsRow label="Pay Schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
           <SettingsRow label="Tax Summary" onPress={() => router.push("/(app)/taxes")} />
           <SettingsRow label="Interest Paid" onPress={() => router.push("/(app)/interest")} />
+          <SettingsRow label="HSA Vault" onPress={() => router.push("/(app)/hsa")} />
           <SettingsRow label="Compound Calculator" onPress={() => router.push("/(app)/calculator")} />
         </SettingsSection>
 

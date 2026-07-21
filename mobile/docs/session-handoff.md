@@ -1,5 +1,34 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-21 — HSA vault: mobile parity SHIPPED. FIRE plan screen:
+> deferred (the one remaining web-only surface from this feature pair).**
+> Web shipped `/app/hsa` and `/app/plan` (both Compound Plus). Mobile now
+> has full HSA-vault parity, all pure JS → ships via EAS Update, no native
+> build: vault screen (`app/(app)/hsa.tsx`, Settings → Money row next to
+> Tax Summary; `ask.tsx`-style `planTier` gate → `PlusUpsellCard`),
+> `HsaVaultSkeleton`, the tag/remove section on transaction detail (Plus +
+> settled expense only, first attachment rides as evidence), the account
+> tax-treatment chip picker, the `hsa` api namespace + `hsaVault` query
+> key, and the new stable codes in `messages.ts` (`already_tagged`,
+> `bad_transaction`, `bad_amount`, `bad_attachment`). Verified: mobile tsc
+> clean, vitest 182/182, expo export ok. PDF reimbursement packet stays
+> WEB-ONLY on purpose (authenticated binary — the tax-zip precedent);
+> screen footnote points to web. Analytics are server-emitted by the REST
+> routes — do NOT add client-side hsa events (double-count).
+> Small follow-up: `GET /api/accounts` now returns `taxTreatment`
+> (additive-optional) — the edit form currently starts the picker blank
+> and only sends when touched (never clears silently); wire prefill from
+> the field next time accounts.tsx is open.
+> **FIRE plan deferral rationale:** the what-if panel is the go/no-go
+> instrument for the Phase-C scenario engine (specs/financial-planning.md
+> §What-if) — build the mobile plan screen ONCE after that decision. When
+> picking it up: v1 = READ-ONLY summary (FI date, target progress,
+> waterfall bars — needs a small new `/api/planning/summary` endpoint
+> assembling what web's page.tsx composes server-side); editors stay web;
+> `simulateTrajectory` is pure TS — lift it into `packages/shared`, don't
+> re-implement. `plan_whatif_used` is already allowlisted on
+> `POST /api/analytics/event` for when it lands.
+
 > **2026-07-15 — iOS build 64 archived locally + submitted to TestFlight**
 > (the first camera-capable binary — satisfies the ≥ 64 in-app camera gate
 > below). Pre-archive fixes: `ios/Compound/Info.plist` had the generic Expo

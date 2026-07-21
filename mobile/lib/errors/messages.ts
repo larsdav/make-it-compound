@@ -84,6 +84,11 @@ export const CODE_MESSAGES: Record<string, string> = {
   too_many_pending:     "You can share your budget with one partner at a time. Remove a pending invitation before sending another.",
   household_full:       "This household is full, so a new invite can't be sent or accepted.",
   already_in_household: "You're already sharing a budget. You can only be in one household at a time.",
+  // HSA vault (migration 0144 — stable slugs from /api/hsa/reimbursables)
+  already_tagged:  "This transaction is already in the HSA vault.",
+  bad_transaction: "That transaction can't hold an HSA claim.",
+  bad_amount:      "The eligible amount can't exceed the transaction amount.",
+  bad_attachment:  "That attachment doesn't belong to this transaction.",
 };
 
 /**

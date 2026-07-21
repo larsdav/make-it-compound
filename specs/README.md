@@ -93,6 +93,7 @@ Each domain spec uses this skeleton:
 | [transactions-and-categorization.md](transactions-and-categorization.md) | Transactions, splits, category rules, kind vs flow_role, auto-categorization |
 | [budgets-goals-debts.md](budgets-goals-debts.md) | Budgets, expected income, cover/reallocate, goals, debts, net worth |
 | [home-value-integration.md](home-value-integration.md) | Home-value (AVM) property valuation, provider abstraction, refresh cron, Plus gating |
+| [financial-planning.md](financial-planning.md) | Account tax buckets, HSA vault (reimbursables + evidence packet), FIRE plan (/app/plan), waterfall, what-if levers |
 | [budget-methods.md](budget-methods.md) | First-class budget methods, Plan Ahead setup flow, coach three-bucket surfaces |
 | [ai-features.md](ai-features.md) | The wired AI surfaces, models, caching, fallbacks, Vectorize isolation |
 | [notifications-and-realtime.md](notifications-and-realtime.md) | In-app + email + push, NotificationHub DO, WebSocket invalidation |

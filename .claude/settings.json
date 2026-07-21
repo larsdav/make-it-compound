@@ -371,13 +371,30 @@
       "Bash(curl -s -X GET https://api.cloudflare.com/client/v4/zones/e16a37e1a578642d2fcb9ff76ba07738/rulesets/d2fd8881a1d64d21a081d02f4ae991e7 -H 'Authorization: Bearer cfut_YwTppgjhUX2dp1Bz3loDrmhVQRuW3FBbvklFydKsff24254f' -H 'Content-Type: application/json')",
       "Bash(curl -s -X PATCH https://api.cloudflare.com/client/v4/zones/e16a37e1a578642d2fcb9ff76ba07738/rulesets/d2fd8881a1d64d21a081d02f4ae991e7/rules/5e75d509e6ed4f27bfcd7df07d6bedbc -H 'Authorization: Bearer cfut_YwTppgjhUX2dp1Bz3loDrmhVQRuW3FBbvklFydKsff24254f' -H 'Content-Type: application/json' --data @/tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/9f2378ee-10f4-4dca-9946-d2587a1923a1/scratchpad/waf-patch.json)",
       "Skill(artifact-design)",
-      "Skill(artifact-design:*)"
+      "Skill(artifact-design:*)",
+      "Bash(sed -n '1,60p' /run/media/merlinsstaff/F/make-it-compound/app/api/attachments/[attachmentId]/extract/route.ts)",
+      "Bash(sed -n '105,125p' /run/media/merlinsstaff/F/make-it-compound/app/api/attachments/[attachmentId]/route.ts; grep -n \"interface AuditEntry\" -A 12 /run/media/merlinsstaff/F/make-it-compound/lib/audit.ts)",
+      "Bash(sed -n '118,170p' /run/media/merlinsstaff/F/make-it-compound/app/api/accounts/route.ts; echo ====; sed -n '95,140p' /run/media/merlinsstaff/F/make-it-compound/app/api/accounts/[id]/route.ts)",
+      "Bash(tee /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/5e7d72bc-db62-4471-982a-5db70c06cbf2/scratchpad/tsc-out.txt)",
+      "Bash(tee /tmp/tsc_output.txt)",
+      "Bash(gzip -c .open-next/server-functions/default/handler.mjs)",
+      "Bash(awk 'length > max { max = length } END { print \"longest line:\", max }' .open-next/server-functions/default/handler.mjs)",
+      "Bash(grep -vE '^\\\\s*$')",
+      "Bash(rm -rf .open-next .next tsconfig.tsbuildinfo *.tsbuildinfo 2>/dev/null; npm run deploy 2>&1 | tail -25)",
+      "Bash(curl -s -o /dev/null -w 'prod https://makeitcompound.com -> %{http_code}\\\\n' https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w 'dev  https://dev.makeitcompound.com -> %{http_code}\\\\n' https://dev.makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w 'prod UA-browser -> %{http_code}\\\\n' -A 'Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com)",
+      "Bash(curl -sI https://makeitcompound.com)",
+      "Bash(grep -n 'Warnings about `duplicate-case`' CLAUDE.md)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",
       "/run/media/merlinsstaff/F/make-it-compound",
       "/home/merlinsstaff",
-      "/run/media/merlinsstaff/F/make-it-compound/app/api/transactions/[id]/attachments"
+      "/run/media/merlinsstaff/F/make-it-compound/app/api/transactions/[id]/attachments",
+      "/run/media/merlinsstaff/F/make-it-compound/app/api/attachments/[attachmentId]/extract",
+      "/run/media/merlinsstaff/F/make-it-compound/app/api/attachments/[attachmentId]",
+      "/run/media/merlinsstaff/F/make-it-compound/app/api/accounts/[id]"
     ]
   }
 }

@@ -10,6 +10,7 @@ import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-co
 import { resolveTransactionMapping, listAssignableBuckets } from "@/lib/budget-methods/mapping";
 import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import { findHsaReimbursableByTransaction } from "@/lib/hsa/vault";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import TransactionDetailClient, { type MethodProps, type BudgetImpact } from "./TransactionDetailClient";
@@ -42,15 +43,25 @@ export default async function TransactionDetailPage({
   const detail = await getTransactionDetail(env, user.id, id);
   if (!detail) notFound();
 
+  // Only a settled expense (money actually left the account) can hold an HSA
+  // claim — mirrors getTaggableTransaction's own gate. Skip the lookup
+  // entirely otherwise instead of paying a query nothing will use.
+  const isSettledExpense = detail.amountCents > 0 && !detail.pending;
+
   // Household read scope (categories picker) and method-page framing both
   // depend only on the caller's id — resolve them concurrently, mirroring
   // the list page's fan-out (app/(app)/app/transactions/page.tsx ~208-225).
-  const [scope, methodCtx, isPlus] = await Promise.all([
+  const [scope, methodCtx, isPlus, hsaClaim] = await Promise.all([
     getHouseholdReadScope(user.id, env),
     getMethodPageContext(env, user.id),
     // Receipt AI extraction is Plus-gated (2026-07-15) — the attachments
     // card tailors its copy/scan affordances to the tier.
     import("@/lib/billing/tier").then(({ isPlusTier }) => isPlusTier(user.id, env)).catch(() => false),
+    // HSA vault claim on this transaction, if any (2026-07-21) — best-effort,
+    // never fails the page.
+    isSettledExpense
+      ? findHsaReimbursableByTransaction(user.id, env, id).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Categories for the editor — active-only OFFERING list (the current
@@ -137,6 +148,7 @@ export default async function TransactionDetailPage({
         methodProps={methodProps}
         budgetImpact={budgetImpact}
         isPlus={isPlus}
+        hsaClaim={hsaClaim}
       />
     </PageShell>
   );

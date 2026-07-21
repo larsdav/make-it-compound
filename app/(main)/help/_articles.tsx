@@ -383,9 +383,10 @@ export const ARTICLES: HelpArticle[] = [
           Two billing cycles — monthly or annual — across two tiers, Base and
           Compound Plus. Annual saves roughly 17% per month versus paying
           monthly. Plus adds the advanced tools (Ask Compound AI, investment
-          analysis, precision bank-powered bill tracking, tax export, and
-          automatic home valuation); core budgeting, accounts, pattern-based
-          subscription detection, and monthly reports are included on Base.
+          analysis, the FIRE plan, the HSA vault, precision bank-powered bill
+          tracking, tax export, and automatic home valuation); core budgeting,
+          accounts, pattern-based subscription detection, and monthly reports
+          are included on Base.
         </p>
         <h3>Managing Your Subscription</h3>
         <p>

@@ -248,6 +248,67 @@ export function renderTransactionsMonthlyHtml(input: TransactionsMonthlyPdfInput
   );
 }
 
+// ─── HSA reimbursement packet ────────────────────────────────────────────────
+
+export interface HsaPacketPdfInput {
+  generatedDate:     string;   // e.g. "Jul 21, 2026"
+  unreimbursedCents: number;
+  unreimbursedCount: number;
+  reimbursedCents:   number;
+  claims: Array<{
+    serviceDate:  string;
+    provider:     string;      // "—" when unknown
+    amountCents:  number;
+    status:       string;      // "Unreimbursed" | "Reimbursed <date>"
+    hasReceipt:   boolean;
+    notes:        string;      // "" when none
+  }>;
+}
+
+/** The HSA vault evidence index — the claim ledger a reimbursement is
+ *  defended with. Receipt files themselves stay in the app (auth-gated);
+ *  this PDF records which claims are receipt-backed. */
+export function renderHsaPacketHtml(input: HsaPacketPdfInput): string {
+  const rows = input.claims.map((c) => `<tr>
+      <td>${escapeHtml(c.serviceDate)}</td>
+      <td>${escapeHtml(c.provider)}</td>
+      <td class="right">${fmtCents(c.amountCents, 2)}</td>
+      <td>${escapeHtml(c.status)}</td>
+      <td>${c.hasReceipt ? "Yes" : "No"}</td>
+      <td>${escapeHtml(c.notes)}</td>
+    </tr>`).join("");
+
+  const body = `
+    <div class="band">
+      <div class="right">${escapeHtml(input.generatedDate)}</div>
+      <div class="eyebrow">${copy.brandName.toUpperCase()} · HSA REIMBURSEMENT PACKET</div>
+      <h1>Qualified medical expenses paid out of pocket</h1>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Reimbursable today</div><div class="value">${fmtCents(input.unreimbursedCents)}</div></div>
+      <div class="stat"><div class="label">Open claims</div><div class="value">${input.unreimbursedCount}</div></div>
+      <div class="stat"><div class="label">Reimbursed to date</div><div class="value">${fmtCents(input.reimbursedCents)}</div></div>
+    </div>
+    <h2>Claims</h2>
+    <table>
+      <thead><tr>
+        <th>Service date</th><th>Provider</th><th class="right">Amount</th>
+        <th>Status</th><th>Receipt</th><th>Notes</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="muted">No claims recorded.</td></tr>`}</tbody>
+    </table>
+    <p class="muted">Amounts are the HSA-eligible portion of each expense as recorded by the
+    account holder. Receipt images are stored with the corresponding transactions in
+    ${escapeHtml(copy.brandName)}. This document is a record-keeping aid, not tax advice.</p>
+  `;
+
+  return page(
+    "HSA Reimbursement Packet",
+    body,
+    `${copy.brandName} · ${copy.tagline} · makeitcompound.com`,
+  );
+}
+
 // ─── Coach client snapshot ───────────────────────────────────────────────────
 
 export interface ClientSnapshotPdfInput {

@@ -27,6 +27,13 @@ export interface AccountData {
    * rename); `null` = clear it; string = set the ciphertext.
    */
   addressEncrypted?: string | null;
+  /**
+   * Tax bucket (migration 0143, validated against TAX_TREATMENTS in the
+   * caller). Same touch rule as addressEncrypted: `undefined` = leave the
+   * column alone; `null` = clear to untagged; string = set. Never defaulted
+   * here — a wrong bucket silently mis-projects FIRE math for years.
+   */
+  taxTreatment?: string | null;
 }
 
 /**
@@ -43,8 +50,8 @@ export async function dbCreateAccount(
       `INSERT INTO accounts
          (id, user_id, name, institution_name, mask, type, subtype,
           current_balance_cents, available_balance_cents,
-          home_value_address_encrypted, is_manual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          home_value_address_encrypted, tax_treatment, is_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     )
     .bind(
       id,
@@ -57,6 +64,7 @@ export async function dbCreateAccount(
       data.currentBalanceCents,
       data.availableBalanceCents,
       data.addressEncrypted ?? null,
+      data.taxTreatment ?? null,
     )
     .run();
   return id;
@@ -95,8 +103,10 @@ export async function dbUpdateAccount(
   data: AccountData,
 ): Promise<number> {
   // Only touch the address column when the caller explicitly provides one
-  // (property edits) — a generic non-property update must not wipe it.
+  // (property edits) — a generic non-property update must not wipe it. Same
+  // rule for tax_treatment (only the picker sends it).
   const setAddress = data.addressEncrypted !== undefined;
+  const setTax     = data.taxTreatment !== undefined;
   const res = await db
     .prepare(
       `UPDATE accounts SET
@@ -107,7 +117,8 @@ export async function dbUpdateAccount(
          subtype                 = ?,
          current_balance_cents   = ?,
          available_balance_cents = ?,${setAddress ? `
-         home_value_address_encrypted = ?,` : ""}
+         home_value_address_encrypted = ?,` : ""}${setTax ? `
+         tax_treatment           = ?,` : ""}
          updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE id = ? AND user_id = ?`,
     )
@@ -120,6 +131,7 @@ export async function dbUpdateAccount(
       data.currentBalanceCents,
       data.availableBalanceCents,
       ...(setAddress ? [data.addressEncrypted ?? null] : []),
+      ...(setTax ? [data.taxTreatment ?? null] : []),
       id,
       userId,
     )

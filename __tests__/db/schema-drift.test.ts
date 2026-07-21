@@ -153,6 +153,10 @@ const ALLOWED_DRIFT = new Set<string>([
   "compound-core:accounts:col:home_value_is_manual_override",
   "compound-core:accounts:col:home_value_last_synced_at",
   "compound-core:accounts:idx:idx_accounts_home_value_autosync",
+  // accounts.tax_treatment (migration 0143) — same 0082 SELECT-* constraint
+  // as the home_value_* columns above; see the note in 0143.
+  "compound-core:accounts:col:tax_treatment",
+  "compound-core:accounts:idx:idx_accounts_tax_treatment",
 ]);
 
 /** Objects present after replaying migrations but missing from the base

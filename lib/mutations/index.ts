@@ -95,6 +95,14 @@ export {
 export { dbCreateDebt } from "./debts";
 
 export {
+  dbCreateHsaReimbursable,
+  dbUpdateHsaReimbursable,
+  dbSetHsaReimbursableStatus,
+  dbDeleteHsaReimbursable,
+} from "./hsa";
+export type { HsaReimbursableRow } from "./hsa";
+
+export {
   dbUpsertNetWorthSnapshot,
 } from "./net-worth";
 
