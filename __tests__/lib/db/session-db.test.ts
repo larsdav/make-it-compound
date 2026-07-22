@@ -5,6 +5,14 @@ describe("isTransientD1Error", () => {
   it("matches the documented transient D1 infrastructure errors", () => {
     expect(isTransientD1Error(new Error("D1_ERROR: Network connection lost."))).toBe(true);
     expect(isTransientD1Error(new Error("storage caused object to be reset"))).toBe(true);
+    // The longer prod variant of the DO-reset error (seen 2026-07-22) — the
+    // old "storage caused…" pattern missed it because of the interposed
+    // "operation exceeded timeout which" clause.
+    expect(
+      isTransientD1Error(
+        new Error("D1_ERROR: D1 DB storage operation exceeded timeout which caused object to be reset."),
+      ),
+    ).toBe(true);
     expect(
       isTransientD1Error(new Error("reset because its code was updated")),
     ).toBe(true);

@@ -18,7 +18,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { processNextExport } from "@/lib/lifecycle/data-export";
-import { unauthorized, serverError } from "@/lib/api-error";
+import { apiError, unauthorized, serverError } from "@/lib/api-error";
+import { isTransientD1Error } from "@/lib/db/session-db";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.jobs.process-exports" });
@@ -42,6 +43,18 @@ export async function POST(req: NextRequest) {
     const result = await processNextExport(max);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
+    // A transient D1 backend blip (e.g. "…exceeded timeout which caused object
+    // to be reset") is self-healing here: the claim is a guarded CAS, an
+    // orphaned 'processing' row is requeued by resetStaleExports, and the cron
+    // re-drains every 5 minutes. Log it at warn (tail only, not Sentry) so it
+    // doesn't page as an Issue; real failures stay at error. Mirrors
+    // checkBudgetThresholds / detectSpendingAnomalies.
+    if (isTransientD1Error(err)) {
+      log.warn("process_exports_transient", { err });
+      // 503 + code "transient" tells the consumer-cron caller to log its
+      // side at warn too instead of raising a second Sentry Issue.
+      return apiError(503, "Transient D1 error — retried on next drain", { code: "transient" });
+    }
     log.error("process_exports_failed", { err });
     return serverError("Worker failed");
   }

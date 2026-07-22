@@ -14,6 +14,7 @@ import { auditAction } from "@/lib/audit";
 import type { DataExport, DataExportFormat } from "@/lib/types/db";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { requirePrivateR2, type R2SplitEnv } from "@/lib/r2-private";
+import { isTransientD1Error } from "@/lib/db/session-db";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lifecycle.data-export" });
@@ -466,7 +467,13 @@ async function resetStaleExports(): Promise<number> {
       .all<{ id: string; user_id: string; format: DataExportFormat; attempts: number }>();
     stale = res.results ?? [];
   } catch (err) {
-    log.error("stale_exports_query_failed", { err });
+    // Transient D1 blip → warn (tail only): the sweep re-runs at the top of
+    // every drain, so a missed pass self-heals on the next cron tick.
+    if (isTransientD1Error(err)) {
+      log.warn("stale_exports_query_transient", { err });
+    } else {
+      log.error("stale_exports_query_failed", { err });
+    }
     return 0;
   }
   if (stale.length === 0) return 0;
@@ -486,7 +493,13 @@ async function resetStaleExports(): Promise<number> {
         .run();
       reset++;
     } catch (err) {
-      log.error("stale_export_reset_failed", { err, exportId: row.id });
+      // Same self-healing rationale as the query above — the row stays
+      // 'processing' and the next drain's sweep retries the reset.
+      if (isTransientD1Error(err)) {
+        log.warn("stale_export_reset_transient", { err, exportId: row.id });
+      } else {
+        log.error("stale_export_reset_failed", { err, exportId: row.id });
+      }
       continue;
     }
 

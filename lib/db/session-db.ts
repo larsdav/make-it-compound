@@ -21,8 +21,14 @@ export type Bookmark = string | null;
  * committed:
  *
  *   - "Network connection lost"      — the Worker↔D1 connection dropped mid-call
- *   - "storage caused object to be reset" / "reset because its code was updated"
- *                                      — the backing DO was recycled
+ *   - "caused object to be reset" / "reset because its code was updated"
+ *                                      — the backing DO was recycled. Matched on
+ *                                      the suffix because D1 emits (at least) two
+ *                                      variants: "storage caused object to be
+ *                                      reset" and "D1 DB storage operation
+ *                                      exceeded timeout which caused object to be
+ *                                      reset" (seen in prod 2026-07-22; the old
+ *                                      "storage caused…" pattern missed it)
  *   - "Cannot resolve" / "internal error" — generic transient backend failure
  *   - "overloaded" / "requests queued for too long" — D1 shed the request under
  *                                      backpressure; it was rejected from the
@@ -35,7 +41,7 @@ export type Bookmark = string | null;
  */
 const TRANSIENT_D1_PATTERNS = [
   "network connection lost",
-  "storage caused object to be reset",
+  "caused object to be reset",
   "reset because its code was updated",
   "cannot resolve d1",
   "d1_error: internal error",

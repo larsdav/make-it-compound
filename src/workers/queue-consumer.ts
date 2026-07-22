@@ -646,7 +646,14 @@ const consumerWorker = {
             headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
           });
           if (!res.ok) {
-            log.error("process_exports_failed", { status: res.status, body: await res.text() });
+            const body = await res.text();
+            // The route answers 503 code "transient" for a self-healing D1
+            // blip (the drain re-runs in 5 min) — warn, don't page Sentry.
+            if (res.status === 503 && body.includes('"transient"')) {
+              log.warn("process_exports_transient", { status: res.status, body });
+            } else {
+              log.error("process_exports_failed", { status: res.status, body });
+            }
           }
         })()));
         return;
