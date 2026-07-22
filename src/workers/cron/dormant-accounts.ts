@@ -141,6 +141,7 @@ export async function runDormantAccountSweep(env: DormantAccountsEnv): Promise<D
         type: "bank_disconnect_warning",
         userId: c.user_id,
         daysUntilDisconnect: DORMANT_WARN_GRACE_DAYS,
+        reason: "dormant_reauth",
       });
       // TTL outlasts the grace so a slow week doesn't re-warn early.
       await env.KV_CACHE.put(warnKey, new Date().toISOString(), {

@@ -24,6 +24,9 @@ import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { lookupManyWithInlineFill } from "@/lib/merchants/intelligence";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import type { EnrichmentBlob } from "@/lib/plaid/enrichment-blob";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
@@ -52,6 +55,10 @@ export interface PlaidTx {
   authorized_date?: string | null;
   name: string;
   merchant_name?: string | null;
+  /** Plaid's stable entity id for the merchant, sent on the base
+   *  /transactions/sync payload for most national merchants (free — same
+   *  entity id space as the billed Enrich call's `entity_id`). */
+  merchant_entity_id?: string | null;
   pending: boolean;
   /** Links a POSTED transaction back to the transaction_id its PENDING
    *  predecessor had — Plaid's own direct pending→posted signal. Present
@@ -119,7 +126,7 @@ export interface PlaidTx {
  * accounts/items with no enrichment data free of an empty "{}" blob).
  */
 export function buildEnrichmentData(t: PlaidTx): string | null {
-  const data: Record<string, unknown> = {};
+  const data: EnrichmentBlob = {};
   if (t.location?.address)      data.address = t.location.address;
   if (t.location?.postal_code)  data.postalCode = t.location.postal_code;
   if (t.location?.store_number) data.storeNumber = t.location.store_number;
@@ -138,6 +145,41 @@ export function buildEnrichmentData(t: PlaidTx): string | null {
   if (t.transaction_code) data.transactionCode = t.transaction_code;
   if (t.website)          data.website = t.website;
   return Object.keys(data).length > 0 ? JSON.stringify(data) : null;
+}
+
+/**
+ * Entity ids carried FREE on the base /transactions/sync payload (2026-07-22)
+ * — the no-cost complement to the billed Enrich call, mirroring its column
+ * semantics so the two sources are interchangeable at the stamp site:
+ *
+ *   merchantEntityId     — Plaid's top-level `merchant_entity_id`, falling
+ *                          back to a `type==='merchant'` counterparty's
+ *                          entity id (the actual merchant on marketplace
+ *                          rows: Burger King, not DoorDash).
+ *   counterpartyEntityId — the `type==='merchant'` counterparty's entity id.
+ *                          For ordinary merchants that's the merchant itself
+ *                          (matching Enrich, whose counterparties[0] IS the
+ *                          merchant); deliberately NULL when the payload only
+ *                          names a payment app/marketplace — resolving a
+ *                          pass-through's real recipient (Venmo → Daycare)
+ *                          from the description is Enrich's unique job, and a
+ *                          payment app's own entity id in this slot would
+ *                          poison recipient-keyed rule matching.
+ *
+ * Consumed at every site that previously read only the Enrich cache: rule
+ * matching, the AI flip-flop guard, the transactions INSERT, and
+ * goal/debt transaction links. Enrich data still wins when present.
+ */
+export function payloadEntityIds(
+  t: Pick<PlaidTx, "merchant_entity_id" | "counterparties">,
+): { merchantEntityId: string | null; counterpartyEntityId: string | null } {
+  const merchantCp = (t.counterparties ?? []).find(
+    (c) => c.type === "merchant" && c.entity_id,
+  );
+  return {
+    merchantEntityId:     t.merchant_entity_id ?? merchantCp?.entity_id ?? null,
+    counterpartyEntityId: merchantCp?.entity_id ?? null,
+  };
 }
 
 interface PlaidItemRow {
@@ -519,15 +561,32 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // direction/date instead of a sentinel — fewer mis-classified incomes.
   const amountByDesc = new Map<string, number>();
   const dateByDesc   = new Map<string, string>();
+  // Descriptions whose sync payload already carried an entity id AND a PFC
+  // (2026-07-22): a billed Enrich call would only re-derive what the free
+  // payload just told us, so these skip the inline fill AND the drain-cron
+  // placeholder entirely. Payment networks (Venmo/Zelle/…) are never skipped
+  // — resolving the pass-through's real recipient from the description is
+  // Enrich's unique job. Enrich also keeps: no-PFC banks, garbage
+  // descriptors, and manual/CSV rows (which never see a Plaid payload).
+  const payloadRichDescs = new Set<string>();
   for (const t of afterSystem) {
     const desc = t.merchant_name ?? t.name;
     if (!amountByDesc.has(desc)) amountByDesc.set(desc, Math.round(t.amount * 100));
     const prevDate = dateByDesc.get(desc);
     if (!prevDate || t.date > prevDate) dateByDesc.set(desc, t.date);
+    if (
+      !payloadRichDescs.has(desc) &&
+      payloadEntityIds(t).merchantEntityId &&
+      t.personal_finance_category?.primary &&
+      !isPaymentNetwork(normalizeMerchant(desc))
+    ) {
+      payloadRichDescs.add(desc);
+    }
   }
   const intelligence = await lookupManyWithInlineFill(merchantDescsForIntel, env, {
     maxInlineCalls: 50,
     context: { amountByDesc, dateByDesc },
+    skipFill: payloadRichDescs,
   }).catch(() => new Map<string, Awaited<ReturnType<typeof lookupManyWithInlineFill>> extends Map<string, infer V> ? V : never>());
 
   // ── System-category detection: round 2 using Enrich's PFC ──────────────────
@@ -593,16 +652,22 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   for (const t of afterSystemRound2) {
     const merchant = t.merchant_name ?? t.name;
     const intel = intelligence.get(merchant);
+    // Entity ids: Enrich first (resolves pass-through recipients the payload
+    // can't), the free sync-payload ids as fallback — so entity-keyed rules
+    // match on the FIRST sighting of a merchant, before Enrich has run.
+    const payloadIds = payloadEntityIds(t);
+    const entityId             = intel?.entityId             ?? payloadIds.merchantEntityId;
+    const counterpartyEntityId = intel?.counterpartyEntityId ?? payloadIds.counterpartyEntityId;
 
     // Pass 1-4: shared matchRule. Entity-keyed passes (1-2) win when
-    // Enrich has produced an entity_id; pattern-keyed passes (3-4) cover
-    // pre-Enrich and not-yet-enriched merchants.
+    // an entity_id is known; pattern-keyed passes (3-4) cover
+    // merchants with no entity id from either source.
     const hit = matchRule(
       {
         rawMerchant:           merchant,
         amountCents:           Math.round(t.amount * 100),
-        entityId:              intel?.entityId ?? null,
-        counterpartyEntityId:  intel?.counterpartyEntityId ?? null,
+        entityId,
+        counterpartyEntityId,
       },
       rules,
     );
@@ -641,10 +706,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }
 
     // AI ONLY when we have neither a rule nor a PFC mapping — and only
-    // when Enrich has not classified this merchant. If Enrich knows the
-    // entity but we matched nothing, the user genuinely needs to write
-    // a rule; an AI guess would just flip-flop on the next sync.
-    if (intel?.entityId) continue;
+    // when no source has classified this merchant to an entity. If the
+    // entity is known (Enrich or the sync payload) but we matched nothing,
+    // the user genuinely needs to write a rule; an AI guess would just
+    // flip-flop on the next sync.
+    if (entityId) continue;
     // Redelivery cost guard (see needsAiCategorization above): this exact
     // plaid_transaction_id already has a category persisted, so the
     // INSERT's ON CONFLICT COALESCE (below) will discard whatever the model
@@ -941,6 +1007,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       // dead weight and the failed-guess 404s polluted the browser console.
       const desc      = t.merchant_name ?? t.name;
       const cached    = intelligence.get(desc);
+      // Entity columns: Enrich first (pass-through recipient precision),
+      // free payload ids as fallback so first-sight rows aren't blank.
+      // The ON CONFLICT COALESCE below lets a later Enrich-backed sync
+      // upgrade a payload-stamped value.
+      const payloadIds = payloadEntityIds(t);
       const logoUrl   = cached?.logoUrl
         ?? cached?.brandLogoUrl
         ?? (t.logo_url && t.logo_url.startsWith("http") ? t.logo_url : null);
@@ -1025,8 +1096,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           cat?.confidence ?? "low",
           categorySource,
           logoUrl,
-          cached?.entityId             ?? null,
-          cached?.counterpartyEntityId ?? null,
+          cached?.entityId             ?? payloadIds.merchantEntityId,
+          cached?.counterpartyEntityId ?? payloadIds.counterpartyEntityId,
           t.pending ? 1 : 0,
           t.transaction_id,
           t.location?.city    ?? null,
@@ -1103,7 +1174,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       return {
         sourceTransactionId: t.transaction_id,
         rawMerchant:         desc,
-        entityId:            intelligence.get(desc)?.entityId ?? null,
+        entityId:            intelligence.get(desc)?.entityId
+                               ?? payloadEntityIds(t).merchantEntityId,
         absAmountCents:      Math.abs(Math.round(t.amount * 100)),
         pending:             !!t.pending,
       };

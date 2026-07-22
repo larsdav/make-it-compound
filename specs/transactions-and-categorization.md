@@ -174,6 +174,19 @@ be confused.
   amount-bound rule could blanket every imported row from that merchant
   regardless of amount). All three surfaces — Plaid sync, "Apply rules", and
   import — must stay on this one matcher; never re-fork it again.
+- **Entity ids are sourced payload-first (2026-07-22).** The base
+  `/transactions/sync` payload carries free entity ids (top-level
+  `merchant_entity_id` + `counterparties[].entity_id`); `payloadEntityIds`
+  (`lib/plaid/sync.ts`) extracts them mirroring Enrich's column semantics,
+  and every sync consumer (rule matching, the AI flip-flop guard, the
+  transactions INSERT, goal/debt links) reads Enrich-cache-first with the
+  payload ids as fallback — so entity-keyed rules match on the FIRST sighting
+  of a merchant, before Enrich has run. The payload's counterparty slot is
+  filled only from a `type==='merchant'` party; for payment-app/marketplace-
+  only payloads it stays NULL — resolving a pass-through's real recipient
+  (Venmo → Daycare) remains Enrich's job, and a payment app's own entity id
+  there would poison recipient-keyed rules. Pinned by
+  `__tests__/lib/plaid/payload-entity-ids.test.ts`.
 - The categorize-time auto-learn ("make this a rule": entity-keyed vs legacy
   pattern-keyed rule upsert + household back-apply, payment-network amount
   binding) is shared in `lib/mutations/category-rule-learn.ts` (2026-06-12) —
@@ -285,12 +298,22 @@ be confused.
   `online`/`other`) are additive-optional detail fields, both detail-only —
   list rows are unchanged. `counterparties` (capped at 3, parsed from the
   `enrichment_data` JSON blob) drives a small "via X" caption under the
-  merchant name when a `type==='marketplace'` party differs from the
-  displayed merchant (e.g. "via DoorDash" when the actual merchant is Burger
-  King) — mirrors the existing "Appears on your bank statement as…" caption
-  pattern on both clients, not a new card. This is purely a DISPLAY concern:
-  `merchant_entity_id`/`counterparty_entity_id` (the single, index-0
-  counterparty) still own rule-keying — untouched.
+  merchant name when a `type==='marketplace'` **or `type==='payment_app'`
+  (2026-07-22)** party differs from the displayed merchant (e.g. "via
+  DoorDash" when the actual merchant is Burger King, "via PayPal" for a
+  pass-through charge) — mirrors the existing "Appears on your bank statement
+  as…" caption pattern on both clients, not a new card. `paymentChannel` also
+  renders per-transaction (2026-07-22): an "Online purchase" / "In-store
+  purchase" caption in the same stack on both clients (`other`/null renders
+  nothing — absence of signal, not a third kind), the per-transaction
+  complement to the dashboard's aggregate online-vs-in-store split. This is
+  purely a DISPLAY concern: `merchant_entity_id`/`counterparty_entity_id`
+  still own rule-keying. The blob's shape is pinned by the shared
+  `EnrichmentBlob` type ([lib/plaid/enrichment-blob.ts](../lib/plaid/enrichment-blob.ts),
+  2026-07-22) — writer (`buildEnrichmentData`) and reader
+  (`parseEnrichmentBlob`) import one interface, round-trip-tested in
+  `__tests__/lib/plaid/enrichment-data.test.ts`; never re-declare the shape
+  at a call site.
 - **Round 4 (2026-07-21, same migration) — address/store number + website.**
   `location.address`/`storeNumber` and a top-level `website` field are parsed
   out of the SAME `enrichment_data` blob (via `parseEnrichmentBlob`, shared

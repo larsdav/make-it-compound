@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Redirect, Tabs } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSession } from "../../hooks/useSession";
@@ -11,12 +11,37 @@ import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 /** Lapsed/past-due coach billing banner — the mobile mirror of the web
  *  coach layout's billing redirect. Mobile shows the roster (the server
- *  still enforces invite limits) with a persistent banner instead. */
+ *  still enforces invite limits) with a persistent banner instead.
+ *
+ *  ANDROID (G0 anti-steering hardening 2026-07-22, docs/apple-iap-plan.md):
+ *  a coach sub is still a digital subscription, so the banner is
+ *  informational only — no billing wording, no tap-through to web billing.
+ *  iOS keeps the link as interim until the coach surface is revisited in the
+ *  IAP work. */
 function LapsedSubBanner({ status }: { status: "past_due" | "cancelled" | "paused" }) {
-  const copy =
-    status === "past_due"
+  const android = Platform.OS === "android";
+  const copy = android
+    ? status === "past_due"
+      ? "Your coach subscription payment didn't go through — new client invites are paused until it's resolved."
+      : "Your coach subscription is inactive — new client invites are paused."
+    : status === "past_due"
       ? "Your coach subscription payment didn't go through — update billing to keep inviting clients."
       : "Your coach subscription is inactive — reactivate to invite new clients.";
+  const inner = (
+    <View className="px-4 py-2">
+      <Text className="font-sans text-xs font-medium" style={{ color: colors.warning }}>
+        ⚠️ {copy}
+        {android ? "" : " Tap to manage billing."}
+      </Text>
+    </View>
+  );
+  if (android) {
+    return (
+      <View style={{ backgroundColor: colors.warningSurface, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}>
+        {inner}
+      </View>
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"
@@ -24,11 +49,7 @@ function LapsedSubBanner({ status }: { status: "past_due" | "cancelled" | "pause
       className="active:opacity-80"
       style={{ backgroundColor: colors.warningSurface, minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
     >
-      <View className="px-4 py-2">
-        <Text className="font-sans text-xs font-medium" style={{ color: colors.warning }}>
-          ⚠️ {copy} Tap to manage billing.
-        </Text>
-      </View>
+      {inner}
     </Pressable>
   );
 }

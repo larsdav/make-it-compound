@@ -130,7 +130,7 @@ describe("runStaleItemDetector — batched non-audit D1 writes", () => {
 
     expect(env.DB_CORE.batch).not.toHaveBeenCalled();
     expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "bank_disconnect_warning" }),
+      expect.objectContaining({ type: "bank_disconnect_warning", reason: "inactive" }),
     );
   });
 

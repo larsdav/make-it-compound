@@ -24,8 +24,6 @@ CREATE TABLE IF NOT EXISTS profiles (
   email                   TEXT,
   role                    TEXT NOT NULL DEFAULT 'customer'
                             CHECK (role IN ('user','client','customer','coach','admin')),
-  status                  TEXT NOT NULL DEFAULT 'active'
-                            CHECK (status IN ('invited','active','paused')),
   household_size          INTEGER,
   monthly_income_cents    INTEGER,
   -- Pre-tax paycheck breakdown (migration 0066) — folded into savings rate +
@@ -112,7 +110,6 @@ CREATE TABLE IF NOT EXISTS profiles (
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_profiles_role         ON profiles(role);
-CREATE INDEX IF NOT EXISTS idx_profiles_status       ON profiles(status);
 CREATE INDEX IF NOT EXISTS idx_profiles_email        ON profiles(email);
 CREATE INDEX IF NOT EXISTS idx_profiles_invited_by   ON profiles(invited_by);
 CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_scheduled_at)

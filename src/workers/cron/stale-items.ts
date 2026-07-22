@@ -262,6 +262,7 @@ async function buildDecisionWrite(
         type: "bank_disconnect_warning",
         userId: candidate.user_id,
         daysUntilDisconnect: 7,
+        reason: "inactive",
       });
       return null;
     case "surface":

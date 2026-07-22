@@ -242,7 +242,10 @@ consumer app and that households share one subscription.
     path — so a row the email flip missed (transient D1 error, cron gap, or a
     household coverage that later lapsed) self-heals within a day instead of
     receiving engagement mail/pushes indefinitely. Household coverage is
-    re-evaluated each run; the sweep never touches Paddle-backed rows.
+    re-evaluated each run; the sweep never touches Paddle-backed rows. Both the
+    day-7 flip and the sweep stamp `entitlement_lost_at = trial_ends_at` on the
+    flip (2026-07-22) so the entitlement reaper can see the row — see §Data
+    model / entitlement_lost_at below.
   - **14 days is a deliberate cost lever** — every trial day bills Plaid per
     connected account, so a shorter trial halves that vs 34 and adds urgency;
     the card-required auto-convert covers the "hasn't seen a full money cycle"
@@ -642,8 +645,13 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   it to revoke Plaid Items per-status grace after the inline
   `subscription_deleted` revoke misses a state — full behavior in
   [plaid-integration.md](plaid-integration.md) §Entitlement reaper. Expired
-  bootstrapped trials carry a NULL stamp (no webhook); their lapse derives from
-  `trial_ends_at`.
+  bootstrapped trials get no webhook: while still `trialing` their lapse derives
+  from `trial_ends_at`, and BOTH trial-emails cancel flips (the one-shot day-7
+  flip and `sweepExpiredCardFreeTrials`) stamp
+  `entitlement_lost_at = trial_ends_at` when flipping to `cancelled`
+  (2026-07-22) — an unstamped cancelled row matches NEITHER branch of the
+  reaper's pre-filter, so its Plaid items would bill forever (migration 0146
+  backfilled the four prod rows flipped before the stamp existed).
 - `trial_will_end` (canonical) → send trial-ending reminder. **Not emitted on
   Paddle** (no equivalent event) — present for the interface + a future
   provider.

@@ -216,7 +216,7 @@ export function HomeValueSection({
           {showPaywall ? (
             <PlusUpsellCard
               title="Automatic home valuation"
-              body="Track this home's value automatically with a monthly estimate — included in Compound Plus. Manage your plan on the web."
+              body="Track this home's value automatically with a monthly estimate — included in Compound Plus."
             />
           ) : (
             <View className="flex-row items-center gap-2">

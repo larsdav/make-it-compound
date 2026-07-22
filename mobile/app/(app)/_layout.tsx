@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { AppState, Platform, Text, View } from "react-native";
 import { Redirect, Tabs, router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { useSession } from "../../hooks/useSession";
@@ -26,25 +26,25 @@ import { Button, Skeleton } from "../../components/ui";
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
  *  web middleware enforces; mobile must not render product data past it.
  *
- *  STORE-SAFE / login-only by design (2026-06-24): the app does NOT sell or
- *  start a subscription in-app and shows NO tappable purchase/checkout link.
- *  Apple App Review 3.1.1/3.1.3 and Google Play Billing both forbid sending
- *  users to an external web checkout for an in-app digital subscription, and
- *  we have no native IAP. So Compound subscriptions are purchased/managed on
- *  the web (makeitcompound.com); the app is login-only past this wall and the
- *  domain is shown as plain text, never a button that opens checkout. The
- *  `no_subscription` reason should be transient (the boot endpoint's
+ *  STORE COMPLIANCE (updated 2026-07-22 — G0 of docs/apple-iap-plan.md): the
+ *  app still sells nothing in-app and shows NO tappable purchase link, but
+ *  the two stores now demand DIFFERENT copy:
+ *  - ANDROID (live on Play): Google permits consumption-only apps but bans
+ *    steering — any language naming an external place to purchase/manage the
+ *    subscription. Android branches below are Netflix-style ("can't be
+ *    purchased in the app") with NO domain mention. Never reintroduce a URL
+ *    or "on our website" into an Android-visible string here.
+ *  - iOS (build 66 REJECTED under 3.1.1 on 2026-07-22): the plain-text-domain
+ *    "store-safe" approach was NOT accepted — Apple requires native IAP for a
+ *    subscription-gated consumer app, full stop. The iOS copy below is
+ *    interim; this wall becomes the IAP PlanPicker in Phase 4 of
+ *    docs/apple-iap-plan.md.
+ *  `no_subscription` should be transient (the boot endpoint's
  *  ensureUserBootstrap starts the 14-day card-free local trial BEFORE the
  *  gate is computed, 2026-07-07) — kept for the rare bootstrap-failure case;
- *  `trial_expired` is the normal post-trial state; past_due/cancelled point
- *  at web account management the same way. (If we later take Apple's External Link Account
- *  entitlement / Google's External Content Links Program, this is where a
- *  single disclosed link would go — but NOT yet: post Epic-v.-Google the US
- *  external-link route is currently fee-free, but that waiver + the whole
- *  freedom ride on an injunction expiring 2027-11-01 with a March-2026
- *  settlement still unapproved, and our consumption-only login-only setup is
- *  the durable, fee-free, no-enrollment baseline regardless. Full context +
- *  re-evaluation trigger: mobile/docs/web-parity-gaps.md billing row.) */
+ *  `trial_expired` is the normal post-trial state. (External-link-program
+ *  context + re-evaluation trigger: mobile/docs/web-parity-gaps.md billing
+ *  row.) */
 function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?: boolean }) {
   const signOut = useAuthStore((s) => s.signOut);
 
@@ -54,6 +54,28 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
   // billing on the web regardless.
   const needsTrial = reason === "no_subscription" && !isCoach;
   const trialEnded = reason === "trial_expired" && !isCoach;
+
+  // Android = Play anti-steering copy (no URL, no "manage on the web");
+  // iOS keeps the domain text until Phase 4 replaces this wall with IAP.
+  const android = Platform.OS === "android";
+  let body: string;
+  if (needsTrial) {
+    body = android
+      ? "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once on the web, then come back here."
+      : "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once at makeitcompound.com, then come back here.";
+  } else if (trialEnded) {
+    body = android
+      ? "Everything you set up is saved and will be here whenever your subscription is active. Compound subscriptions can't be purchased in the app."
+      : "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here.";
+  } else if (reason === "past_due") {
+    body = android
+      ? "Your last payment didn't go through. Once your payment method is updated, you'll pick up right where you left off — payment methods can't be updated in the app."
+      : "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here.";
+  } else {
+    body = android
+      ? "An active subscription is required to use Compound. Subscriptions can't be purchased or managed in the app."
+      : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here.";
+  }
 
   return (
     <Screen>
@@ -67,17 +89,13 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
               : "Your Subscription Needs Attention"}
         </Text>
         <Text className="mt-2 font-sans text-base text-muted-foreground">
-          {needsTrial
-            ? "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once at makeitcompound.com, then come back here."
-            : trialEnded
-              ? "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here."
-              : reason === "past_due"
-                ? "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here."
-                : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here."}
+          {body}
         </Text>
-        <Text className="mt-4 font-sans text-base font-semibold text-foreground">
-          makeitcompound.com
-        </Text>
+        {!android && (
+          <Text className="mt-4 font-sans text-base font-semibold text-foreground">
+            makeitcompound.com
+          </Text>
+        )}
         <View className="mt-6 gap-3">
           <Button variant="ghost" onPress={() => void signOut()}>
             Sign Out

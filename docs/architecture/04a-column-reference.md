@@ -852,7 +852,6 @@ _51 columns._
 | `id` | TEXT | PK |
 | `full_name` | TEXT |  |
 | `role` | TEXT | NOT NULL; default 'customer'; enum: user,client,customer,coach,admin |
-| `status` | TEXT | NOT NULL; default 'active'; enum: invited,active,paused |
 | `household_size` | INTEGER |  |
 | `monthly_income_cents` | INTEGER |  |
 | `coaching_notes` | TEXT |  |

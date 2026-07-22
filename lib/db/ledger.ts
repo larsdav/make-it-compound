@@ -24,11 +24,16 @@
  *   eslint.config.mjs warns on it. A direct access is a call site the future
  *   migration would silently miss.
  *
- * Behavior today is byte-identical to a direct env.DB_LEDGER access: there is
- * one shard, so every bucket maps to DB_LEDGER.
+ * Behavior today matches a direct env.DB_LEDGER access — one shard, every
+ * bucket maps to DB_LEDGER — except that the returned binding is wrapped in
+ * `retryingBinding` (lib/db/session-db.ts): single-statement calls retry
+ * transient D1 backend blips ("D1_ERROR: internal error; reference = …",
+ * connection loss, DO resets — the 2026-07-22 /app/transactions incident)
+ * instead of failing the caller. batch()/withSession() pass through raw.
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { retryingBinding } from "./session-db";
 
 /** Minimal env shape the resolver needs. Future physical shards are added as
  *  extra bindings here (e.g. DB_LEDGER_1) and referenced by BUCKET_MAP. */
@@ -72,7 +77,7 @@ const BUCKET_MAP: Partial<Record<number, keyof LedgerEnv>> = {};
  */
 export function ledgerForUser(userId: string, env: LedgerEnv): D1Database {
   const binding = BUCKET_MAP[ledgerBucket(userId)] ?? "DB_LEDGER";
-  return env[binding];
+  return retryingBinding(env[binding]);
 }
 
 /**
@@ -82,5 +87,5 @@ export function ledgerForUser(userId: string, env: LedgerEnv): D1Database {
  * them. Today it returns the one database.
  */
 export function allLedgerShards(env: LedgerEnv): D1Database[] {
-  return [env.DB_LEDGER];
+  return [retryingBinding(env.DB_LEDGER)];
 }

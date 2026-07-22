@@ -13,6 +13,9 @@
  *       as an orphan.
  */
 
+import fs from "fs";
+import path from "path";
+
 import { createMockEnv } from "../../../../__mocks__/cfEnvMock";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -110,6 +113,11 @@ describe("sweepExpiredCardFreeTrials — idempotent expired-trial reconciliation
     expect(sql).toMatch(/trial_ends_at < \?/);           // only expired
     expect(sql).toMatch(/NOT EXISTS/);                   // household-coverage exclusion
     expect(sql).toMatch(/os\.status = 'active'/);
+    // The flip MUST stamp entitlement_lost_at (set-once via COALESCE): a
+    // cancelled row with a NULL stamp is invisible to the entitlement reaper's
+    // pre-filter, so the user's Plaid items would bill forever (2026-07-22
+    // prod finding; backfill migration 0146).
+    expect(sql).toMatch(/entitlement_lost_at = COALESCE\(entitlement_lost_at, trial_ends_at\)/);
 
     // Both binds are the same "now" ISO (expiry cutoff + owner-trial compare).
     const binds = env.DB_CORE._stmt.bind.mock.calls[0];
@@ -122,6 +130,21 @@ describe("sweepExpiredCardFreeTrials — idempotent expired-trial reconciliation
     const env = createMockEnv();
     env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: {} });
     expect(await sweepExpiredCardFreeTrials(env as any)).toBe(0);
+  });
+
+  it("the one-shot day_7 flip stamps entitlement_lost_at too (source guard)", () => {
+    // The day_7 flip runs deep inside sendStage's email loop, so pin the SQL at
+    // the source level like the engagement-eligibility real-SQL guard. Same
+    // invariant as the sweep assertion above: an unstamped cancelled row is
+    // invisible to the entitlement reaper forever.
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src/workers/cron/trial-emails.ts"),
+      "utf8",
+    );
+    const day7Update = src.slice(src.indexOf('stage === "day_7"'));
+    expect(day7Update).toMatch(
+      /entitlement_lost_at = COALESCE\(entitlement_lost_at, trial_ends_at, strftime/,
+    );
   });
 });
 

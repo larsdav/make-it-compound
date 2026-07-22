@@ -135,6 +135,10 @@ export async function runEntitlementReaper(env: ReaperEnv): Promise<ReaperResult
               type: "bank_disconnect_warning",
               userId: row.user_id,
               daysUntilDisconnect: Math.max(1, grace - ageDays),
+              // Selects the lapsed-subscription copy branch ("resubscribe to
+              // keep your banks") — the default "reconnect" copy is wrong
+              // advice for a churned user whose banks sync fine.
+              reason: "entitlement_lapsed",
             })
             .then(() => { result.warned++; })
             .catch((err: unknown) => log.error("reap_warn_enqueue_failed", { userId: row.user_id, err }));

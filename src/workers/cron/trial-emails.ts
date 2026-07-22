@@ -160,13 +160,21 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
         // offset-0 day, and is skipped once `alreadySent` is true), so
         // sweepExpiredCardFreeTrials() below is the idempotent backstop that
         // reconciles any row this flip missed.
+        // entitlement_lost_at MUST be stamped here: the reaper's candidate
+        // pre-filter only matches `entitlement_lost_at IS NOT NULL` or a row
+        // still `trialing` — a cancelled row with a NULL stamp is invisible to
+        // it forever, so its Plaid items keep billing (2026-07-22 finding:
+        // four expired card-free trials with live bank Items). The stamp is
+        // trial_ends_at — the true loss moment — which may be later today on
+        // this same-day path; the reaper's grace math handles a future stamp.
         if (stage === "day_7") {
           await env.DB_CORE
             .prepare(
               `UPDATE subscriptions
-               SET status       = 'cancelled',
-                   cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                   updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               SET status              = 'cancelled',
+                   cancelled_at        = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                   entitlement_lost_at = COALESCE(entitlement_lost_at, trial_ends_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                   updated_at          = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE user_id = ?
                  AND status = 'trialing'
                  AND billing_subscription_ref IS NULL`,
@@ -205,15 +213,22 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
  * household-bundling rule pickCandidates / gateForApp use. Rows Paddle owns
  * (paid checkouts, non-null ref) are never touched. Idempotent: already
  * `cancelled` rows don't match `status = 'trialing'`.
+ *
+ * Both this sweep and the day_7 flip stamp `entitlement_lost_at` (=
+ * trial_ends_at) — the entitlement reaper only ever scans cancelled rows via
+ * that stamp, so an unstamped flip strands the user's Plaid items billing
+ * forever (migration 0146 backfilled the rows flipped before the stamp
+ * existed).
  */
 export async function sweepExpiredCardFreeTrials(env: TrialEmailEnv): Promise<number> {
   const nowIso = new Date().toISOString();
   const res = await env.DB_CORE
     .prepare(
       `UPDATE subscriptions
-       SET status       = 'cancelled',
-           cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-           updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       SET status              = 'cancelled',
+           cancelled_at        = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           entitlement_lost_at = COALESCE(entitlement_lost_at, trial_ends_at),
+           updated_at          = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE status = 'trialing'
          AND billing_subscription_ref IS NULL
          AND trial_ends_at IS NOT NULL

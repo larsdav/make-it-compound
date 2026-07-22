@@ -3,8 +3,9 @@
  * the transactions store be sharded/migrated at scale by changing one file
  * instead of ~140 call sites.
  *
- * Today's guarantee: behavior is identical to a direct env.DB_LEDGER access
- * (single shard → every user resolves to DB_LEDGER).
+ * Today's guarantee: every user resolves to the single DB_LEDGER shard,
+ * returned through retryingBinding() (transient-blip retry on single
+ * statements; batch/withSession pass through raw).
  */
 
 import {
@@ -13,22 +14,24 @@ import {
   ledgerBucket,
   LEDGER_BUCKET_COUNT,
 } from "@/lib/db/ledger";
+import { retryingBinding } from "@/lib/db/session-db";
 
 const env = {
   DB_LEDGER: { __id: "ledger" } as unknown as import("@cloudflare/workers-types").D1Database,
 };
 
 describe("ledgerForUser", () => {
-  it("returns the single DB_LEDGER shard for any user today", () => {
-    expect(ledgerForUser("user-a", env)).toBe(env.DB_LEDGER);
-    expect(ledgerForUser("00000000-0000-0000-0000-000000000000", env)).toBe(env.DB_LEDGER);
-    expect(ledgerForUser("", env)).toBe(env.DB_LEDGER);
+  it("resolves every user to the single retry-wrapped DB_LEDGER shard today", () => {
+    const wrapped = retryingBinding(env.DB_LEDGER);
+    expect(ledgerForUser("user-a", env)).toBe(wrapped);
+    expect(ledgerForUser("00000000-0000-0000-0000-000000000000", env)).toBe(wrapped);
+    expect(ledgerForUser("", env)).toBe(wrapped);
   });
 });
 
 describe("allLedgerShards", () => {
-  it("returns exactly the one physical ledger DB today", () => {
-    expect(allLedgerShards(env)).toEqual([env.DB_LEDGER]);
+  it("returns exactly the one physical ledger DB today, retry-wrapped", () => {
+    expect(allLedgerShards(env)).toEqual([retryingBinding(env.DB_LEDGER)]);
   });
 });
 

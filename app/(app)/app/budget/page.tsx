@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { withD1Retry } from "@/lib/db/session-db";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause, getRewardCategoryIdsForUsers } from "@/lib/categories/system";
@@ -163,14 +164,18 @@ export default async function BudgetPage({
       : null;
 
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
+  // The two un-caught DB_CORE budget queries get withD1Retry so a transient
+  // D1 blip retries instead of failing the render (pre-emptive, from the
+  // 2026-07-22 /app/transactions incident); the ledger spend queries are
+  // covered already — ledgerForUser() returns a retryingBinding.
   const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes, links, linkBuckets, splitRowsCurr, splitRowsPrev] = await Promise.all([
-    env.DB_CORE
+    withD1Retry(() => env.DB_CORE
       .prepare(
         `SELECT id, user_id, amount_cents, category_id, rollover, rollover_cents
          FROM budgets WHERE ${budgetScope.sql} AND month = ?`,
       )
       .bind(...budgetScope.binds, monthStart)
-      .all<RawBudget>(),
+      .all<RawBudget>()),
     ledgerForUser(user.id, env)
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
@@ -189,13 +194,13 @@ export default async function BudgetPage({
       )
       .bind(...pSc.binds, prevMonthStart, prevMonthEnd, ...xSc.binds)
       .all<SpendRow>(),
-    env.DB_CORE
+    withD1Retry(() => env.DB_CORE
       .prepare(
         `SELECT category_id, amount_cents, rollover
          FROM budgets WHERE ${prevBudgetScope.sql} AND month = ?`,
       )
       .bind(...prevBudgetScope.binds, prevMonthStart)
-      .all<{ category_id: string; amount_cents: number; rollover: number }>(),
+      .all<{ category_id: string; amount_cents: number; rollover: number }>()),
     // Category-links manager card data — partners may manage (the links are
     // categorization config, read-plus-categorize — rows persist under the
     // owner server-side). Empty for non-mapping methods.

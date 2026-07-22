@@ -104,6 +104,66 @@ describe("lookupManyWithInlineFill", () => {
     expect(sqls.some((s) => /enrich_status\s*=\s*'failed'/.test(s))).toBe(true);
   });
 
+  it("skipFill descs get NO enrich call and NO placeholder — but cache hits still return", async () => {
+    const env = createMockEnv();
+    const id = await merchantIdFor("STARBUCKS #4421");
+    // One skipped desc that HAS a cache row (must still be returned), one
+    // skipped desc that's a total miss (must not create a placeholder).
+    env.DB_CACHE._stmt.all.mockResolvedValue({
+      results: [
+        {
+          id,
+          clean_merchant_name: "Starbucks",
+          logo_url: null,
+          brand_logo_url: null,
+          website: null,
+          category_hint: "FOOD_AND_DRINK",
+          category_hint_detail: null,
+          mcc: null,
+          counterparty_name: null,
+          counterparty_type: null,
+          entity_id: "ent-sbux",
+          counterparty_entity_id: null,
+          enrich_status: "ok",
+        },
+      ],
+      meta: {},
+      success: true,
+    });
+
+    const out = await lookupManyWithInlineFill(
+      ["STARBUCKS #4421", "AMAZON.COM*1A2B3"],
+      env as unknown as Parameters<typeof lookupManyWithInlineFill>[1],
+      { skipFill: new Set(["STARBUCKS #4421", "AMAZON.COM*1A2B3"]) },
+    );
+
+    // The skip governs SPEND, not reads: the cached row still comes back.
+    expect(out.get("STARBUCKS #4421")?.entityId).toBe("ent-sbux");
+    // No billed call, and no placeholder INSERT for the miss (a placeholder
+    // would hand the desc to the drain cron, which bills it tomorrow).
+    expect(mockEnrich).not.toHaveBeenCalled();
+    const sqls = env.DB_CACHE.prepare.mock.calls.map((c) => c[0] as string);
+    expect(sqls.some((s) => /INSERT/i.test(s))).toBe(false);
+  });
+
+  it("skipFill only exempts its own descs — other misses still enrich", async () => {
+    const env = createMockEnv();
+    env.DB_CACHE._stmt.all.mockResolvedValue({ results: [], meta: {}, success: true });
+    mockEnrich.mockImplementation(async (items) =>
+      items.map((it) => ({ id: it.id, ok: true, data: { entityId: "ent-x" } })),
+    );
+
+    await lookupManyWithInlineFill(
+      ["RICH-PAYLOAD-DESC", "POOR-PAYLOAD-DESC"],
+      env as unknown as Parameters<typeof lookupManyWithInlineFill>[1],
+      { skipFill: new Set(["RICH-PAYLOAD-DESC"]) },
+    );
+
+    expect(mockEnrich).toHaveBeenCalledTimes(1);
+    const sentRequests = mockEnrich.mock.calls[0]![0];
+    expect(sentRequests.map((r) => r.description)).toEqual(["POOR-PAYLOAD-DESC"]);
+  });
+
   it("does not re-enrich rows already in 'ok' status", async () => {
     const env = createMockEnv();
     const id = await merchantIdFor("STARBUCKS #4421");

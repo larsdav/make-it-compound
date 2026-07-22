@@ -99,7 +99,20 @@ errors (`isTransientD1Error`). Deterministic SQL failures (constraint/syntax/no-
 column) are NEVER retried — they'd fail identically. A single D1 statement is
 effectively transactional, so re-running one of these blips is safe (the prior
 attempt did not commit). `batch()` is intentionally NOT wrapped — re-running a
-partially-applied multi-statement batch is unsafe.
+partially-applied multi-statement batch is unsafe. **Blanket coverage at the ledger seam:** `ledgerForUser()` /
+`allLedgerShards()` return their binding through `retryingBinding()`
+(`lib/db/session-db.ts`), so EVERY single-statement ledger call
+(`prepare().bind().first/run/all/raw`) retries transient blips automatically —
+no per-call-site wrapping, and no double-wrap when a wrapped binding is passed
+to `createSession()` (its `withSession()` passes through to the raw binding).
+`batch()` also passes through un-retried, unwrapping statements prepared from
+the wrapped binding back to their real objects first. Do NOT hand-wrap ledger
+queries in `withD1Retry` — that nests retries (3×3 attempts). For the OTHER
+bindings (DB_CORE etc.) there is no resolver seam; `withD1Retry` is exported
+for page-critical statements there (ones with no `.catch` fallback, whose
+failure fails the whole render) — first applied to `/app/transactions` after a
+prod `D1_ERROR: internal error` failed its main txn SELECT (2026-07-22), then
+pre-emptively to the dashboard + budget pages' DB_CORE queries.
 
 ## Connection model
 

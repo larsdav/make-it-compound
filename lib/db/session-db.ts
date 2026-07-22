@@ -9,7 +9,7 @@
 // (HttpOnly, Secure, SameSite=Strict). Writes must use 'first-primary' to
 // force the primary; reads pass the prior bookmark.
 
-import type { D1Database, D1Result } from "@cloudflare/workers-types";
+import type { D1Database, D1PreparedStatement, D1Result } from "@cloudflare/workers-types";
 import { withRetry } from "../resilience";
 
 export type Bookmark = string | null;
@@ -71,14 +71,77 @@ export function isTransientD1Error(err: unknown): boolean {
  * errors. Short, jittered back-off (50ms base). Applies to single-statement
  * reads and writes only — `batch()` is intentionally NOT wrapped, since
  * re-running a partially-applied multi-statement batch is not safe.
+ *
+ * Exported for page-render hot paths that query the raw bindings without a
+ * session (no bookmark to carry): wrap each page-critical statement so a
+ * transient backend blip ("D1_ERROR: internal error; reference = …") retries
+ * instead of failing the whole render (the 2026-07-22 /app/transactions
+ * Sentry event). The thunk must rebuild the full prepare/bind/all chain.
  */
-function withD1Retry<T>(fn: () => Promise<T>): Promise<T> {
+export function withD1Retry<T>(fn: () => Promise<T>): Promise<T> {
   return withRetry(fn, {
     maxAttempts: 3,
     baseDelayMs: 50,
     maxDelayMs: 1_000,
     isRetryable: isTransientD1Error,
   });
+}
+
+/**
+ * batch() must receive the REAL D1PreparedStatement objects — a batch is
+ * never retried (re-running a partially-applied batch is unsafe) and the
+ * runtime rejects foreign statement objects — so wrapped statements record
+ * their underlying statement here and retryingBinding's batch() unwraps
+ * before delegating.
+ */
+const UNDERLYING_STMT = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+
+function wrapStatement(stmt: D1PreparedStatement): D1PreparedStatement {
+  const wrapped = {
+    bind: (...values: unknown[]) => wrapStatement(stmt.bind(...values)),
+    first: (colName?: string) =>
+      withD1Retry(() => (colName === undefined ? stmt.first() : stmt.first(colName))),
+    run: () => withD1Retry(() => stmt.run()),
+    all: () => withD1Retry(() => stmt.all()),
+    raw: (options?: { columnNames?: boolean }) =>
+      withD1Retry(() => stmt.raw(options as { columnNames: true })),
+  } as unknown as D1PreparedStatement;
+  UNDERLYING_STMT.set(wrapped, stmt);
+  return wrapped;
+}
+
+/** One wrapper per underlying binding, so repeated resolver calls (e.g.
+ *  ledgerForUser on every query) return a stable identity. */
+const RETRYING_BINDINGS = new WeakMap<D1Database, D1Database>();
+
+/**
+ * Wrap a raw D1 binding so every SINGLE-STATEMENT call
+ * (`prepare().bind().first/run/all/raw`) retries transient backend blips via
+ * withD1Retry. This is the blanket alternative to hand-wrapping call sites:
+ * `ledgerForUser()` returns its binding through this, covering every ledger
+ * query in the app.
+ *
+ * Deliberate pass-throughs (NO retry):
+ *   - `batch()` — re-running a partially-applied multi-statement batch is
+ *     unsafe; statements prepared from the wrapped binding are unwrapped back
+ *     to their real D1PreparedStatement objects before delegating.
+ *   - `withSession()` — returns the RAW session; session-based code already
+ *     gets its retry inside createSession(), so no double-wrap.
+ *   - `exec()` / `dump()` — multi-statement / admin surfaces.
+ */
+export function retryingBinding(db: D1Database): D1Database {
+  const existing = RETRYING_BINDINGS.get(db);
+  if (existing) return existing;
+  const wrapped = {
+    prepare: (query: string) => wrapStatement(db.prepare(query)),
+    batch: (statements: D1PreparedStatement[]) =>
+      db.batch(statements.map((s) => UNDERLYING_STMT.get(s) ?? s)),
+    exec: (query: string) => db.exec(query),
+    dump: () => db.dump(),
+    withSession: (constraintOrBookmark?: string) => db.withSession(constraintOrBookmark),
+  } as unknown as D1Database;
+  RETRYING_BINDINGS.set(db, wrapped);
+  return wrapped;
 }
 
 export interface D1SessionClient {

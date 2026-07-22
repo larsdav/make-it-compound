@@ -78,7 +78,7 @@ describe("runDormantAccountSweep", () => {
     expect(queue.send).toHaveBeenCalledTimes(2);
     // Reuses the reconnect-prompt email type with a grace window.
     expect(queue.send).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "bank_disconnect_warning", userId: "user-1" }),
+      expect.objectContaining({ type: "bank_disconnect_warning", userId: "user-1", reason: "dormant_reauth" }),
     );
     // A warn key is written per item so the next run won't re-warn.
     expect(kv.put).toHaveBeenCalledTimes(2);

@@ -470,13 +470,18 @@ Plus $14.44/mo, Base $84.15/yr, Plus $143.65/yr.
 
 ## Phases
 
-- **G0 — steering-copy hardening (NOW, independent of everything):** Android
-  paywall/settings/upsell copy goes Netflix-style — "Subscriptions can't be
-  purchased in the app," NO url, no "manage on our website" — via
-  `Platform.OS === "android"` branches in the same three files Phase 4
-  reworks (`Paywall`, `settings/subscription.tsx`, `PlusUpsell.tsx`). Takes the
-  current listing from technically-flaggable to policy-clean. Ships with any
-  Android build; superseded by real purchase UI in G4.
+- **G0 — steering-copy hardening: ✅ DONE in tree 2026-07-22 (ship pending).**
+  Android copy went Netflix-style — "Subscriptions can't be purchased in the
+  app," NO url, no "manage on our website" — via `Platform.OS === "android"`
+  branches in `Paywall` (all four gate states + the bold domain line),
+  `settings/subscription.tsx`, `PlusUpsellCard` (+ its four call-site bodies,
+  both platforms), AND the coach `LapsedSubBanner` in `(coach)/_layout.tsx`,
+  which was tappable straight into web billing (the worst offender found in
+  triage). iOS copy untouched (interim until Phase 4). Verified tsc + vitest
+  182/182 + expo export. **Remaining: ship it** — pure JS, so an EAS Update or
+  the next Android build (superseded by real purchase UI in G4). Enforce in
+  review: no URL/website mention may enter an Android-visible purchase-context
+  string.
 - **G1 — founder paperwork:** Google Payments merchant profile in Play Console
   (bank + tax — the Play-side twin of what's being done in ASC now); a GCP
   project with a Pub/Sub topic; a service account linked under Play Console →

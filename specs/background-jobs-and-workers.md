@@ -518,7 +518,10 @@ runs off the request path so user requests never block.
   (`status='active'`) is never touched. **DETECT-ONLY by default** — surfaces
   candidates to `plaid_orphaned_items` (status `'dormant_reauth'`) for admin
   review; `PLAID_DORMANT_PRUNE_ENABLED='true'` ADDS a one-time user
-  reconnect-warning email (KV-deduped, 14d grace, reuses `bank_disconnect_warning`).
+  reconnect-warning email (KV-deduped, 14d grace, reuses `bank_disconnect_warning`
+  with `reason: "dormant_reauth"` — the message's `reason` field selects the copy
+  branch: the entitlement reaper's `entitlement_lapsed` renders resubscribe
+  framing, stale/dormant keep the reconnect framing; 2026-07-22).
   The actual disconnect stays admin-confirmed via /admin/orphaned-items (revoke
   needs `getEnvAsync` on the MAIN worker — same constraint as the reaper), per
   the established "we do NOT auto-revoke" rule.

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { withD1Retry } from "@/lib/db/session-db";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -182,12 +183,17 @@ export default async function TransactionsPage({
   // labels) and transfer_pairs (suggested-transfer badge) used to run
   // sequentially around the big Promise.all; folding them in shaves two
   // round-trips off TTFB.
+  // The un-caught DB_CORE queries below (profiles, splits) get withD1Retry:
+  // they're page-critical (no .catch fallback), so a transient D1 backend
+  // blip would otherwise fail the whole render (2026-07-22 Sentry event).
+  // The ledger queries need no manual wrap — ledgerForUser() returns a
+  // retryingBinding, which would nest retries (3×3 attempts) if wrapped again.
   const otherIds = scope.isShared ? scope.userIds.filter((id) => id !== userId) : [];
   const profilesPromise = otherIds.length > 0
-    ? env.DB_CORE
+    ? withD1Retry(() => env.DB_CORE
         .prepare(`SELECT id, full_name, avatar_r2_key FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
         .bind(...otherIds)
-        .all<{ id: string; full_name: string | null; avatar_r2_key: string | null }>()
+        .all<{ id: string; full_name: string | null; avatar_r2_key: string | null }>())
     : Promise.resolve({ results: [] as { id: string; full_name: string | null; avatar_r2_key: string | null }[] });
 
   // `user_id` is selected (not just the txn ids) so the result also answers
@@ -361,7 +367,7 @@ export default async function TransactionsPage({
     for (let i = 0; i < pageTxnIds.length; i += 500) {
       const chunk = pageTxnIds.slice(i, i + 500);
       const ph = chunk.map(() => "?").join(",");
-      const { results } = await env.DB_CORE
+      const { results } = await withD1Retry(() => env.DB_CORE
         .prepare(
           `SELECT transaction_id, category_id, amount_cents, note
            FROM transaction_splits
@@ -370,7 +376,7 @@ export default async function TransactionsPage({
            ORDER BY rowid ASC`,
         )
         .bind(...splitScope.binds, ...chunk)
-        .all<RawSplit>();
+        .all<RawSplit>());
       for (const s of results ?? []) {
         const cat = s.category_id ? catById.get(s.category_id) ?? null : null;
         (byTxn[s.transaction_id] ??= []).push({

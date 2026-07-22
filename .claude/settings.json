@@ -386,7 +386,22 @@
       "Bash(curl -s -o /dev/null -w 'prod UA-browser -> %{http_code}\\\\n' -A 'Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36' https://makeitcompound.com)",
       "Bash(curl -sI https://makeitcompound.com)",
       "Bash(grep -n 'Warnings about `duplicate-case`' CLAUDE.md)",
-      "Bash(NODE_OPTIONS=\"--max-old-space-size=6144\" npx tsc --noEmit)"
+      "Bash(NODE_OPTIONS=\"--max-old-space-size=6144\" npx tsc --noEmit)",
+      "Bash(rm -rf .open-next .next *.tsbuildinfo && npm run deploy)",
+      "Bash(curl -s -o /dev/null -w \"prod: %{http_code}\\\\n\" https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"dev: %{http_code}\\\\n\" https://dev.makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w \"prod: %{http_code}\\\\n\" -A \"Mozilla/5.0 \\(Windows NT 10.0; Win64; x64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0 Safari/537.36\" -H \"Accept: text/html\" https://makeitcompound.com/)",
+      "Bash(python3 -c \"import json,sys; [print\\(json.dumps\\(r,indent=1\\)\\) for r in json.load\\(sys.stdin\\)[0]['results']]\")",
+      "Bash(grep -B2 -A4 \"compound-core$\\\\|pending\\\\|✗\\\\|○\")",
+      "Bash(python3 -c \"import json,sys; print\\('profiles.status columns remaining:', json.load\\(sys.stdin\\)[0]['results'][0]['c']\\)\")",
+      "Bash(awk '/START CF API REQUEST: POST.*deployments/,/END CF API/' \"/home/merlinsstaff/.var/app/com.vscodium.codium/config/.wrangler/logs/wrangler-2026-07-22_19-08-16_442.log\")",
+      "Bash(WRANGLER_LOG=debug WRANGLER_LOG_SANITIZE=false npm run consumer:deploy:dev)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\('core ok:', d[0]['results']\\)\")",
+      "Bash(curl -s -o /dev/null -w 'homepage: %{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -w 'login: %{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com/login)",
+      "Bash(curl -s -o /dev/null -w 'pricing: %{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com/pricing)",
+      "WebFetch(domain:www.cloudflarestatus.com)",
+      "Bash(curl -s -o /dev/null -w 'homepage: %{http_code}  ' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

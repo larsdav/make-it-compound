@@ -1,5 +1,28 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-22 — G0 Play anti-steering copy hardening IN TREE (not yet
+> shipped).** Context: iOS build 66 was REJECTED under 3.1.1 (no IAP for the
+> subscription) — full plan in `docs/apple-iap-plan.md`; the live Android
+> listing had the same steering copy ("Choose a plan at makeitcompound.com"),
+> which is the one thing Google's consumption-only allowance forbids. All
+> purchase-adjacent surfaces now branch on `Platform.OS === "android"` to
+> Netflix-style copy (no URL, no "manage on the web", no billing CTA):
+> the subscription-gate `Paywall` (all four states + the bold domain line,
+> `app/(app)/_layout.tsx`), `settings/subscription.tsx`, `PlusUpsellCard`
+> (domain line hidden on Android; the four caller `body` strings dropped
+> their "Manage your plan on the web." sentence on BOTH platforms — it was
+> redundant with the card's domain line on iOS), and the coach
+> `LapsedSubBanner` (`app/(coach)/_layout.tsx`) — previously a Pressable
+> that OPENED THE BROWSER to web billing, the worst offender; on Android
+> it's now a non-tappable informational View. Benign mentions left alone:
+> legal links, coach profile settings links, the archived-transactions
+> export note, Turnstile baseUrl. iOS copy is UNCHANGED (interim until the
+> Phase-4 IAP PlanPicker replaces these surfaces). Pure JS → ships via EAS
+> Update or the next Android build (bump versionCode when building).
+> **Review rule going forward: never add a URL/website mention to an
+> Android-visible purchase-context string.** Verified: tsc clean, vitest
+> 182/182, expo export ok.
+
 > **2026-07-21 — HSA vault: mobile parity SHIPPED. FIRE plan screen:
 > deferred (the one remaining web-only surface from this feature pair).**
 > Web shipped `/app/hsa` and `/app/plan` (both Compound Plus). Mobile now

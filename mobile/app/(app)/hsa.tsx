@@ -134,7 +134,7 @@ export default function HsaVaultScreen() {
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <PlusUpsellCard
             title="HSA Vault Is a Plus Feature"
-            body="Track qualified medical expenses you paid out of pocket and reimburse yourself tax-free from your HSA, in any later year, with Compound Plus. Manage your plan on the web."
+            body="Track qualified medical expenses you paid out of pocket and reimburse yourself tax-free from your HSA, in any later year, with Compound Plus."
           />
         </ScrollView>
       </Screen>

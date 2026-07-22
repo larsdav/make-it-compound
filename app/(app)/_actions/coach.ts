@@ -62,7 +62,6 @@ async function requireAdmin() {
 
 const adminClientSchema = z.object({
   full_name: z.string().max(100).optional(),
-  status: z.enum(["active", "invited", "paused"]).optional(),
   household_size: z.coerce.number().int().min(1).max(20).nullable().optional(),
   monthly_income_cents: z.coerce.number().int().min(0).max(100_000_00).nullable().optional(),
 });
@@ -71,7 +70,6 @@ export async function adminUpdateClient(
   clientId: string,
   input: {
     full_name?: string;
-    status?: "active" | "invited" | "paused";
     household_size?: number | null;
     monthly_income_cents?: number | null;
   }
@@ -86,7 +84,6 @@ export async function adminUpdateClient(
   const sets: string[] = [];
   const params: unknown[] = [];
   if (input.full_name !== undefined) { sets.push("full_name = ?"); params.push(input.full_name || null); }
-  if (input.status !== undefined)    { sets.push("status = ?");    params.push(input.status); }
   if (input.household_size !== undefined) { sets.push("household_size = ?"); params.push(input.household_size); }
   if (input.monthly_income_cents !== undefined) { sets.push("monthly_income_cents = ?"); params.push(input.monthly_income_cents); }
   if (sets.length === 0) return {};

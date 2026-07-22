@@ -198,7 +198,11 @@ interface BillingQueueMessage {
 }
 
 type EmailQueueMessage =
-  | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number }
+  // `reason` selects the copy branch (2026-07-22): the entitlement reaper's
+  // warn is a lapsed-subscription notice (resubscribe to keep banks), while
+  // the stale-items / dormant-accounts sweeps keep the original "reconnect"
+  // framing. Optional so an in-flight legacy message renders the old copy.
+  | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number; reason?: "entitlement_lapsed" | "inactive" | "dormant_reauth" }
   | { type: "bank_disconnected_inactive"; userId: string; email: string }
   | { type: "reengage"; userId: string; email: string }
   // Sent by the recurring crons (lib/workers/cron/*.ts). The AI subject call
@@ -1625,6 +1629,18 @@ ${footerHtml}
 
   switch (msg.type) {
     case "bank_disconnect_warning":
+      // The reaper's warn must NOT use the "hasn't synced / reconnect" copy:
+      // a lapsed subscriber's banks sync fine, and the sub gate blocks
+      // /app/accounts anyway — resubscribing is the only action that stops
+      // the revoke, so the copy says so (what happened → what it means →
+      // what to do). /app/settings/billing is always-allowed for a gated
+      // consumer, so the CTA never bounces off the gate.
+      if (msg.reason === "entitlement_lapsed") {
+        return {
+          subject: `Your bank connections will be removed in ${msg.daysUntilDisconnect} days`,
+          html: wrap(`<p>Your Compound subscription has ended. In <strong>${msg.daysUntilDisconnect} days</strong> we'll remove your connected bank accounts. Your transaction history stays, but live syncing stops — and if you come back later you'd need to re-link each bank by hand.</p><p>Resubscribe before then and your bank connections carry over untouched.</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Resubscribe</a></p>`),
+        };
+      }
       return {
         subject: `We'll disconnect your bank in ${msg.daysUntilDisconnect} days`,
         html: wrap(`<p>Your bank hasn't synced in a while. We'll disconnect it in <strong>${msg.daysUntilDisconnect} days</strong> unless you reconnect.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),

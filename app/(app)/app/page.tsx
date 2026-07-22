@@ -8,6 +8,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { withD1Retry } from "@/lib/db/session-db";
 import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -90,12 +91,17 @@ export default async function AppDashboard({
   // Timezone comes from the middleware-stamped profile header — no D1 read on
   // the hot path. Falls back to a direct read only when the header is missing.
   const cachedProfile = await getRequestProfile();
+  // The un-caught DB_CORE queries on this page (this fallback, accounts,
+  // budgets, goals, snapshots) get withD1Retry so a transient D1 backend blip
+  // retries instead of failing the hero render (the 2026-07-22
+  // /app/transactions incident, applied here pre-emptively). Ledger queries
+  // are covered already — ledgerForUser() returns a retryingBinding.
   const tzPromise: Promise<string | null> = cachedProfile
     ? Promise.resolve(cachedProfile.preferredTimezone)
-    : env.DB_CORE
+    : withD1Retry(() => env.DB_CORE
         .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
         .bind(userId)
-        .first<{ preferred_timezone: string | null }>()
+        .first<{ preferred_timezone: string | null }>())
         .then((r) => r?.preferred_timezone ?? null);
 
   const [scope, timezone, budgetView] = await Promise.all([
@@ -130,23 +136,23 @@ export default async function AppDashboard({
   // this worker is CPU-bound (wall≈cpu) — flushing the hero early gives the
   // browser real numbers + lets it start fetching client chunks while the
   // server finishes rendering the rest.
-  const accountsResP = env.DB_CORE.prepare(
+  const accountsResP = withD1Retry(() => env.DB_CORE.prepare(
     `SELECT type, subtype, current_balance_cents FROM accounts
      WHERE ${acctSc.whereClause}
        AND (plaid_item_id IS NULL
             OR plaid_item_id NOT IN (
               SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
             ))`,
-  ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; subtype: string; current_balance_cents: number }>();
+  ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; subtype: string; current_balance_cents: number }>());
 
   const currentMonthTxnsP = ledgerForUser(userId, env).prepare(
     `SELECT amount_cents, category_id, excluded_from_rate FROM transactions
      WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
   ).bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds).all<{ amount_cents: number; category_id: string | null; excluded_from_rate: number }>();
 
-  const budgetsRawP = env.DB_CORE.prepare(
+  const budgetsRawP = withD1Retry(() => env.DB_CORE.prepare(
     `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
-  ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>();
+  ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>());
 
   // Budget-method check (Sprint 2): the setup row + the read-time income
   // overlay (lib/budget-methods/income.ts) — the household-summed profile
@@ -218,14 +224,14 @@ export default async function AppDashboard({
     .first<{ role: string | null; setup_prompted_at: string | null; reactivated_at: string | null; last_active_method: string | null; getting_started_dismissed: number }>()
     .catch(() => null);
 
-  const goalsResP = env.DB_CORE.prepare(
+  const goalsResP = withD1Retry(() => env.DB_CORE.prepare(
     `SELECT g.id, g.name, g.type, g.emoji, g.target_amount_cents, g.current_amount_cents,
             g.target_date, g.account_id, g.starting_balance_cents,
             a.current_balance_cents AS account_balance_cents
      FROM goals g
      LEFT JOIN accounts a ON a.id = g.account_id
      WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active' AND g.archived_at IS NULL`,
-  ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
+  ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>());
 
   const recentTxnsRawP = ledgerForUser(userId, env).prepare(
     `SELECT id, date, name, merchant_name, merchant_name_normalized, merchant_logo_url, amount_cents, category_id
@@ -241,7 +247,7 @@ export default async function AppDashboard({
   const cashFlowAggP = getDashboardCashflowAgg(userId, env, scope, transferIds, sixMonthsAgo)
     .then((results) => ({ results }));
 
-  const snapshotsResP = env.DB_CORE.prepare(
+  const snapshotsResP = withD1Retry(() => env.DB_CORE.prepare(
     // GROUP BY month: each household member writes a snapshot of the SAME
     // household net worth under their own user_id, so a 2-person household has
     // up to 2 identical rows per month. Collapse to one row per month (else the
@@ -250,7 +256,7 @@ export default async function AppDashboard({
      FROM net_worth_snapshots WHERE ${nwSc.whereClause}
      GROUP BY month
      ORDER BY month DESC LIMIT 24`,
-  ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>();
+  ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>());
 
   const coachConnectionRowP = env.DB_CORE.prepare(
     "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",

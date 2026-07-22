@@ -38,6 +38,7 @@ import { getRecurringMerchantBadges } from "@/lib/recurring";
 import { resolvePlanTier } from "@/lib/billing/tier";
 import { decryptAccountMask } from "@/lib/encryption";
 import { r2Url } from "@/lib/r2-public-url";
+import { parseEnrichmentBlob, type EnrichmentBlob } from "@/lib/plaid/enrichment-blob";
 import { logger } from "@/lib/log";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
 
@@ -82,31 +83,12 @@ const DETAIL_COLUMNS = `id, user_id, date, merchant_name, merchant_name_normaliz
   location_city, location_region, location_country, location_lat, location_lon,
   payment_channel, enrichment_data`;
 
-/** Everything the enrichment_data JSON blob (migration 0140) can carry —
- *  parsed once per detail read and shared by the location/website/
- *  counterparties extractors below, rather than each re-parsing the string. */
-interface ParsedEnrichmentBlob {
-  address?:      string | null;
-  storeNumber?:  string | null;
-  website?:      string | null;
-  counterparties?: Array<{ name?: string | null; type?: string | null; logoUrl?: string | null }>;
-}
-
-function parseEnrichmentBlob(enrichmentData: string | null): ParsedEnrichmentBlob | null {
-  if (!enrichmentData) return null;
-  try {
-    return JSON.parse(enrichmentData) as ParsedEnrichmentBlob;
-  } catch {
-    return null;
-  }
-}
-
 /** Small display-only counterparty list — e.g. distinguishing "DoorDash" the
  *  marketplace from "Burger King" the actual merchant. Capped at 3; this is
  *  purely additive display data and separate from merchant_entity_id /
  *  counterparty_entity_id, which still own rule-keying. */
 function extractCounterparties(
-  blob: ParsedEnrichmentBlob | null,
+  blob: EnrichmentBlob | null,
 ): TransactionDetailResponse["counterparties"] {
   if (!blob?.counterparties?.length) return null;
   const out = blob.counterparties

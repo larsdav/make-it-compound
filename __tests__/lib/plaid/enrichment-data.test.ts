@@ -12,6 +12,7 @@
  */
 
 import { buildEnrichmentData, type PlaidTx } from "@/lib/plaid/sync";
+import { parseEnrichmentBlob } from "@/lib/plaid/enrichment-blob";
 
 function baseTx(overrides: Partial<PlaidTx> = {}): PlaidTx {
   return {
@@ -99,5 +100,45 @@ describe("buildEnrichmentData", () => {
     expect(parsed.storeNumber).toBe("1700");
     expect(parsed.counterparties).toHaveLength(1);
     expect(parsed.website).toBe("walmart.com");
+  });
+
+  // Round-trip through the SHARED EnrichmentBlob type (2026-07-22) — the
+  // writer (buildEnrichmentData) and the reader (parseEnrichmentBlob, used by
+  // the transaction-detail read) are pinned to one shape. A field rename on
+  // either side breaks this test instead of silently degrading to null in
+  // the detail UI.
+  it("round-trips: parseEnrichmentBlob reads back exactly what buildEnrichmentData wrote", () => {
+    const json = buildEnrichmentData(baseTx({
+      location: { address: "13425 Community Rd", postal_code: "92064", store_number: "1700" },
+      counterparties: [
+        {
+          name: "DoorDash", type: "marketplace", logo_url: "https://logos/doordash.png",
+          website: "doordash.com", entity_id: "ent-dd", confidence_level: "HIGH",
+        },
+      ],
+      personal_finance_category_icon_url: "https://icons/general-merch.png",
+      transaction_type: "digital",
+      transaction_code: "purchase",
+      website: "doordash.com",
+    }));
+    const blob = parseEnrichmentBlob(json);
+    expect(blob).toEqual({
+      address: "13425 Community Rd",
+      postalCode: "92064",
+      storeNumber: "1700",
+      counterparties: [{
+        name: "DoorDash", type: "marketplace", logoUrl: "https://logos/doordash.png",
+        website: "doordash.com", entityId: "ent-dd", confidenceLevel: "HIGH",
+      }],
+      pfcIconUrl: "https://icons/general-merch.png",
+      transactionType: "digital",
+      transactionCode: "purchase",
+      website: "doordash.com",
+    });
+  });
+
+  it("parseEnrichmentBlob degrades to null on null/malformed input", () => {
+    expect(parseEnrichmentBlob(null)).toBeNull();
+    expect(parseEnrichmentBlob("not json {")).toBeNull();
   });
 });

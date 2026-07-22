@@ -10,9 +10,6 @@ export type UserRole = "user" | "client" | "customer" | "coach" | "admin";
 /** profiles.household_role CHECK constraint. */
 export type HouseholdRole = "owner" | "member";
 
-/** profiles.status CHECK constraint. */
-export type ProfileStatus = "invited" | "active" | "paused";
-
 /** `user` object inside GET /api/mobile/boot. */
 export interface BootUser {
   id:    string;

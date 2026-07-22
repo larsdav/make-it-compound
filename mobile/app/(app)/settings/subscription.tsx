@@ -1,4 +1,4 @@
-import { ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, View } from "react-native";
 import { formatDate } from "@compound/shared";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
@@ -13,13 +13,16 @@ const PLAN_LABEL: Record<string, string> = {
   legacy_free: "Free (Legacy)",
 };
 
-/** Subscription status — READ-ONLY by design (store-safe, 2026-06-24).
- *  Purchasing, switching plans, updating a card, and cancelling all happen on
- *  the web (makeitcompound.com). Apple App Review 3.1.1/3.1.3 and Google Play
- *  Billing forbid in-app management of (or external links to) a digital
- *  subscription that isn't sold through native IAP, and we have no native IAP.
- *  So this screen shows status only and points the user to the website — it
- *  never opens a checkout/portal or changes the plan from inside the app.
+/** Subscription status — READ-ONLY (store-safe). Purchasing, switching plans,
+ *  updating a card, and cancelling all happen on the web. Platform copy
+ *  differs (G0 hardening 2026-07-22, docs/apple-iap-plan.md):
+ *  - ANDROID (live on Play): Netflix-style — states that subscriptions can't
+ *    be purchased or managed in the app, with NO website mention. Play's
+ *    anti-steering rule makes naming where to pay the violation; never
+ *    reintroduce a URL into an Android-visible string here.
+ *  - iOS: still shows makeitcompound.com as plain text — interim only. The
+ *    3.1.1 rejection (2026-07-22) made native IAP mandatory; Phase 4 of the
+ *    plan gives this screen a PlanPicker + "Manage in App Store".
  *
  *  Also hosts the read-only ClientInvoicesCard (coach-issued bills — the
  *  `coach_invoice` notification's /app/settings/billing actionUrl routes
@@ -82,13 +85,22 @@ export default function SubscriptionSettingsScreen() {
               No subscription on file.
             </Text>
           )}
-          <Text className="mt-4 font-sans text-sm text-muted-foreground">
-            Your plan, payment method, and cancellation are managed on our
-            website. Sign in at the address below to make changes.
-          </Text>
-          <Text className="mt-2 font-sans text-base font-semibold text-foreground">
-            makeitcompound.com
-          </Text>
+          {Platform.OS === "android" ? (
+            <Text className="mt-4 font-sans text-sm text-muted-foreground">
+              Compound subscriptions can&apos;t be purchased or managed in the
+              app.
+            </Text>
+          ) : (
+            <>
+              <Text className="mt-4 font-sans text-sm text-muted-foreground">
+                Your plan, payment method, and cancellation are managed on our
+                website. Sign in at the address below to make changes.
+              </Text>
+              <Text className="mt-2 font-sans text-base font-semibold text-foreground">
+                makeitcompound.com
+              </Text>
+            </>
+          )}
         </Card>
         <ClientInvoicesCard />
       </ScrollView>

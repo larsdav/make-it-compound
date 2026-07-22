@@ -257,7 +257,7 @@ export function AddHomeSheet({
               <View className="mt-4">
                 <PlusUpsellCard
                   title="Automatic home valuation"
-                  body="Estimate your home's value from its address and refresh it monthly — included in Compound Plus. You can still add it with a manual value for free. Manage your plan on the web."
+                  body="Estimate your home's value from its address and refresh it monthly — included in Compound Plus. You can still add it with a manual value for free."
                 />
               </View>
             ) : null}

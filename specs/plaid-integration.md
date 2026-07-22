@@ -97,6 +97,12 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   `postal_code`/`store_number`, the PFC icon url, `transaction_type`/`code`,
   `website`) — queryable fields get columns, everything else lives in the
   blob so a future Plaid enrichment field never needs its own migration.
+  The blob's shape is the shared `EnrichmentBlob` type
+  ([lib/plaid/enrichment-blob.ts](../lib/plaid/enrichment-blob.ts)) — one
+  interface for writer + readers. `merchant_entity_id`/
+  `counterparty_entity_id` stamp Enrich-cache-first with the payload's free
+  entity ids as fallback (2026-07-22, `payloadEntityIds` — see the cost
+  section note).
   All of this rides the base Transactions product already reported above —
   confirmed against the Plaid SDK types that `counterparties` is on the
   base `Transaction` object, NOT gated behind the separately-billed
@@ -318,11 +324,23 @@ entitlement-lapsed users.
 - **Timing:** `subscriptions.entitlement_lost_at` (migration 0103) — set ONCE
   on the webhook transition into a non-granting status (COALESCE so dunning
   `subscription.updated` events don't reset the clock), cleared on recovery.
-  Expired trials have a NULL stamp; their lapse derives from `trial_ends_at`.
+  Expired trials still `trialing` have a NULL stamp; their lapse derives from
+  `trial_ends_at`. Once the trial-emails cron flips a card-free trial to
+  `cancelled` it stamps `entitlement_lost_at = trial_ends_at` (2026-07-22, both
+  the day-7 flip and `sweepExpiredCardFreeTrials`) — a cancelled row with a
+  NULL stamp matches neither pre-filter branch and would never be reaped
+  (migration 0146 backfilled the stranded rows).
 - **Grace is per-status:** cancelled 3d, expired trial 5d, `past_due`/`paused`
   21d (must outlast the processor's payment retries so a recovered payment isn't
   revoked for nothing). A `bank_disconnect_warning` email fires `WARN_LEAD_DAYS` (4)
-  before, KV-deduped (`reap-warn:<userId>`).
+  before, KV-deduped (`reap-warn:<userId>`). The reaper's message carries
+  `reason: "entitlement_lapsed"`, which renders the lapsed-subscription copy
+  ("subscription ended — resubscribe within N days to keep your bank
+  connections", CTA `/app/settings/billing`, always-allowed for a gated
+  consumer) — NOT the stale/dormant sweeps' "hasn't synced / reconnect" copy,
+  which is wrong advice for a churned user whose banks sync fine and whose
+  `/app/accounts` is behind the sub gate (fixed 2026-07-22; source-pinned by
+  `__tests__/src/workers/queue-consumer-bank-disconnect-copy.test.ts`).
 - **Never revokes a covered user.** Each candidate is re-checked with
   `isEntitledToApp` ([lib/billing/entitlement.ts](../lib/billing/entitlement.ts)) —
   the same coach/household/sponsored-seat coverage logic the middleware gate
@@ -573,8 +591,18 @@ entitlement-lapsed users.
 - **Transaction enrichment (location, counterparties, payment_channel,
   PFC confidence — migration 0140) is free**, riding the base Transactions
   row above. It is NOT the same thing as the separately-billed Enrich row
-  below — Enrich (`lib/plaid/enrich.ts`) exists for a different purpose
-  (backfilling manually-added/legacy transactions) and is unaffected by 0140.
+  below (`lib/plaid/enrich.ts`). **Since 2026-07-22 the free payload also
+  displaces billed Enrich calls where it can:** descriptions whose payload
+  already carried an entity id + a PFC skip the inline Enrich fill AND the
+  drain-cron placeholder entirely (`skipFill` in `lookupManyWithInlineFill`
+  — cache reads still served; payment networks are NEVER skipped), and the
+  `merchant_entity_id`/`counterparty_entity_id` columns are stamped from the
+  payload (`payloadEntityIds`) when the Enrich cache has nothing, with a
+  later Enrich-backed sync upgrading the value via the upsert's COALESCE.
+  Enrich's remaining unique jobs: no-PFC banks (round-2 system detection),
+  garbage descriptors (clean name/logo), pass-through recipient resolution
+  (Venmo → actual recipient), and manual/CSV rows (which never see a Plaid
+  payload).
 - **[lib/plaid/cost-model.ts](../lib/plaid/cost-model.ts) is the single source
   of truth for these unit economics (2026-07-10)** — per-account rates, the
   Plus-only recurring/investments adders, Paddle fee constants, and the

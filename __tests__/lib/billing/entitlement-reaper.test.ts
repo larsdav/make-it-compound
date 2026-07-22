@@ -99,7 +99,9 @@ describe("runEntitlementReaper", () => {
     const res = await runEntitlementReaper(env);
     expect(revokeMock).not.toHaveBeenCalled();
     expect(res.warned).toBe(1);
-    expect(sent[0]).toMatchObject({ type: "bank_disconnect_warning", userId: "u1" });
+    // reason selects the lapsed-subscription copy branch in renderEmail — the
+    // default "reconnect" copy is wrong advice for a churned user.
+    expect(sent[0]).toMatchObject({ type: "bank_disconnect_warning", userId: "u1", reason: "entitlement_lapsed" });
   });
 
   it("neither warns nor revokes early in the grace window", async () => {

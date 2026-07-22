@@ -101,17 +101,30 @@ function displayName(d: { merchantNameNormalized?: string | null; merchantName: 
   return d.merchantNameNormalized || d.merchantName || d.name;
 }
 
-/** "via DoorDash" caption when Plaid's counterparties[] separates the actual
- *  merchant (e.g. Burger King) from the marketplace that processed the charge
- *  (DoorDash). Null when there's no distinct marketplace party, or the
- *  marketplace IS the displayed name (nothing to disambiguate). */
+/** "via DoorDash" / "via PayPal" caption when Plaid's counterparties[]
+ *  separates the actual merchant (e.g. Burger King) from the platform that
+ *  processed the charge — a marketplace (DoorDash) or a pass-through payment
+ *  app (PayPal/Venmo/Cash App, 2026-07-22). Null when there's no distinct
+ *  platform party, or the platform IS the displayed name (nothing to
+ *  disambiguate). */
 function marketplaceCaptionFor(
   counterparties: TransactionDetailResponse["counterparties"],
   displayedName: string,
 ): string | null {
-  const marketplace = counterparties?.find((c) => c.type === "marketplace");
-  if (!marketplace || marketplace.name.toLowerCase() === displayedName.toLowerCase()) return null;
-  return marketplace.name;
+  const platform = counterparties?.find(
+    (c) => c.type === "marketplace" || c.type === "payment_app",
+  );
+  if (!platform || platform.name.toLowerCase() === displayedName.toLowerCase()) return null;
+  return platform.name;
+}
+
+/** "Online purchase" / "In-store purchase" caption from Plaid's
+ *  payment_channel (2026-07-22). 'other'/null (manual + pre-0140 rows) render
+ *  nothing — absence of signal, not a third kind of purchase. */
+function channelCaptionFor(paymentChannel: string | null | undefined): string | null {
+  if (paymentChannel === "online")   return "Online purchase";
+  if (paymentChannel === "in store") return "In-store purchase";
+  return null;
 }
 
 /** "13425 Community Rd #1700 · Poway, CA" — as much as Plaid gave us, most
@@ -257,6 +270,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
   const name = displayName(detail);
   const marketplaceCaption = marketplaceCaptionFor(detail.counterparties, name);
   const locationCaption = locationCaptionFor(detail.location);
+  const channelCaption = channelCaptionFor(detail.paymentChannel);
   const websiteHref = websiteHrefFor(detail.website);
   const hasSplits = (detail.splits?.length ?? 0) > 0;
   const foundCategory = categories.find((c) => c.id === categoryId) ?? null;
@@ -625,10 +639,11 @@ export default function TransactionDetailClient({ detail, categories, methodProp
           </p>
         )}
 
-        {/* Marketplace/merchant disambiguation (2026-07-21) — e.g. "via
-            DoorDash" when Plaid's counterparties[] shows the actual merchant
-            (Burger King) separately from the marketplace that processed the
-            charge (DoorDash). */}
+        {/* Platform/merchant disambiguation (2026-07-21; payment apps
+            2026-07-22) — e.g. "via DoorDash"/"via PayPal" when Plaid's
+            counterparties[] shows the actual merchant (Burger King)
+            separately from the marketplace or payment app that processed
+            the charge. */}
         {marketplaceCaption && (
           <p className="text-xs text-gray-400 dark:text-ink-50/50 italic mt-1">
             via {marketplaceCaption}
@@ -640,6 +655,15 @@ export default function TransactionDetailClient({ detail, categories, methodProp
         {locationCaption && (
           <p className="text-xs text-gray-400 dark:text-ink-50/50 mt-1">
             📍 {locationCaption}
+          </p>
+        )}
+
+        {/* Online vs. in-store (2026-07-22, Plaid payment_channel) — the
+            per-transaction complement to the dashboard's aggregate split.
+            Silent for 'other'/manual/pre-0140 rows. */}
+        {channelCaption && (
+          <p className="text-xs text-gray-400 dark:text-ink-50/50 mt-1">
+            {channelCaption}
           </p>
         )}
 

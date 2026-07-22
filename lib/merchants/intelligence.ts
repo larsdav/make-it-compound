@@ -242,7 +242,16 @@ export interface FillContext {
 export async function lookupManyWithInlineFill(
   rawDescriptions: string[],
   env:             CompoundEnv,
-  opts:            { maxInlineCalls?: number; context?: FillContext } = {},
+  opts:            {
+    maxInlineCalls?: number;
+    context?:        FillContext;
+    /** Descriptions to exclude from Enrich ENTIRELY — no inline call AND no
+     *  drain-cron placeholder (2026-07-22). The Plaid sync passes descs whose
+     *  payload already carried an entity id + PFC, where a billed call would
+     *  only re-derive free data. Cache HITS for these descs still return —
+     *  the skip governs spend, not reads. */
+    skipFill?:       Set<string>;
+  } = {},
 ): Promise<Map<string, MerchantIntelligence>> {
   const maxInline = opts.maxInlineCalls ?? 50;
   const out = await lookupMany(rawDescriptions, env);
@@ -252,6 +261,7 @@ export async function lookupManyWithInlineFill(
   // sparse, Enrich already gave us its best answer. Don't re-call.
   const needFill = new Set<string>();
   for (const desc of rawDescriptions) {
+    if (opts.skipFill?.has(desc)) continue;
     const cur = out.get(desc);
     if (!cur || cur.enrichStatus === "disabled" || cur.enrichStatus === "pending") {
       needFill.add(desc);

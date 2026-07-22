@@ -626,11 +626,25 @@ export default function TransactionDetailScreen() {
   // Plaid Enrich's cleaned merchant name wins for display when present; the
   // raw bank descriptor (`t.name`) still shows below it when it differs.
   const displayName = t.merchantNameNormalized ?? t.merchantName ?? t.name;
-  const marketplace = t.counterparties?.find((c) => c.type === "marketplace");
+  // Marketplace OR pass-through payment app (PayPal/Venmo/Cash App,
+  // 2026-07-22) — the platform that processed the charge, when it differs
+  // from the displayed merchant. Mirrors the web detail page.
+  const marketplace = t.counterparties?.find(
+    (c) => c.type === "marketplace" || c.type === "payment_app",
+  );
   const marketplaceCaption =
     marketplace && marketplace.name.toLowerCase() !== displayName.toLowerCase()
       ? marketplace.name
       : null;
+  // "Online purchase" / "In-store purchase" from Plaid's payment_channel
+  // (2026-07-22) — per-transaction complement to the dashboard's aggregate
+  // split. 'other'/null (manual + pre-0140 rows) render nothing.
+  const channelCaption =
+    t.paymentChannel === "online"
+      ? "Online purchase"
+      : t.paymentChannel === "in store"
+        ? "In-store purchase"
+        : null;
   // "13425 Community Rd #1700 · Poway, CA" — as much as Plaid gave us, most
   // specific first. Null for online purchases/transfers/manual rows/
   // pre-migration syncs, where Plaid returns no location at all.
@@ -709,6 +723,12 @@ export default function TransactionDetailScreen() {
           {locationCaption ? (
             <Text className="mt-0.5 text-center font-sans text-xs text-muted-foreground">
               📍 {locationCaption}
+            </Text>
+          ) : null}
+          {/* Online vs. in-store (2026-07-22, Plaid payment_channel). */}
+          {channelCaption ? (
+            <Text className="mt-0.5 text-center font-sans text-xs text-muted-foreground">
+              {channelCaption}
             </Text>
           ) : null}
           <Text className="mt-1 font-sans text-sm text-muted-foreground">{formatFullDate(t)}</Text>
