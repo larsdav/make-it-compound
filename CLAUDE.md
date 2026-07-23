@@ -856,7 +856,7 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
 - [ ] Account deletion flow tested end to end — database verified clean after
 - [ ] Plaid webhook signature validation confirmed working
 - [ ] Anomaly detection alerts confirmed sending to admin email
-- [x] robots.txt configured — `/app/*` routes set to noindex (`app/robots.ts`: prod disallows `/app`, `/coach`, `/admin`, `/studio`, `/auth`, `/api`; non-prod workers disallow everything)
+- [x] robots.txt configured — `/app/*` routes set to noindex (`app/robots.txt/route.ts` — custom handler, NOT the typed `app/robots.ts` convention, so it can emit Content-Signal directives: prod disallows `/app`, `/coach`, `/admin`, `/studio`, `/auth`, `/api` + `Content-Signal: search=yes, ai-input=yes, ai-train=no`; non-prod workers disallow everything. Agent-discovery surfaces — Link header, `/.well-known/api-catalog`, Cloudflare Markdown for Agents — in [specs/marketing-content-legal.md](specs/marketing-content-legal.md) §Agent discovery)
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
 - [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/` (use plain grep, not ripgrep — rg skips the hidden `public/.well-known/` dir where the remaining markers live: Apple TEAMID + Android SHA-256)
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Paddle Dashboard products + price IDs

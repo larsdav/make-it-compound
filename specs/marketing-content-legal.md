@@ -182,12 +182,53 @@ pages, all `/help/[slug]` articles (from `ARTICLES`), the compare pages
 (derived from `COMPARISON_SLUGS` so new entries can't drift), and the public
 coach pages (`/c/[slug]` — approved AND accepting only, mirroring that page's
 robots rule; D1-queried at request time, failures logged). `sitemap.ts` and
-`robots.ts` are both `force-dynamic` — ENVIRONMENT and the D1 binding only
+the robots route are both `force-dynamic` — ENVIRONMENT and the D1 binding only
 exist in the worker at request time, and a statically-baked sitemap silently
-ships zero coach pages forever (2026-07-08 fix). `robots.ts` serves
-disallow-all whenever ENVIRONMENT is set and ≠ production, so the dev worker
-can never be indexed again (Google had indexed dev.makeitcompound.com and
-surfaced it for branded queries while prod was absent).
+ships zero coach pages forever (2026-07-08 fix). robots.txt is served by the
+custom route handler `app/robots.txt/route.ts` (NOT the typed `app/robots.ts`
+metadata convention — replaced 2026-07-23 because `MetadataRoute.Robots` cannot
+emit the Content-Signal directive; the disallow list and env behavior are
+unchanged and pinned by `__tests__/app/agent-discovery.test.ts` +
+`e2e/tests/seo.spec.ts`). It serves disallow-all whenever ENVIRONMENT is set
+and ≠ production, so the dev worker can never be indexed again (Google had
+indexed dev.makeitcompound.com and surfaced it for branded queries while prod
+was absent).
+
+## Agent discovery (2026-07-23)
+
+Machine-readable discovery surfaces for AI agents/crawlers, added off the
+isitagentready.com audit. Invariants:
+
+- **Content Signals in robots.txt** (`app/robots.txt/route.ts`): the prod
+  rules carry `Content-Signal: search=yes, ai-input=yes, ai-train=no`
+  (contentsignals.org) — search indexing and AI-answer grounding welcome,
+  AI training opted out. Changing the policy is a business decision, not a
+  refactor — keep the explanatory `#` comment block in sync with the values.
+- **RFC 9727 API catalog** at `/.well-known/api-catalog` — a static linkset
+  (`public/.well-known/api-catalog`, served as `application/linkset+json` via
+  a `next.config.ts` headers rule, same pattern as the app-association
+  files). It honestly describes `/api/*` as a first-party authenticated
+  surface (service-doc → `/help`, status → status.makeitcompound.com); there
+  is no public OpenAPI, so no `service-desc` — don't invent one.
+- **RFC 8288 Link header on the homepage** (`agentDiscoveryLink` in
+  `next.config.ts`): IANA-registered relations only (`api-catalog`, `help`,
+  `terms-of-service`, `privacy-policy`, `status`).
+- **Cloudflare Markdown for Agents** is ON zone-wide (the `content_converter`
+  zone setting, enabled via API 2026-07-23): a request with
+  `Accept: text/markdown` gets the HTML converted to markdown at the edge
+  (`Content-Type: text/markdown`, `x-markdown-tokens`). Zone config, not
+  code — survives deploys; flip off via the same setting if it misbehaves.
+- **Deliberate non-goals** (nothing to advertise / out of scope — don't add
+  without a product change): OAuth/OIDC discovery + auth.md (no third-party
+  API auth; Supabase is the IdP), MCP server card + agent-skills index (no
+  MCP server), WebMCP (marketing-page JS payload for no value), DNS-AID
+  (draft spec), and every agent-payment protocol (x402/MPP/UCP/ACP — on-site
+  payment processing is out of scope; Paddle is MoR).
+- **Bot-protection tradeoff:** Super Bot Fight Mode challenges unverified
+  automated clients (bare curl / unknown scanners) site-wide, so audit
+  checkers may report 403s even though verified AI bots (`sbfm_verified_bots:
+  allow`) and browser-UA agents pass. Loosening SBFM to satisfy a checker is
+  a security decision — don't do it casually.
 
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.

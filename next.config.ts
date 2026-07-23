@@ -70,6 +70,24 @@ const marketingCache = [
   { key: "Cache-Control", value: "public, s-maxage=300, stale-while-revalidate=3600" },
 ];
 
+// Agent-discovery Link header (RFC 8288) on the homepage — points AI agents at
+// the machine-readable entry points. All relation types are IANA-registered
+// (api-catalog: RFC 9727; status/service-doc: RFC 8631; terms-of-service/
+// privacy-policy: RFC 6903). The catalog itself is the static file
+// public/.well-known/api-catalog (content-type forced below).
+const agentDiscoveryLink = [
+  {
+    key: "Link",
+    value: [
+      '</.well-known/api-catalog>; rel="api-catalog"',
+      '</help>; rel="help"',
+      '</terms>; rel="terms-of-service"',
+      '</privacy>; rel="privacy-policy"',
+      '<https://status.makeitcompound.com>; rel="status"',
+    ].join(", "),
+  },
+];
+
 const nextConfig: NextConfig = {
   // PPR (cacheComponents) is intentionally disabled. Next 16.2.6 enables it
   // by default but it forbids `export const dynamic = "force-dynamic"` on 9+
@@ -145,7 +163,7 @@ const nextConfig: NextConfig = {
       { source: "/apple-icon.jpg",      headers: iconCache },
       // Marketing + static public pages — no user data (verified: nothing under
       // app/(main) reads the session server-side), safe for a short CDN cache.
-      { source: "/",                    headers: marketingCache },
+      { source: "/",                    headers: [...marketingCache, ...agentDiscoveryLink] },
       { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help|newsletter|security|subprocessors|dpa|delete-account|compare|coaches|budgeting-methods)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
       { source: "/help/:path*",         headers: marketingCache },
@@ -173,6 +191,15 @@ const nextConfig: NextConfig = {
         source: "/.well-known/assetlinks.json",
         headers: [
           { key: "Content-Type",  value: "application/json" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
+      // RFC 9727 API catalog (static linkset in public/.well-known/). The file
+      // is extensionless, so force the linkset media type the RFC requires.
+      {
+        source: "/.well-known/api-catalog",
+        headers: [
+          { key: "Content-Type",  value: "application/linkset+json" },
           { key: "Cache-Control", value: "public, max-age=3600" },
         ],
       },

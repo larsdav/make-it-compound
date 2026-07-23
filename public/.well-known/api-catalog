@@ -1,0 +1,21 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://makeitcompound.com/api/",
+      "service-doc": [
+        {
+          "href": "https://makeitcompound.com/help",
+          "type": "text/html",
+          "title": "Make It Compound help center. The /api/* surface is a first-party authenticated API for Compound's own web and mobile clients; there is no public/third-party API."
+        }
+      ],
+      "status": [
+        {
+          "href": "https://status.makeitcompound.com",
+          "type": "text/html",
+          "title": "Make It Compound service status"
+        }
+      ]
+    }
+  ]
+}

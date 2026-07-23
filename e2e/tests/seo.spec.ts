@@ -47,6 +47,10 @@ test.describe("robots.txt", () => {
   test("references the sitemap", () => {
     expect(robotsText).toMatch(/Sitemap:/i);
   });
+
+  test("declares Content Signals (AI usage preferences)", () => {
+    expect(robotsText).toMatch(/Content-Signal:\s*search=yes, ai-input=yes, ai-train=no/);
+  });
 });
 
 // ── sitemap.xml ───────────────────────────────────────────────────────────────
