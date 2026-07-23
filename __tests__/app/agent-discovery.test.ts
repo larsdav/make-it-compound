@@ -6,13 +6,22 @@
  *    app/robots.ts convention can't emit Content-Signal lines). Must keep the
  *    SEO disallow list AND the Content-Signal directive, and must stay
  *    disallow-all on deployed non-prod (the dev-indexing incident, 2026-07-07).
- *  - /.well-known/api-catalog (public/, RFC 9727) — must stay valid
- *    linkset+json (RFC 9264): a "linkset" array whose entries carry an anchor
- *    and at least one link relation with href targets.
+ *  - /.well-known/api-catalog (RFC 9727) — must stay valid linkset+json
+ *    (RFC 9264): a "linkset" array whose entries carry an anchor and at least
+ *    one link relation with href targets.
+ *  - /.well-known/apple-app-site-association — Apple requires
+ *    application/json on this extensionless file or iOS silently drops the
+ *    Universal Links association.
+ *
+ * Both well-known files are ROUTE HANDLERS under app/well-known/* behind
+ * rewrites in next.config.ts — NOT public/ static files — because OpenNext
+ * serves public/ assets from the asset layer where next.config headers()
+ * rules never apply, so an extensionless static file ships with no
+ * Content-Type (found live 2026-07-23). Don't move them back to public/.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { GET as robotsGet } from "@/app/robots.txt/route";
+import { GET as catalogGet } from "@/app/well-known/api-catalog/route";
+import { GET as aasaGet } from "@/app/well-known/apple-app-site-association/route";
 
 describe("robots.txt route", () => {
   const oldEnv = process.env.ENVIRONMENT;
@@ -44,12 +53,10 @@ describe("robots.txt route", () => {
 });
 
 describe("/.well-known/api-catalog", () => {
-  it("is valid RFC 9264 linkset JSON with anchored link relations", () => {
-    const raw = readFileSync(
-      join(process.cwd(), "public/.well-known/api-catalog"),
-      "utf8",
-    );
-    const parsed = JSON.parse(raw) as { linkset: Array<Record<string, unknown>> };
+  it("is valid RFC 9264 linkset JSON with anchored link relations", async () => {
+    const res = catalogGet();
+    expect(res.headers.get("Content-Type")).toBe("application/linkset+json");
+    const parsed = (await res.json()) as { linkset: Array<Record<string, unknown>> };
     expect(Array.isArray(parsed.linkset)).toBe(true);
     expect(parsed.linkset.length).toBeGreaterThan(0);
     for (const entry of parsed.linkset) {
@@ -64,5 +71,18 @@ describe("/.well-known/api-catalog", () => {
         }
       }
     }
+  });
+});
+
+describe("/.well-known/apple-app-site-association", () => {
+  it("serves application/json (Apple hard-requires this MIME)", async () => {
+    const res = aasaGet();
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    const parsed = (await res.json()) as {
+      applinks: { details: Array<{ appIDs: string[] }> };
+      webcredentials: { apps: string[] };
+    };
+    expect(parsed.applinks.details[0]?.appIDs[0]).toContain("com.makeitcompound.app");
+    expect(parsed.webcredentials.apps[0]).toContain("com.makeitcompound.app");
   });
 });

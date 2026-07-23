@@ -39,10 +39,12 @@ export const TERMS_SOURCE_FILE   = "app/(main)/terms/page.tsx";
 export const PRIVACY_SOURCE_FILE = "app/(main)/privacy/page.tsx";
 
 /** SHA-256 (hex) of the rendering source file, line endings normalised to "\n". */
+// 2026-07-23: recomputed after adding `openGraph.url` metadata to both pages
+// (SEO fix — no change to any rendered legal text, so no version bump).
 export const TERMS_CONTENT_HASH =
-  "763e3d0b43c52c2a5b605ea559b2ebcd6f5e0a8b703ae83f1b4fe39801e1bebc";
+  "875196ad648b321f95da3e9aaf1a74ba458a26c9462f14c8fbd3e9ecfa5efaba";
 export const PRIVACY_CONTENT_HASH =
-  "832d6dcd34d8019e64bfb6cf0f27d241abf37f1d3be3c7e5d1d762d0503260a7";
+  "fa29f07776031688243280d6b00f28f3fade4188d3eb8d012aa2c8d0dee08825";
 /** Coach Agreement lives in the Terms page (Section 13) → same file, same hash. */
 export const COACH_AGREEMENT_CONTENT_HASH = TERMS_CONTENT_HASH;
 

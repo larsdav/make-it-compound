@@ -13,6 +13,7 @@ import {
   BLOG_PAGE_SIZE,
 } from "@/lib/blog/posts";
 import { urlFor } from "@/lib/sanity";
+import { PUBLISHER_JSONLD } from "@/lib/seo/organization";
 import Heading from "@/components/ui/Heading";
 import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
@@ -22,6 +23,7 @@ export const metadata: Metadata = {
   title: "Blog",
   description:
     "Free financial guidance for middle-income families. Practical advice on budgeting, debt payoff, investing, and building wealth — no jargon, no gatekeeping.",
+  openGraph: { url: `${SITE_URL}/blog` },
 };
 
 export const revalidate = 3600;
@@ -45,11 +47,7 @@ export default async function Blog() {
     "@type": "Blog",
     name: "Make It Compound Blog",
     url: `${SITE_URL}/blog`,
-    publisher: {
-      "@type": "Organization",
-      name: "Make It Compound",
-      url: SITE_URL,
-    },
+    publisher: PUBLISHER_JSONLD,
     blogPost: refs.map((p) => ({
       "@type": "BlogPosting",
       headline: p.title,
@@ -151,6 +149,20 @@ export default async function Blog() {
                   nextOffset={1 + gridPosts.length}
                   total={total}
                 />
+              )}
+
+              {/* Crawlable path to the same older posts the infinite scroll
+                  loads via JSON — server-rendered HTML link so non-JS
+                  crawlers (and link equity) reach /blog/page/2+. */}
+              {total > 1 + gridPosts.length && (
+                <p className="mt-12 text-center text-sm font-semibold">
+                  <Link
+                    href="/blog/page/2"
+                    className="text-brand-green hover:underline underline-offset-4"
+                  >
+                    Browse the archive →
+                  </Link>
+                </p>
               )}
             </>
           )}

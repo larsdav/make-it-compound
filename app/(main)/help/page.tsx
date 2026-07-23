@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: "Help Center",
   description:
     "Guides for getting started with Compound, security, billing, coaching, and data — searchable articles for every common question.",
+  openGraph: { url: `${SITE_URL}/help` },
 };
 
 export default function HelpIndex() {

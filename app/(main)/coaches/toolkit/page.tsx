@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import ToolkitSignupForm from "@/components/marketing/ToolkitSignupForm";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: "Free Client Onboarding Kit for Financial Coaches",
+  title: "Free Coach Onboarding Kit",
   description:
     "A free onboarding kit for financial coaches: a 20-question client intake questionnaire, a 60-minute first-session agenda, and a budget-method fit quiz.",
   alternates: { canonical: "/coaches/toolkit" },
+  openGraph: { url: `${SITE_URL}/coaches/toolkit` },
 };
 
 /**

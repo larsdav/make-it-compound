@@ -311,11 +311,17 @@ See [notifications-and-realtime.md](notifications-and-realtime.md). Tokens →
 
 ## Universal Links / App Links
 
-- `public/.well-known/apple-app-site-association` — iOS. `[PLACEHOLDER:TEAMID]`
+- `app/well-known/apple-app-site-association/route.ts` — iOS. A ROUTE HANDLER
+  behind a `next.config.ts` rewrite since 2026-07-23 (was
+  `public/.well-known/`): OpenNext serves `public/` assets from the asset
+  layer where `headers()` rules never apply, so the extensionless static file
+  shipped with NO Content-Type and Apple silently drops the association on
+  wrong MIME. The route sets `application/json` itself. `[PLACEHOLDER:TEAMID]`
   must be replaced with the 10-char Team ID before release.
-- `public/.well-known/assetlinks.json` — Android SHA-256 of the Play upload key.
-- `next.config.ts` pins both to `Content-Type: application/json` + 1h cache (Apple
-  silently drops the association on wrong MIME).
+- `public/.well-known/assetlinks.json` — Android SHA-256 of the Play upload
+  key. Stays static: the `.json` extension already yields `application/json`.
+- Serving model + verify commands: `public/.well-known/README.md`; guarded by
+  `__tests__/app/agent-discovery.test.ts`.
 
 ## Native client (`mobile/`)
 
@@ -352,7 +358,7 @@ correctly on tablets/foldables. Invariants:
 
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
-- [ ] Fill iOS Team ID + Android SHA-256 in `public/.well-known/*`
+- [ ] Fill iOS Team ID (`app/well-known/apple-app-site-association/route.ts`) + Android SHA-256 (`public/.well-known/assetlinks.json`)
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV
 - [ ] Verify Universal Links via Apple's CDN validator
 - [ ] Test push to a real device

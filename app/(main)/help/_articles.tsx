@@ -16,6 +16,9 @@ import { TRIAL_DAYS } from "@/schemas/domain/subscription";
  */
 export interface HelpArticle {
   slug:     string;
+  /** ISO date the article first shipped (from git history) — feeds the
+   *  Article JSON-LD's required datePublished. Set it when adding an article. */
+  publishedAt: string;
   title:    string;
   category: HelpCategory;
   summary:  string;
@@ -43,6 +46,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Getting started ──────────────────────────────────────────────────────
   {
     slug:     "getting-started",
+    publishedAt: "2026-05-22",
     title:    "Welcome to Compound",
     category: "Getting Started",
     summary:  "What Compound is, what you can do here, and the fastest path to a useful first session.",
@@ -82,6 +86,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "connect-bank",
+    publishedAt: "2026-05-22",
     title:    "Connecting a Bank Account",
     category: "Getting Started",
     summary:  "How the bank connection works, what we can see, and how to disconnect at any time.",
@@ -144,6 +149,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Account & security ──────────────────────────────────────────────────
   {
     slug:     "magic-link-troubleshooting",
+    publishedAt: "2026-05-22",
     title:    "I Didn't Receive My Sign-In Email",
     category: "Account & Security",
     summary:  "Common reasons the magic-link email doesn't arrive and how to fix each one.",
@@ -186,6 +192,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "two-factor-authentication",
+    publishedAt: "2026-05-22",
     title:    "Turning on Two-Factor Authentication",
     category: "Account & Security",
     summary:  "How to enable an authenticator app and what your recovery codes do.",
@@ -232,6 +239,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "active-sessions",
+    publishedAt: "2026-05-22",
     title:    "Managing Devices That Are Signed In",
     category: "Account & Security",
     summary:  "Where to see your active sessions and how to sign out remotely.",
@@ -257,6 +265,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "delete-account",
+    publishedAt: "2026-05-22",
     title:    "Deleting Your Account",
     category: "Account & Security",
     summary:  "Self-serve deletion with a 7-day grace period — no support ticket needed.",
@@ -305,6 +314,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Coaching ─────────────────────────────────────────────────────────────
   {
     slug:     "connect-to-a-coach",
+    publishedAt: "2026-05-22",
     title:    "Connecting with a Coach",
     category: "Coaching",
     summary:  "How the coach code works and what your coach can and can't see.",
@@ -361,6 +371,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Billing ──────────────────────────────────────────────────────────────
   {
     slug:     "billing-and-subscription",
+    publishedAt: "2026-05-22",
     title:    "Billing and Subscription",
     category: "Billing",
     summary:  "Trial, paid plans, what's included, and how to cancel.",
@@ -423,6 +434,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Data & privacy ───────────────────────────────────────────────────────
   {
     slug:     "export-data",
+    publishedAt: "2026-05-22",
     title:    "Exporting Your Data",
     category: "Data & Privacy",
     summary:  "Download a full copy of your account as JSON or CSV.",
@@ -470,6 +482,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "security-model",
+    publishedAt: "2026-05-22",
     title:    "How We Protect Your Data",
     category: "Data & Privacy",
     summary:  "The technical and operational protections behind Compound.",
@@ -524,6 +537,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Budgeting & features ─────────────────────────────────────────────────
   {
     slug:     "safe-to-spend",
+    publishedAt: "2026-05-26",
     title:    "What Is Safe to Spend?",
     category: "Budgeting & Features",
     summary:  "How Compound calculates the dollars you can actually spend this month without breaking your plan.",
@@ -562,6 +576,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "rollover-budgets",
+    publishedAt: "2026-05-26",
     title:    "Rollover Budgets — Carrying Unspent Money Forward",
     category: "Budgeting & Features",
     summary:  "When to turn on rollover for a budget category, and how the math works month over month.",
@@ -598,6 +613,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "recurring-detection",
+    publishedAt: "2026-05-26",
     title:    "How Compound Detects Subscriptions",
     category: "Budgeting & Features",
     summary:  "What counts as recurring, how price hikes and cancellations are flagged, and how to fix detection mistakes.",
@@ -654,6 +670,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "categorization-rules",
+    publishedAt: "2026-05-26",
     title:    "How Auto-Categorization Learns",
     category: "Budgeting & Features",
     summary:  "How correcting one transaction teaches Compound to handle similar ones automatically.",
@@ -695,6 +712,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "round-ups",
+    publishedAt: "2026-05-26",
     title:    "The Weekly Round-Up Card",
     category: "Budgeting & Features",
     summary:  "What &ldquo;you would have saved&rdquo; means, and how to actually move that money to a goal.",
@@ -727,6 +745,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "net-worth",
+    publishedAt: "2026-05-26",
     title:    "Net Worth — What It Means and How It Updates",
     category: "Budgeting & Features",
     summary:  "How Compound calculates net worth, what counts as an asset vs a debt, and how often it refreshes.",
@@ -768,6 +787,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "household-sharing",
+    publishedAt: "2026-05-26",
     title:    "Sharing Compound with a Partner",
     category: "Budgeting & Features",
     summary:  "What gets shared inside a household, what stays private, and how to invite or leave.",
@@ -805,6 +825,7 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "goals-vs-debts",
+    publishedAt: "2026-05-26",
     title:    "Goals vs Debts — When to Use Which",
     category: "Budgeting & Features",
     summary:  "How to decide whether something belongs as a savings goal or a debt to pay down.",

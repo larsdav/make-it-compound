@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Security & Trust",
   description:
     "How Compound protects financial data: AES-256-GCM encryption, per-user data isolation, magic-link auth, audit logging, and SOC 2-certified infrastructure.",
   alternates: { canonical: "/security" },
+  openGraph: { url: `${SITE_URL}/security` },
 };
 
 export const revalidate = 3600;

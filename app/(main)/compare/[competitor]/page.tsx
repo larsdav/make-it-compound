@@ -23,7 +23,7 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { competitor } = await params;
   const c = COMPARISONS[competitor];
-  if (!c) return {};
+  if (!c) notFound();
   return {
     title: c.metaTitle,
     description: c.metaDescription,

@@ -10,7 +10,7 @@ import Heading from "@/components/ui/Heading";
 import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: "Rent vs. Buy Calculator — The Honest Version",
+  title: "Rent vs. Buy Calculator",
   description:
     "Most online rent-vs-buy calculators lie by leaving out maintenance, opportunity cost, and selling costs. This one doesn't. Run your numbers in 60 seconds.",
   alternates: { canonical: "/resources/rent-vs-buy" },
@@ -54,11 +54,22 @@ const faqJsonLd = {
   })),
 };
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Rent vs. Buy — The Honest Version",
+  url: `${SITE_URL}/resources/rent-vs-buy`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function RentVsBuyPage() {
   return (
     <>
       <JsonLd data={resourceBreadcrumb("Rent vs. Buy Calculator", "rent-vs-buy")} />
       <JsonLd data={faqJsonLd} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Tool"
         headline="Rent vs. Buy — The Honest Version"

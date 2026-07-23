@@ -3,12 +3,14 @@ import Link from "next/link";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Data Processing Agreement",
   description:
-    "The Data Processing Agreement (DPA) between Make It Compound and coaches who connect clients to their dashboard — roles, security measures, sub-processors, breach notification, and data-subject rights.",
+    "The DPA between Make It Compound and coaches: processing roles, security measures, sub-processors, breach notification, and data-subject rights.",
   alternates: { canonical: "/dpa" },
+  openGraph: { url: `${SITE_URL}/dpa` },
 };
 
 export const revalidate = 3600;

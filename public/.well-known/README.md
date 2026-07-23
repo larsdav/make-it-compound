@@ -1,37 +1,56 @@
-# `.well-known/` — Universal Links + App Links
+# `.well-known/` — Universal Links + App Links + agent discovery
 
-These two files let iOS and Android route taps on `https://makeitcompound.com/...` straight into the installed mobile app instead of Safari/Chrome.
+iOS/Android deep-link manifests plus the RFC 9727 API catalog.
 
-## Files
+## Serving model (important — changed 2026-07-23)
 
-- **`apple-app-site-association`** — iOS Universal Links manifest. Must be served as `Content-Type: application/json` with **no file extension**. Apple fetches it from the apex domain on app install; misconfigure the MIME type and Universal Links silently fail.
-- **`assetlinks.json`** — Android App Links manifest. Same idea, less fussy on content-type but `application/json` is correct.
+OpenNext serves `public/` files straight from the Cloudflare asset layer,
+where `next.config.ts` `headers()` rules **never apply**. An extensionless
+static file therefore ships with **no Content-Type** — which is exactly what
+was happening to `apple-app-site-association` in production (Apple hard-
+requires `application/json` and iOS silently drops the association
+otherwise). So:
 
-## Placeholders to fill before launch
+- **`apple-app-site-association`** (iOS Universal Links) and
+  **`api-catalog`** (RFC 9727 linkset) are **route handlers** in
+  `app/well-known/*/route.ts`, reached via rewrites in `next.config.ts`
+  (`/.well-known/<name>` → `/well-known/<name>`). The route sets the MIME
+  itself. Do NOT re-add these as static files here — the asset layer would
+  serve them first, headerless.
+- **`assetlinks.json`** (Android App Links) stays a static file in this
+  directory — its `.json` extension already yields `application/json` from
+  the asset layer's extension mapping.
+- **`security.txt`** stays static (`.txt` → `text/plain`).
 
-1. `apple-app-site-association` → replace `[PLACEHOLDER:TEAMID]` with your Apple Developer Team ID (10-char string, e.g. `ABC1234DEF`). Found in App Store Connect → Membership.
-2. `assetlinks.json` → replace `[PLACEHOLDER: SHA-256 ...]` with the SHA-256 fingerprint of the Play upload key. Get from Play Console → app → "App integrity" → "App signing" → "Upload key certificate".
+Guarded by `__tests__/app/agent-discovery.test.ts`.
 
-If the iOS bundle ID isn't `com.makeitcompound.app`, update both files to match.
+## Placeholders to fill before mobile launch
 
-## Next.js config (already applied)
+1. `app/well-known/apple-app-site-association/route.ts` → replace
+   `[PLACEHOLDER:TEAMID]` with the Apple Developer Team ID (10-char string,
+   e.g. `ABC1234DEF`). Found in App Store Connect → Membership.
+2. `assetlinks.json` → replace `[PLACEHOLDER: SHA-256 ...]` with the SHA-256
+   fingerprint of the Play upload key. Get from Play Console → app → "App
+   integrity" → "App signing" → "Upload key certificate".
 
-`next.config.ts` is configured to serve both files as `application/json`
-with a 1-hour cache (see the `headers()` block). Apple is strict about the
-MIME type on the extensionless `apple-app-site-association` file — the OS
-silently drops the association if the Content-Type is wrong, so don't
-remove those header rules.
+If the iOS bundle ID isn't `com.makeitcompound.app`, update both to match.
 
 ## Verifying after deploy
 
 ```bash
-curl -I https://makeitcompound.com/.well-known/apple-app-site-association
+curl -sI https://makeitcompound.com/.well-known/apple-app-site-association -A "Mozilla/5.0"
 # → Content-Type: application/json
 
-curl -I https://makeitcompound.com/.well-known/assetlinks.json
+curl -sI https://makeitcompound.com/.well-known/assetlinks.json -A "Mozilla/5.0"
 # → Content-Type: application/json
+
+curl -sI https://makeitcompound.com/.well-known/api-catalog -A "Mozilla/5.0"
+# → Content-Type: application/linkset+json
 ```
 
-Apple also offers a validator: <https://app-site-association.cdn-apple.com/a/v1/makeitcompound.com>
+(The `-A` browser-ish User-Agent matters: Super Bot Fight Mode serves bare
+curl a 403 challenge page.)
+
+Apple validator: <https://app-site-association.cdn-apple.com/a/v1/makeitcompound.com>
 
 Google: <https://developers.google.com/digital-asset-links/tools/generator>

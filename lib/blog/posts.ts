@@ -42,6 +42,17 @@ export interface BlogPost {
   author: BlogAuthor | null;
 }
 
+/**
+ * Shared GROQ filter: only posts whose publish time has arrived. A future
+ * `publishedAt` is how editors schedule a post — without this every surface
+ * (list, count, JSON-LD refs, sitemap, detail) showed it the moment it was
+ * saved. Undated posts (`publishedAt` is nullable) stay visible, matching
+ * the pre-filter behavior. Paired with hourly fetch revalidation below so a
+ * scheduled post actually appears within an hour of its publish time (the
+ * Sanity webhook only fires on edits, not when a scheduled time arrives).
+ */
+export const PUBLISHED_FILTER = `(!defined(publishedAt) || publishedAt <= now())`;
+
 const POST_PROJECTION = `{
   _id,
   title,
@@ -70,9 +81,9 @@ export async function fetchBlogPosts(offset: number, limit: number): Promise<Blo
   const start = Math.max(0, Math.floor(offset));
   const end = start + Math.max(0, Math.floor(limit));
   return client.fetch(
-    `*[_type == "post"] | order(publishedAt desc) [${start}...${end}] ${POST_PROJECTION}`,
+    `*[_type == "post" && ${PUBLISHED_FILTER}] | order(publishedAt desc) [${start}...${end}] ${POST_PROJECTION}`,
     {},
-    { cache: "force-cache" },
+    { next: { revalidate: 3600 } },
   );
 }
 
@@ -80,7 +91,11 @@ export async function fetchBlogPosts(offset: number, limit: number): Promise<Blo
  *  fetching (no trailing empty request). `0` when Sanity isn't configured. */
 export async function fetchBlogPostCount(): Promise<number> {
   if (!sanityConfigured()) return 0;
-  return client.fetch(`count(*[_type == "post"])`, {}, { cache: "force-cache" });
+  return client.fetch(
+    `count(*[_type == "post" && ${PUBLISHED_FILTER}])`,
+    {},
+    { next: { revalidate: 3600 } },
+  );
 }
 
 export interface BlogPostRef {
@@ -95,9 +110,9 @@ export interface BlogPostRef {
 export async function fetchBlogPostRefs(): Promise<BlogPostRef[]> {
   if (!sanityConfigured()) return [];
   return client.fetch(
-    `*[_type == "post"] | order(publishedAt desc) { title, slug, publishedAt }`,
+    `*[_type == "post" && ${PUBLISHED_FILTER}] | order(publishedAt desc) { title, slug, publishedAt }`,
     {},
-    { cache: "force-cache" },
+    { next: { revalidate: 3600 } },
   );
 }
 

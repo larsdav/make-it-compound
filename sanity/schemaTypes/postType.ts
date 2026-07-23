@@ -19,6 +19,16 @@ export const postType = defineType({
       },
     }),
     defineField({
+      name: 'slugHistory',
+      title: 'Previous slugs',
+      type: 'array',
+      of: [defineArrayMember({type: 'string'})],
+      description:
+        'IMPORTANT — when you change the slug of a published post, add the OLD ' +
+        'slug here first. Old URLs then 301-redirect to the new one instead of ' +
+        'breaking (search rankings and shared links survive the rename).',
+    }),
+    defineField({
       name: 'author',
       type: 'reference',
       to: {type: 'author'},

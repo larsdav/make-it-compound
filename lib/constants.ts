@@ -29,6 +29,8 @@ export const FOOTER_RESOURCE_LINKS = [
   { label: "Rent vs. Buy Calculator",        href: "/resources/rent-vs-buy" },
   { label: "APR, APY & Loan Cost Calculator", href: "/resources/loan-calculators" },
   { label: "Compound Interest Calculator",   href: "/resources/compound-interest-calculator" },
+  { label: "50/30/20 Budget Calculator",     href: "/tools/50-30-20-calculator" },
+  { label: "Budget Method Quiz",             href: "/tools/budget-method-quiz" },
   { label: "Investment Starter Guide",       href: "/resources/investment-starter-guide.pdf" },
   { label: "Retirement Checklist",           href: "/resources/retirement-readiness-checklist.pdf" },
   { label: "Credit Score Roadmap",           href: "/resources/credit-score-roadmap.pdf" },

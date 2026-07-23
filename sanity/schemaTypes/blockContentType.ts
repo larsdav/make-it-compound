@@ -54,6 +54,30 @@ export const blockContentType = defineType({
               },
             ],
           },
+          // Internal site link — nudges authors to cross-link posts to the
+          // money pages (calculators, budgeting methods, comparisons) with a
+          // validated site-relative path instead of a hand-typed full URL.
+          // Rendered as a Next <Link> in app/(main)/blog/[slug]/page.tsx.
+          {
+            title: 'Site page',
+            name: 'internalLink',
+            type: 'object',
+            fields: [
+              {
+                title: 'Path (e.g. /tools/50-30-20-calculator)',
+                name: 'path',
+                type: 'string',
+                description:
+                  'Site-relative path starting with "/". Common targets: ' +
+                  '/tools/budget-method-quiz, /tools/50-30-20-calculator, ' +
+                  '/budgeting-methods/…, /resources/…, /compare/…, /pricing.',
+                validation: (rule) =>
+                  rule
+                    .required()
+                    .regex(/^\/[^\s]*$/, {name: 'site-relative path (must start with /)'}),
+              },
+            ],
+          },
         ],
       },
     }),

@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/delete-account" },
   title: "Delete Your Account",
   description:
     "How to request deletion of your Make It Compound (Compound) account and data, what is deleted, and what is retained.",
+  openGraph: { url: `${SITE_URL}/delete-account` },
 };
 
 const LAST_UPDATED = "June 18, 2026";

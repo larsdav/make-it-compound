@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/disclaimer" },
   title: "Disclaimer",
   description:
     "Important disclaimers regarding the financial education and software provided by Make It Compound.",
+  openGraph: { url: `${SITE_URL}/disclaimer` },
 };
 
 const LAST_UPDATED = "May 13, 2026";

@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
-  title: "Page Not Found | Make It Compound",
+  title: "Page Not Found",
   robots: { index: false, follow: false },
 };
 
@@ -45,6 +45,8 @@ export default function NotFound() {
               { label: "Home", href: "/" },
               { label: "Blog", href: "/blog" },
               { label: "Pricing", href: "/pricing" },
+              { label: "Budgeting Methods", href: "/budgeting-methods" },
+              { label: "Tools", href: "/tools" },
             ].map(({ label, href }) => (
               <Link
                 key={href}

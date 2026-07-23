@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
+import JsonLd from "@/components/seo/JsonLd";
+import { SITE_URL } from "@/lib/constants";
 import { COMPARISONS, COMPARISON_SLUGS } from "./data";
 
 export const metadata: Metadata = {
@@ -8,12 +10,28 @@ export const metadata: Metadata = {
   description:
     "Honest, feature-by-feature comparisons of Compound against YNAB, Monarch, Mint, EveryDollar & Copilot Money — plus when the other app wins.",
   alternates: { canonical: "/compare" },
+  openGraph: {
+    url: `${SITE_URL}/compare`,
+  },
+};
+
+const itemListJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "ItemList",
+  name: "Compound comparisons",
+  itemListElement: COMPARISON_SLUGS.map((slug, i) => ({
+    "@type": "ListItem",
+    position: i + 1,
+    name: COMPARISONS[slug]!.name,
+    url: `${SITE_URL}/compare/${slug}`,
+  })),
 };
 
 /** /compare — index of the comparison landing pages (growth WS-3). */
 export default function CompareIndexPage() {
   return (
     <>
+      <JsonLd data={itemListJsonLd} />
       <PageHero
         eyebrow="Comparisons"
         headline="How Compound Stacks Up"

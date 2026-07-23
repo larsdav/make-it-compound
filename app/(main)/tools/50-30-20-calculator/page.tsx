@@ -56,11 +56,22 @@ const faqJsonLd = {
   })),
 };
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "50/30/20 Budget Calculator",
+  url: `${SITE_URL}/tools/50-30-20-calculator`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function FiftyThirtyTwentyCalculatorPage() {
   return (
     <>
       <JsonLd data={toolBreadcrumb("50/30/20 Budget Calculator", "50-30-20-calculator")} />
       <JsonLd data={faqJsonLd} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Tool"
         headline="50/30/20 Budget Calculator"

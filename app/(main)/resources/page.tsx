@@ -5,12 +5,17 @@ import SectionHeading from "@/components/ui/SectionHeading";
 import Badge from "@/components/ui/Badge";
 import ResourceTabs from "./ResourceTabs";
 import NewsletterSignup from "@/components/marketing/NewsletterSignup";
+import JsonLd from "@/components/seo/JsonLd";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/resources" },
   title: "Free Resources for Coaches & Clients",
   description:
     "Free tools and templates for financial coaches and clients: intake forms, session agendas, debt and rent calculators, retirement checklists, and more.",
+  openGraph: {
+    url: `${SITE_URL}/resources`,
+  },
 };
 
 // ─── Audience-aware data ────────────────────────────────────────────────────
@@ -180,6 +185,28 @@ const individualResources: Resource[] = [
     icon: Icon.trending,
   },
   {
+    title: "50/30/20 Budget Calculator",
+    desc: "Type in your take-home pay and instantly see your needs, wants, and savings targets — the fastest way to get a starting budget on paper.",
+    format: "Interactive Calculator",
+    tag: "Budgeting",
+    tagVariant: "default",
+    href: "/tools/50-30-20-calculator",
+    ctaLabel: "Use the calculator",
+    coachUse: "Coaches: a two-minute first-session exercise that turns income into a concrete starting budget.",
+    icon: Icon.calculator,
+  },
+  {
+    title: "Budget Method Quiz",
+    desc: "Answer a few questions about how you think about money and get matched to the budgeting method most likely to stick — envelope, zero-based, 50/30/20, and more.",
+    format: "Interactive Quiz",
+    tag: "Budgeting",
+    tagVariant: "gold",
+    href: "/tools/budget-method-quiz",
+    ctaLabel: "Take the quiz",
+    coachUse: "Coaches: assign before onboarding so the method conversation starts from the client's own result.",
+    icon: Icon.check,
+  },
+  {
     title: "Investment Starter Guide",
     desc: "A step-by-step guide to opening your first investment account, choosing index funds, and setting up automatic contributions.",
     format: "PDF",
@@ -213,6 +240,18 @@ const individualResources: Resource[] = [
     icon: Icon.card,
   },
 ];
+
+const itemListJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "ItemList",
+  name: "Free resources for coaches and clients",
+  itemListElement: [...coachResources, ...individualResources].map((r, i) => ({
+    "@type": "ListItem",
+    position: i + 1,
+    name: r.title,
+    url: `${SITE_URL}${r.href}`,
+  })),
+};
 
 // ─── Card renderer ──────────────────────────────────────────────────────────
 
@@ -253,6 +292,8 @@ function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean 
 export default function Resources() {
   return (
     <>
+      <JsonLd data={itemListJsonLd} />
+
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Resources"

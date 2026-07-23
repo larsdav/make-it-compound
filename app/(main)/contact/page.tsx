@@ -8,12 +8,14 @@ import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-
 import Heading from "@/components/ui/Heading";
 import JsonLd from "@/components/seo/JsonLd";
 import HubSpotChat from "@/components/marketing/HubSpotChat";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
   title: "Contact & FAQ",
   description:
     "Questions about Compound? Sign up as a coach, email us, or follow along on social.",
+  openGraph: { url: `${SITE_URL}/contact` },
 };
 
 // ─── Contact options ──────────────────────────────────────────────────────────

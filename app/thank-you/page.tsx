@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { client } from "@/lib/sanity";
+import { PUBLISHED_FILTER } from "@/lib/blog/posts";
 import { SOCIAL_LINKS } from "@/lib/constants";
 import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
-  title: "Thank You | Make It Compound",
+  title: "Thank You",
   robots: { index: false, follow: false },
 };
 
@@ -24,7 +25,7 @@ async function getRecentPosts(): Promise<RecentPost[]> {
     return [];
   }
   return client.fetch(
-    `*[_type == "post"] | order(publishedAt desc) [0..2] {
+    `*[_type == "post" && ${PUBLISHED_FILTER}] | order(publishedAt desc) [0..2] {
       _id, title, slug, excerpt
     }`,
     {},

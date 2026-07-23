@@ -10,9 +10,9 @@ import Heading from "@/components/ui/Heading";
 import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: "Compound Interest Calculator — See What Time Does to Money",
+  title: "Compound Interest Calculator",
   description:
-    "Free compound interest calculator with monthly contributions. See your projected balance year by year, how growth overtakes your deposits, and what the same money earns in checking vs savings vs invested.",
+    "Free compound interest calculator with monthly contributions — see your balance year by year and the crossover year growth overtakes your deposits.",
   alternates: { canonical: "/resources/compound-interest-calculator" },
   openGraph: {
     title: "Compound Interest Calculator | Make It Compound",
@@ -58,11 +58,22 @@ const faqJsonLd = {
   })),
 };
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Compound Interest Calculator",
+  url: `${SITE_URL}/resources/compound-interest-calculator`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function CompoundInterestCalculatorPage() {
   return (
     <>
       <JsonLd data={resourceBreadcrumb("Compound Interest Calculator", "compound-interest-calculator")} />
       <JsonLd data={faqJsonLd} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Tool"
         headline="Compound Interest Calculator"

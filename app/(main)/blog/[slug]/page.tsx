@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { PortableText, type PortableTextComponents } from "@portabletext/react";
@@ -12,6 +12,8 @@ import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContent
 import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 import TextLink from "@/components/ui/TextLink";
 import { SITE_URL } from "@/lib/constants";
+import { PUBLISHED_FILTER } from "@/lib/blog/posts";
+import { PUBLISHER_JSONLD } from "@/lib/seo/organization";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 function slugify(text: string): string {
@@ -72,6 +74,8 @@ interface Post {
   title: string;
   slug: { current: string };
   publishedAt: string | null;
+  _createdAt: string;
+  _updatedAt: string;
   mainImage: { asset: { _ref: string }; alt?: string } | null;
   excerpt: string | null;
   body: unknown[] | null;
@@ -82,8 +86,10 @@ interface Post {
 
 async function getPost(slug: string): Promise<Post | null> {
   return client.fetch(
-    `*[_type == "post" && slug.current == $slug][0] {
+    `*[_type == "post" && slug.current == $slug && ${PUBLISHED_FILTER}][0] {
       _id,
+      _createdAt,
+      _updatedAt,
       title,
       slug,
       publishedAt,
@@ -99,10 +105,25 @@ async function getPost(slug: string): Promise<Post | null> {
   );
 }
 
+/**
+ * Slug-rename safety net: when no post matches the requested slug, look for a
+ * post whose `slugHistory` (maintained by editors in Studio on rename — see
+ * sanity/schemaTypes/postType.ts) contains it, and return the CURRENT slug so
+ * the caller can 301 instead of 404ing a URL that may hold backlinks/rankings.
+ */
+async function getRedirectSlug(oldSlug: string): Promise<string | null> {
+  const row: { slug: { current: string } } | null = await client.fetch(
+    `*[_type == "post" && $oldSlug in slugHistory && ${PUBLISHED_FILTER}][0] { slug }`,
+    { oldSlug },
+    { next: { revalidate: 3600 } }
+  );
+  return row?.slug.current ?? null;
+}
+
 async function getRelatedPosts(currentId: string, categoryTitles: string[]): Promise<RelatedPost[]> {
   if (!categoryTitles.length) {
     return client.fetch(
-      `*[_type == "post" && _id != $currentId] | order(publishedAt desc) [0..2] {
+      `*[_type == "post" && _id != $currentId && ${PUBLISHED_FILTER}] | order(publishedAt desc) [0..2] {
         _id, title, slug, publishedAt
       }`,
       { currentId },
@@ -110,7 +131,7 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
     );
   }
   return client.fetch(
-    `*[_type == "post" && _id != $currentId && count((categories[]->title)[@ in $cats]) > 0] | order(publishedAt desc) [0..2] {
+    `*[_type == "post" && _id != $currentId && ${PUBLISHED_FILTER} && count((categories[]->title)[@ in $cats]) > 0] | order(publishedAt desc) [0..2] {
       _id, title, slug, publishedAt
     }`,
     { currentId, cats: categoryTitles },
@@ -140,7 +161,7 @@ export async function generateStaticParams() {
     return [];
   }
   const slugs: { slug: { current: string } }[] = await client.fetch(
-    `*[_type == "post"]{ slug }`
+    `*[_type == "post" && ${PUBLISHED_FILTER}]{ slug }`
   );
   return slugs.map(({ slug }) => ({ slug: slug.current }));
 }
@@ -153,12 +174,21 @@ export async function generateMetadata({
   const { slug } = await params;
   const post: { title: string; excerpt: string | null; mainImage: { asset: { _ref: string } } | null } | null =
     await client.fetch(
-      `*[_type == "post" && slug.current == $slug][0] { title, excerpt, mainImage }`,
+      `*[_type == "post" && slug.current == $slug && ${PUBLISHED_FILTER}][0] { title, excerpt, mainImage }`,
       { slug },
       { next: { revalidate: 3600 } }
     );
 
-  if (!post) return { title: "Post Not Found" };
+  // Throw notFound() HERE, not just in the page body — metadata resolves
+  // before streaming starts, so a fallback title here ships the whole
+  // response as HTTP 200 (soft 404); throwing gets Google a real 404.
+  // Renamed slugs 301 to the current URL first (also a throw, so it too
+  // must happen at metadata time to carry the right status).
+  if (!post) {
+    const current = await getRedirectSlug(slug);
+    if (current) permanentRedirect(`/blog/${current}`);
+    notFound();
+  }
 
   // OG image: when the author uploaded a Sanity mainImage, set it explicitly
   // here — a metadata image overrides the file-convention image, so the real
@@ -205,7 +235,11 @@ export default async function BlogPost({
   const { slug } = await params;
   const post = await getPost(slug);
 
-  if (!post) notFound();
+  if (!post) {
+    const current = await getRedirectSlug(slug);
+    if (current) permanentRedirect(`/blog/${current}`);
+    notFound();
+  }
 
   const categoryTitles = post.categories?.map((c) => c.title) ?? [];
   const related = await getRelatedPosts(post._id, categoryTitles);
@@ -230,6 +264,18 @@ export default async function BlogPost({
       h3: ({ children }) => {
         return <h3 id={nextHeadingId()}>{children}</h3>;
       },
+    },
+    marks: {
+      // "Site page" annotation (sanity/schemaTypes/blockContentType.ts) —
+      // client-side navigation + a guaranteed-relative href. Renders plain
+      // children if the path is somehow missing/malformed rather than a
+      // broken link.
+      internalLink: ({ children, value }: { children: React.ReactNode; value?: { path?: string } }) =>
+        value?.path?.startsWith("/") ? (
+          <Link href={value.path}>{children}</Link>
+        ) : (
+          <>{children}</>
+        ),
     },
     types: {
       table: ({ value }: { value: { rows?: { cells?: string[] }[] } }) => (
@@ -266,18 +312,20 @@ export default async function BlogPost({
     headline: post.title,
     description: post.excerpt ?? undefined,
     url: postUrl,
-    datePublished: post.publishedAt ?? undefined,
+    mainEntityOfPage: postUrl,
+    // datePublished + image are REQUIRED for BlogPosting rich results — fall
+    // back to the document's creation date and the brand OG card so neither
+    // is ever omitted (an unset publishedAt / missing mainImage previously
+    // dropped the field and invalidated the item).
+    datePublished: post.publishedAt ?? post._createdAt,
+    dateModified: post._updatedAt,
     author: post.author
       ? { "@type": "Person", name: post.author.name }
       : { "@type": "Person", name: "Make It Compound" },
-    publisher: {
-      "@type": "Organization",
-      name: "Make It Compound",
-      url: SITE_URL,
-    },
-    ...(post.mainImage && {
-      image: urlFor(post.mainImage).width(1200).height(630).auto("format").quality(85).url(),
-    }),
+    publisher: PUBLISHER_JSONLD,
+    image: post.mainImage
+      ? urlFor(post.mainImage).width(1200).height(630).auto("format").quality(85).url()
+      : `${SITE_URL}/og-image.png`,
   };
 
   return (

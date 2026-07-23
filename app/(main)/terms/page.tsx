@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
   title: "Terms & Conditions",
   description:
     "Terms and conditions governing your use of Make It Compound — including the budgeting app, the coach platform, and bank connection features.",
+  openGraph: { url: `${SITE_URL}/terms` },
 };
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";

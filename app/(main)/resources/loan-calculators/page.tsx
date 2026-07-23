@@ -9,9 +9,9 @@ import { SITE_URL } from "@/lib/constants";
 import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
-  title: "APR, APY & Loan Cost Calculators — Free Tools",
+  title: "APR & Loan Cost Calculators",
   description:
-    "Understand what you're really paying to borrow. Calculate true APR (including fees), see how APY compounding grows savings, and find the full cost of any loan — mortgage, auto, student, or credit card.",
+    "See what borrowing really costs. Calculate true APR (with fees), APY compounding on savings, and the full cost of any loan or credit card.",
   alternates: { canonical: "/resources/loan-calculators" },
   openGraph: {
     title: "APR, APY & Cost of Debt Calculators | Make It Compound",
@@ -57,11 +57,22 @@ const faqJsonLd = {
   })),
 };
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "APR, APY & Cost of Debt",
+  url: `${SITE_URL}/resources/loan-calculators`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function LoanCalculatorsPage() {
   return (
     <>
       <JsonLd data={resourceBreadcrumb("APR, APY & Loan Cost Calculators", "loan-calculators")} />
       <JsonLd data={faqJsonLd} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Tools"
         headline="APR, APY & Cost of Debt"

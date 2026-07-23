@@ -82,7 +82,7 @@ const CONTENT_TYPE_MAP: Record<string, ContentType> = {
 };
 
 /** Every statically-rendered surface that reads Sanity content. */
-const SANITY_SURFACES = ["/blog", "/thank-you", "/sitemap.xml"];
+const SANITY_SURFACES = ["/blog", "/thank-you", "/sitemap.xml", "/feed.xml"];
 
 export async function POST(req: NextRequest) {
   const secret   = req.headers.get("x-sanity-webhook-secret");

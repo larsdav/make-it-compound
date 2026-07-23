@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/subprocessors" },
   title: "Sub-processors",
   description:
     "The third-party service providers (sub-processors) Make It Compound uses to operate Compound, what each processes, and where.",
+  openGraph: { url: `${SITE_URL}/subprocessors` },
 };
 
 const LAST_UPDATED = "July 13, 2026";

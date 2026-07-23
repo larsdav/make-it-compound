@@ -3,6 +3,7 @@ import { client } from "@/lib/sanity";
 import { SITE_URL } from "@/lib/constants";
 import { logger } from "@/lib/log";
 import { ARTICLES } from "@/app/(main)/help/_articles";
+import { PUBLISHED_FILTER } from "@/lib/blog/posts";
 import { COMPARISON_SLUGS } from "@/app/(main)/compare/data";
 
 // Evaluate per-request, NOT at build. A statically-baked sitemap runs the D1
@@ -83,9 +84,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const posts: { slug: { current: string }; publishedAt: string | null }[] =
       await client.fetch(
-        `*[_type == "post"] | order(publishedAt desc) { slug, publishedAt }`,
+        `*[_type == "post" && ${PUBLISHED_FILTER}] | order(publishedAt desc) { slug, publishedAt }`,
         {},
-        { cache: 'force-cache' }
+        // Hourly TTL, not force-cache: the Sanity webhook busts this on
+        // publish, but a webhook misfire (secret rotation, dropped delivery)
+        // must not freeze the sitemap's blog section forever — and scheduled
+        // posts (future publishedAt) only surface via time-based refresh.
+        { next: { revalidate: 3600 } }
       );
 
     blogRoutes = posts.map(({ slug, publishedAt }) => ({

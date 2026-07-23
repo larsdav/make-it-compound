@@ -83,7 +83,12 @@ export default function Footer() {
               Navigate
             </h3>
             <ul className="space-y-2.5">
-              {[{ label: "Home", href: "/" }, ...NAV_LINKS].map(
+              {[
+                { label: "Home", href: "/" },
+                ...NAV_LINKS,
+                { label: "Budgeting Methods", href: "/budgeting-methods" },
+                { label: "Newsletter", href: "/newsletter" },
+              ].map(
                 ({ label, href }) => (
                   <li key={href}>
                     <Link

@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
 import NewsletterSignup from "@/components/marketing/NewsletterSignup";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/newsletter" },
   title: "The Compound Newsletter",
   description:
     "Practical, occasional emails on budgeting, financial coaching, and building wealth — for coaches and the people they help. No spam, unsubscribe anytime.",
+  openGraph: { url: `${SITE_URL}/newsletter` },
 };
 
 export const revalidate = 3600;

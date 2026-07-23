@@ -858,7 +858,7 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
 - [ ] Anomaly detection alerts confirmed sending to admin email
 - [x] robots.txt configured — `/app/*` routes set to noindex (`app/robots.txt/route.ts` — custom handler, NOT the typed `app/robots.ts` convention, so it can emit Content-Signal directives: prod disallows `/app`, `/coach`, `/admin`, `/studio`, `/auth`, `/api` + `Content-Signal: search=yes, ai-input=yes, ai-train=no`; non-prod workers disallow everything. Agent-discovery surfaces — Link header, `/.well-known/api-catalog`, Cloudflare Markdown for Agents — in [specs/marketing-content-legal.md](specs/marketing-content-legal.md) §Agent discovery)
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
-- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/` (use plain grep, not ripgrep — rg skips the hidden `public/.well-known/` dir where the remaining markers live: Apple TEAMID + Android SHA-256)
+- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/` (use plain grep, not ripgrep — rg skips the hidden `public/.well-known/` dir where the Android SHA-256 marker lives; the Apple TEAMID marker is in `app/well-known/apple-app-site-association/route.ts` since 2026-07-23)
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Paddle Dashboard products + price IDs
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `mobile/` (or explicitly deferred in `mobile/docs/session-handoff.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)
@@ -871,7 +871,7 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
 - [ ] `mobile/.env` values set per env + `compound://auth/verify` added to the Supabase auth redirect allowlist
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
 - [x] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker (and on the consumer worker for the winback push complement) — set on all 4 targets (main + consumer, prod + dev) 2026-06-18, from Firebase project `make-it-compound`. Android client wired via `mobile/google-services.json` + `app.json` `android.googleServicesFile` (same project — required for token/sender to match; takes effect only in a fresh native build). iOS still needs the APNs auth key uploaded into the project's Cloud Messaging settings.
-- [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
+- [ ] Fill in iOS team ID (`app/well-known/apple-app-site-association/route.ts`) + Android SHA-256 (`public/.well-known/assetlinks.json`)
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values (the in-app `UpdateGate` kill switch reads these; unset = fail-open, nobody is ever blocked)
 - [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries API URL + ENV + the `EXPO_PUBLIC_TURNSTILE_SITE_KEY` per build profile (the site key MUST be in **every** profile, not just production — see the Mobile-section Turnstile gotcha)
 - [ ] Verify Universal Links via Apple's CDN validator

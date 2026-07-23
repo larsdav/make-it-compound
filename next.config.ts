@@ -174,34 +174,30 @@ const nextConfig: NextConfig = {
       { source: "/c/:path*",            headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
       { source: "/coaches/demo",        headers: marketingCache },
-      // iOS Universal Links + Android App Links manifests. Must be served
-      // as application/json — Apple is strict about the MIME on the
-      // extensionless apple-app-site-association file and the OS will
-      // silently fail to register the association otherwise. One-hour
-      // cache lets iOS/Android refresh on install or app upgrade without
-      // hammering the CDN.
+      // NOTE (2026-07-23): do NOT add headers() rules for public/ static
+      // assets — OpenNext serves public/ files from the Cloudflare asset layer
+      // where these rules never apply (verified live: the old Content-Type
+      // rules for the .well-known files were silently inert). Extensionless
+      // well-known files that need an explicit MIME are served by route
+      // handlers under app/well-known/* via the rewrites() below; files with a
+      // real extension (assetlinks.json) get the right MIME from the asset
+      // layer's extension mapping and can stay in public/.
+    ];
+  },
+  async rewrites() {
+    return [
+      // Extensionless well-known files that must carry an explicit
+      // Content-Type — served by route handlers (which own their headers)
+      // because the public/ asset layer sends them with none. apple-app-site-
+      // association MUST be application/json or iOS silently drops the
+      // Universal Links association; api-catalog is RFC 9727 linkset+json.
       {
         source: "/.well-known/apple-app-site-association",
-        headers: [
-          { key: "Content-Type",  value: "application/json" },
-          { key: "Cache-Control", value: "public, max-age=3600" },
-        ],
+        destination: "/well-known/apple-app-site-association",
       },
-      {
-        source: "/.well-known/assetlinks.json",
-        headers: [
-          { key: "Content-Type",  value: "application/json" },
-          { key: "Cache-Control", value: "public, max-age=3600" },
-        ],
-      },
-      // RFC 9727 API catalog (static linkset in public/.well-known/). The file
-      // is extensionless, so force the linkset media type the RFC requires.
       {
         source: "/.well-known/api-catalog",
-        headers: [
-          { key: "Content-Type",  value: "application/linkset+json" },
-          { key: "Cache-Control", value: "public, max-age=3600" },
-        ],
+        destination: "/well-known/api-catalog",
       },
     ];
   },

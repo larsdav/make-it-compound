@@ -173,6 +173,9 @@ export default function FiftyThirtyTwentyPage() {
             <Link href="/budgeting-methods" className="font-semibold text-brand-green hover:text-brand-gold transition-colors">
               All Budgeting Methods →
             </Link>
+            <Link href="/tools/50-30-20-calculator" className="font-semibold text-brand-green hover:text-brand-gold transition-colors">
+              Try the free 50/30/20 calculator →
+            </Link>
           </div>
         </div>
       </section>

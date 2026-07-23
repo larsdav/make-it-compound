@@ -20,6 +20,7 @@ import { PaddleScript } from "@/components/billing/PaddleScript";
 import PaddleRetainScripts from "@/components/billing/PaddleRetainScripts";
 import HubSpotChat from "@/components/marketing/HubSpotChat";
 import { SITE_URL } from "@/lib/constants";
+import { ORGANIZATION_JSONLD, PUBLISHER_JSONLD } from "@/lib/seo/organization";
 
 export const metadata: Metadata = {
   title: {
@@ -73,15 +74,7 @@ export default async function Home() {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "Organization",
-          name: "Make It Compound",
-          url: "https://makeitcompound.com",
-          description:
-            "Compound is the budgeting app built for financial coaches and their clients.",
-          sameAs: [
-            "https://youtube.com/makeitcompound",
-            "https://instagram.com/makeitcompound",
-          ],
+          ...ORGANIZATION_JSONLD,
         }}
       />
       <JsonLd
@@ -91,7 +84,7 @@ export default async function Home() {
           name: "Compound",
           applicationCategory: "FinanceApplication",
           operatingSystem: "Web",
-          url: "https://makeitcompound.com",
+          url: SITE_URL,
           description:
             "Budgeting app built for financial coaches — live read-only client data, encrypted session notes, and client onboarding tools.",
           offers: {
@@ -112,12 +105,8 @@ export default async function Home() {
           "@context": "https://schema.org",
           "@type": "WebSite",
           name: "Make It Compound",
-          url: "https://makeitcompound.com",
-          publisher: {
-            "@type": "Organization",
-            name: "Make It Compound",
-            url: "https://makeitcompound.com",
-          },
+          url: SITE_URL,
+          publisher: PUBLISHER_JSONLD,
         }}
       />
       <JsonLd
@@ -151,7 +140,7 @@ function HeroSection() {
               </p>
             )}
             <p className="text-gold-light font-semibold text-sm uppercase tracking-widest mb-4">
-              Compound · For Financial Coaches
+              Compound · The Budgeting App for Financial Coaches
             </p>
             <h1 className="text-4xl lg:text-6xl font-bold leading-tight mb-6">
               Your Clients&apos; Real Numbers — Live, in One Dashboard.

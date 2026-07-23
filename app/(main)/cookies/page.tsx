@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/cookies" },
   title: "Cookie Policy",
   description:
     "How Make It Compound uses cookies and similar technologies on its website.",
+  openGraph: { url: `${SITE_URL}/cookies` },
 };
 
 const LAST_UPDATED = "July 13, 2026";

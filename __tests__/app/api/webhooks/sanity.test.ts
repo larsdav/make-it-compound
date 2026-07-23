@@ -83,7 +83,7 @@ describe("POST /api/webhooks/sanity", () => {
     const json = (await res.json()) as { action?: string; revalidated: string[] };
 
     expect(json.revalidated).toEqual([
-      "/blog", "/thank-you", "/sitemap.xml", "/blog/compound-interest-101",
+      "/blog", "/thank-you", "/sitemap.xml", "/feed.xml", "/blog/compound-interest-101",
     ]);
     for (const p of json.revalidated) expect(revalidatePath).toHaveBeenCalledWith(p);
 
@@ -100,7 +100,7 @@ describe("POST /api/webhooks/sanity", () => {
     const json = (await res.json()) as { action?: string; revalidated: string[] };
 
     expect(json.action).toBe("deleted");
-    expect(json.revalidated).toEqual(["/blog", "/thank-you", "/sitemap.xml"]);
+    expect(json.revalidated).toEqual(["/blog", "/thank-you", "/sitemap.xml", "/feed.xml"]);
     expect(deleteSanityContent).toHaveBeenCalledWith(["doc-1"], env);
   });
 
@@ -112,7 +112,7 @@ describe("POST /api/webhooks/sanity", () => {
     const res = await POST(makeReq(payload));
     const json = (await res.json()) as { revalidated: string[] };
 
-    expect(json.revalidated).toEqual(["/blog", "/thank-you", "/sitemap.xml"]);
+    expect(json.revalidated).toEqual(["/blog", "/thank-you", "/sitemap.xml", "/feed.xml"]);
     expect(revalidatePath).not.toHaveBeenCalledWith(expect.stringContaining(".."));
   });
 

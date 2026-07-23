@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
   title: "Privacy Policy",
   description:
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
+  openGraph: { url: `${SITE_URL}/privacy` },
 };
 
 const LAST_UPDATED = "June 24, 2026";

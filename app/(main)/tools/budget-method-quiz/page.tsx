@@ -46,10 +46,21 @@ const METHODS = [
   },
 ];
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Which Budgeting Method Actually Fits You?",
+  url: `${SITE_URL}/tools/budget-method-quiz`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function BudgetMethodQuizPage() {
   return (
     <>
       <JsonLd data={toolBreadcrumb("Budget Method Quiz", "budget-method-quiz")} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Quiz"
         headline="Which Budgeting Method Actually Fits You?"

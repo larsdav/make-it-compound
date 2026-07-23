@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
 import { fmtCents as fmt, fmtCentsRound as fmtWhole } from "@/lib/format";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Coach Demo — Live Client View",
   description:
-    "See exactly what a financial coach sees inside Compound: a sample client's live budget, accounts, goals, session notes, and AI session brief. No signup required.",
+    "See what a financial coach sees inside Compound: a sample client's live budget, goals, session notes, and AI session brief. No signup required.",
   alternates: { canonical: "/coaches/demo" },
+  openGraph: { url: `${SITE_URL}/coaches/demo` },
 };
 
 export const revalidate = 3600;

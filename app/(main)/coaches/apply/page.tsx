@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import ApplyForm from "./ApplyForm";
 import TextLink from "@/components/ui/TextLink";
 import { signupsEnabled } from "@/lib/signups";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Apply to Coach on Compound",
   description: "Apply to join Compound for Coaches — a live, read-only view of every client's budget and transactions. We review every application within 2 business days.",
   alternates: { canonical: "/coaches/apply" },
+  openGraph: { url: `${SITE_URL}/coaches/apply` },
 };
 
 // ISR so the signupsEnabled() branch below re-evaluates in the worker (where

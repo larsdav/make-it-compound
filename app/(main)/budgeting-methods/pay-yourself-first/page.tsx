@@ -172,6 +172,9 @@ export default function PayYourselfFirstPage() {
             <Link href="/budgeting-methods" className="font-semibold text-brand-green hover:text-brand-gold transition-colors">
               All Budgeting Methods →
             </Link>
+            <Link href="/tools/budget-method-quiz" className="font-semibold text-brand-green hover:text-brand-gold transition-colors">
+              Not sure this method fits? Take the 2-minute quiz →
+            </Link>
           </div>
         </div>
       </section>

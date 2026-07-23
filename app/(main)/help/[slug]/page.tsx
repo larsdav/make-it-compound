@@ -6,6 +6,7 @@ import Heading from "@/components/ui/Heading";
 import TextLink from "@/components/ui/TextLink";
 import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
+import { PUBLISHER_JSONLD } from "@/lib/seo/organization";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -18,11 +19,12 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const article = articleBySlug(slug);
-  if (!article) return { title: "Help" };
+  if (!article) notFound();
   return {
-    title: `${article.title} · Help`,
+    title: article.title,
     description: article.summary,
     alternates: { canonical: `/help/${slug}` },
+    openGraph: { url: `${SITE_URL}/help/${slug}` },
   };
 }
 
@@ -43,8 +45,10 @@ export default async function HelpArticlePage({ params }: PageProps) {
     "@type": "Article",
     headline: article.title,
     description: article.summary,
+    datePublished: article.publishedAt,
+    image: `${SITE_URL}/og-image.png`,
     author: { "@type": "Organization", name: "Make It Compound", url: SITE_URL },
-    publisher: { "@type": "Organization", name: "Make It Compound", url: SITE_URL },
+    publisher: PUBLISHER_JSONLD,
     mainEntityOfPage: articleUrl,
   };
   const breadcrumbLd = {

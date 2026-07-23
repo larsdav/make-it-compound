@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   description:
     "Browse vetted financial coaches who see your real numbers (read-only, fully logged) and help your budget stick. Every coach is reviewed before listing.",
   alternates: { canonical: "/coaches" },
+  openGraph: { url: `${SITE_URL}/coaches` },
 };
 
 // Revalidate every 5 minutes. Without this the page is static-by-default

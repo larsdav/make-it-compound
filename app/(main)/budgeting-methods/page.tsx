@@ -83,7 +83,7 @@ export default function BudgetingMethodsPage() {
                   {m.cardBlurb}
                 </p>
                 <span className="text-sm font-semibold text-brand-green">
-                  Learn how it works →
+                  See how {m.name} works →
                 </span>
               </Link>
             ))}
@@ -135,6 +135,12 @@ export default function BudgetingMethodsPage() {
               See Pricing
             </Link>
           </div>
+          <p className="text-white/75 text-sm mt-6">
+            Still not sure which one fits?{" "}
+            <Link href="/tools/budget-method-quiz" className="font-semibold text-brand-gold hover:text-gold-light transition-colors">
+              Take the 2-minute budget method quiz →
+            </Link>
+          </p>
         </div>
       </section>
     </>

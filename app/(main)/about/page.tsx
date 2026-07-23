@@ -4,12 +4,15 @@ import SectionHeading from "@/components/ui/SectionHeading";
 import Heading from "@/components/ui/Heading";
 import Button from "@/components/ui/Button";
 import JsonLd from "@/components/seo/JsonLd";
+import { ORGANIZATION_JSONLD } from "@/lib/seo/organization";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/about" },
   title: "About",
   description:
     "Compound is the budgeting app built for financial coaches. Learn why we built it, who we serve, and what we believe about money coaching done well.",
+  openGraph: { url: `${SITE_URL}/about` },
 };
 
 const beliefs = [
@@ -163,15 +166,7 @@ export default function About() {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "Organization",
-          name: "Make It Compound",
-          url: "https://makeitcompound.com",
-          description:
-            "Compound is the budgeting app built for financial coaches, advisors, and planners.",
-          sameAs: [
-            "https://youtube.com/makeitcompound",
-            "https://instagram.com/makeitcompound",
-          ],
+          ...ORGANIZATION_JSONLD,
         }}
       />
     </>

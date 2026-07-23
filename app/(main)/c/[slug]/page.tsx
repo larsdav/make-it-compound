@@ -53,7 +53,7 @@ export function generateStaticParams(): Array<{ slug: string }> {
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
   const coach = await getPublicCoachBySlug(slug);
-  if (!coach) return { title: "Coach Not Found" };
+  if (!coach) notFound();
   const ogImage = coach.avatarR2Key
     ? { url: r2Url(coach.avatarR2Key), width: 1200, height: 630, alt: coach.displayName }
     : { url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" };

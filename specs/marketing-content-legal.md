@@ -204,12 +204,17 @@ isitagentready.com audit. Invariants:
   (contentsignals.org) — search indexing and AI-answer grounding welcome,
   AI training opted out. Changing the policy is a business decision, not a
   refactor — keep the explanatory `#` comment block in sync with the values.
-- **RFC 9727 API catalog** at `/.well-known/api-catalog` — a static linkset
-  (`public/.well-known/api-catalog`, served as `application/linkset+json` via
-  a `next.config.ts` headers rule, same pattern as the app-association
-  files). It honestly describes `/api/*` as a first-party authenticated
-  surface (service-doc → `/help`, status → status.makeitcompound.com); there
-  is no public OpenAPI, so no `service-desc` — don't invent one.
+- **RFC 9727 API catalog** at `/.well-known/api-catalog` — a ROUTE HANDLER
+  (`app/well-known/api-catalog/route.ts`, reached via a `next.config.ts`
+  rewrite), NOT a `public/` static file: OpenNext serves `public/` assets from
+  the Cloudflare asset layer where `headers()` rules never apply, so an
+  extensionless static file ships with no Content-Type (found live
+  2026-07-23 — the same bug was silently stripping `application/json` from
+  `apple-app-site-association`, now also a route handler; see
+  `public/.well-known/README.md`). It honestly describes `/api/*` as a
+  first-party authenticated surface (service-doc → `/help`, status →
+  status.makeitcompound.com); there is no public OpenAPI, so no
+  `service-desc` — don't invent one.
 - **RFC 8288 Link header on the homepage** (`agentDiscoveryLink` in
   `next.config.ts`): IANA-registered relations only (`api-catalog`, `help`,
   `terms-of-service`, `privacy-policy`, `status`).
@@ -454,6 +459,45 @@ a separate path for signed-in users (`/api/notifications/preferences` →
 ## Content (Sanity)
 
 - Blog + resources rendered from Sanity CMS via `next-sanity`.
+- **Published-only filter (2026-07-23).** Every post-listing GROQ query
+  (`lib/blog/posts.ts` list/count/refs, `/blog/[slug]` detail + related +
+  static params + metadata, `app/sitemap.ts`, `/thank-you` recent posts)
+  includes the shared `PUBLISHED_FILTER` fragment
+  (`!defined(publishedAt) || publishedAt <= now()`, exported from
+  `lib/blog/posts.ts`) so a FUTURE `publishedAt` schedules a post instead of
+  publishing it instantly. Undated posts stay visible (the field is nullable —
+  never tighten to a bare `publishedAt <= now()`, that silently hides them).
+  The Sanity fetches carry `next: { revalidate: 3600 }` (NOT `force-cache`) so
+  a scheduled post surfaces within an hour of its time arriving — the webhook
+  only fires on edits — and so a webhook misfire can't freeze the sitemap/list
+  forever. A new post-reading query MUST include the fragment.
+- **RSS feed** — `app/feed.xml/route.ts` (RSS 2.0, published posts via
+  `fetchBlogPostRefs`, edge-cached 1h, autodiscovery `<link>` via
+  `alternates.types` in the root layout, revalidated by the Sanity webhook).
+- **Slug renames 301, never 404 (2026-07-23).** `postType` has a `slugHistory`
+  string-array field — an editor renaming a published post's slug MUST add the
+  old slug there (Studio field description says so). `/blog/[slug]` resolves a
+  miss against `slugHistory` (`getRedirectSlug`) and `permanentRedirect()`s to
+  the current slug — in BOTH `generateMetadata` and the page body, so the 301
+  status ships before streaming. Old URLs keep their backlinks/rankings.
+- **Crawlable blog archive** — `/blog/page/[n]` (n ≥ 2; `/blog/page/1` 301s to
+  `/blog`). The `/blog` infinite scroll fetches older posts as JSON, which
+  non-JS crawlers can't follow, so `/blog` server-renders a "Browse the
+  archive →" link and each archive page links prev/next — every post has a
+  crawlable HTML path and receives internal link equity. Self-canonical per
+  page, 1h ISR, deliberately NOT in the sitemap (posts are listed
+  individually).
+- **Blog internal-link authoring** — block content has an `internalLink`
+  annotation ("Site page": validated site-relative `path`) alongside the
+  generic URL annotation, rendered as a Next `<Link>` in `/blog/[slug]` —
+  the editorial nudge to cross-link posts to calculators/methods/comparison
+  pages. The Sanity webhook's zod schema ignores `markDefs`, so new
+  annotation types never break indexing/revalidation.
+- **Structured-data brand entity** — `lib/seo/organization.ts` exports the ONE
+  canonical `Organization`/publisher JSON-LD node (logo + `sameAs` built from
+  `SOCIAL_LINKS`). Pages must spread/reference it, never hand-write their own
+  Organization block (pre-2026-07-23 the homepage and /about carried divergent
+  hardcoded copies with no logo and wrong sameAs URLs).
 - Sanity content is embedding-indexed for marketing-site semantic search
   (`bge-base-en-v1.5` + Vectorize) — see [ai-features.md](ai-features.md).
 - `/api/webhooks/sanity` (shared-secret header `x-sanity-webhook-secret` =
@@ -462,8 +506,8 @@ a separate path for signed-in users (`/api/notifications/preferences` →
   configured — exact filter/projection in the route's doc comment) does two
   things per publish/update/delete (2026-07-14):
   - **On-demand ISR revalidation** — `revalidatePath` on `/blog`,
-    `/blog/[slug]`, `/thank-you`, `/sitemap.xml`, so published content is live
-    in seconds instead of waiting out the ≤1h ISR window. MUST run
+    `/blog/[slug]`, `/thank-you`, `/sitemap.xml`, `/feed.xml`, so published
+    content is live in seconds instead of waiting out the ≤1h ISR window. MUST run
     best-effort-first (a Vectorize failure never blocks freshness). Depends on
     the OpenNext tag cache (`doShardedTagCache` in `open-next.config.ts` +
     `NEXT_TAG_CACHE_DO_SHARDED` DO binding, wrangler migration v2) — without a

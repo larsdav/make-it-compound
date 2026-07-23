@@ -22,6 +22,7 @@ export const metadata: Metadata = {
   title: "Pricing — Individuals & Coaches",
   description: "Compound plans for every budget: individuals start at $9.99/mo, coaches from $79/mo with sponsored client seats included. Free trial on every plan.",
   alternates: { canonical: "/pricing" },
+  openGraph: { url: `${SITE_URL}/pricing` },
 };
 
 
@@ -362,6 +363,7 @@ export default function PricingPage() {
           name: "Compound for Coaches",
           description:
             "Practice-management and live, read-only client budgeting dashboard for financial coaches, advisors, and planners. Every plan includes your own Compound app.",
+          image: `${SITE_URL}/og-image.png`,
           brand: { "@type": "Brand", name: "Make It Compound" },
           offers: {
             "@type": "AggregateOffer",
@@ -380,7 +382,7 @@ export default function PricingPage() {
                 priceCurrency: "USD",
                 billingDuration: "P1M",
               },
-              url: "https://makeitcompound.com/pricing",
+              url: `${SITE_URL}/pricing`,
               availability: "https://schema.org/InStock",
             })),
           },
@@ -392,41 +394,27 @@ export default function PricingPage() {
           "@type": "Product",
           name: "Compound",
           description: "Personal budgeting app with automatic transaction categorization, six budgeting methods, and net-worth tracking.",
-          brand: { "@type": "Organization", name: "Make It Compound" },
+          image: `${SITE_URL}/og-image.png`,
+          brand: { "@type": "Brand", name: "Make It Compound" },
           offers: [
-            {
-              "@type": "Offer",
-              name: "Base — Monthly",
-              price: String(MONTHLY_USD),
+            { name: "Base — Monthly", price: MONTHLY_USD, duration: "P1M" },
+            { name: "Base — Annual", price: ANNUAL_USD, duration: "P1Y" },
+            { name: "Plus — Monthly", price: PLUS_MONTHLY_USD, duration: "P1M" },
+            { name: "Plus — Annual", price: PLUS_ANNUAL_USD, duration: "P1Y" },
+          ].map(({ name, price, duration }) => ({
+            "@type": "Offer",
+            name,
+            price: String(price),
+            priceCurrency: "USD",
+            priceSpecification: {
+              "@type": "UnitPriceSpecification",
+              price: String(price),
               priceCurrency: "USD",
-              url: `${SITE_URL}/pricing`,
-              availability: "https://schema.org/InStock",
+              billingDuration: duration,
             },
-            {
-              "@type": "Offer",
-              name: "Base — Annual",
-              price: String(ANNUAL_USD),
-              priceCurrency: "USD",
-              url: `${SITE_URL}/pricing`,
-              availability: "https://schema.org/InStock",
-            },
-            {
-              "@type": "Offer",
-              name: "Plus — Monthly",
-              price: String(PLUS_MONTHLY_USD),
-              priceCurrency: "USD",
-              url: `${SITE_URL}/pricing`,
-              availability: "https://schema.org/InStock",
-            },
-            {
-              "@type": "Offer",
-              name: "Plus — Annual",
-              price: String(PLUS_ANNUAL_USD),
-              priceCurrency: "USD",
-              url: `${SITE_URL}/pricing`,
-              availability: "https://schema.org/InStock",
-            },
-          ],
+            url: `${SITE_URL}/pricing`,
+            availability: "https://schema.org/InStock",
+          })),
         }}
       />
       <JsonLd

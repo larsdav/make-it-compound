@@ -11,7 +11,7 @@ import Heading from "@/components/ui/Heading";
 export const metadata: Metadata = {
   title: "Debt Payoff Calculator — Free Tool",
   description:
-    "Enter your balances, interest rates, and monthly payments — see exactly when you'll be debt-free and how much interest you'll save with the avalanche or snowball method.",
+    "Enter your balances, rates, and payments — see exactly when you'll be debt-free and how much interest you'll save with avalanche or snowball.",
   alternates: { canonical: "/resources/debt-payoff-calculator" },
   openGraph: {
     title: "Free Debt Payoff Calculator | Make It Compound",
@@ -57,11 +57,22 @@ const faqJsonLd = {
   })),
 };
 
+const webApplicationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Debt Payoff Calculator",
+  url: `${SITE_URL}/resources/debt-payoff-calculator`,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function DebtPayoffCalculatorPage() {
   return (
     <>
       <JsonLd data={resourceBreadcrumb("Debt Payoff Calculator", "debt-payoff-calculator")} />
       <JsonLd data={faqJsonLd} />
+      <JsonLd data={webApplicationJsonLd} />
       <PageHero
         eyebrow="Free Tool"
         headline="Debt Payoff Calculator"
