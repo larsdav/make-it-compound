@@ -65,5 +65,54 @@
     "date": "2026-07-16",
     "contact": "https://robberger.com/contact/ (no public email found — contact form only)",
     "notes": "Independent personal-finance blogger/YouTuber, ~20k newsletter. No draft created (no email); pitch copy is in the routine's chat output for the founder to paste into the contact form."
+  },
+  {
+    "url": "https://vendor.crozdesk.com/user/signup",
+    "name": "Crozdesk",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "notes": "Free vendor listing, ~48h review. Covers both the consumer app (Budgeting Software category) and Compound for Coaches (Financial Coaching / Practice Management). Listing also auto-nominates for Crozdesk's annual Software Awards."
+  },
+  {
+    "url": "https://www.slant.co/topics/6143/~financial-budgeting-apps",
+    "name": "Slant.co (crowdsourced Q&A)",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "notes": "No submission review — click 'I Recommend' to add Compound as an option, with Pros/Cons. Also add to the YNAB-alternatives topic: https://www.slant.co/options/2893/alternatives/~you-need-a-budget-alternatives. Free, dofollow, five minutes."
+  },
+  {
+    "url": "https://www.uneed.best/submit-a-tool",
+    "name": "Uneed",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "notes": "Free basic submission (ignore the separate $249 paid 100-directory auto-submit upsell — skip that, pay-to-play). Indie-launch discovery site, smaller than Product Hunt but higher engagement; dofollow backlink on approval."
+  },
+  {
+    "url": "https://www.indiehackers.com/",
+    "name": "Indie Hackers",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "notes": "Free product page + a founder 'launch/build story' post (personal voice needed, not fill-in-the-blank — draft provided for David to post under his own account). Budgeting-app founder posts on IH regularly get real traffic + backlinks from a founder-heavy, finance-app-friendly audience."
+  },
+  {
+    "url": "https://www.saasworthy.com/offerings",
+    "name": "SaaSworthy",
+    "type": "directory",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "notes": "Free listing via vendor portal request. CAVEAT: multiple 2026 reports say the platform has been slow/unresponsive to new vendor submissions since March 2026 — low effort to try, but don't expect a fast turnaround."
+  },
+  {
+    "url": "https://wallethacks.com/mint-com-alternatives-money-apps-fresher-mint-dot-com/",
+    "name": "Wallet Hacks — 14 Best Mint.com Alternatives (Jim Wang)",
+    "type": "listicle",
+    "status": "prepared",
+    "date": "2026-07-23",
+    "contact": "jim@wallethacks.com",
+    "notes": "Verified independent personal-finance blogger (not a competing app's marketing blog), active/updated for 2026, public email on file. Gmail draft created."
   }
 ]
