@@ -215,7 +215,11 @@ export async function generateMetadata({
       }),
     },
     twitter: { card: "summary_large_image" },
-    alternates: { canonical: `/blog/${slug}` },
+    alternates: {
+      canonical: `/blog/${slug}`,
+      // Repeated because page-level alternates replaces the root's (see /blog).
+      types: { "application/rss+xml": [{ url: "/feed.xml", title: "Make It Compound Blog" }] },
+    },
   };
 }
 

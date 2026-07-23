@@ -19,7 +19,14 @@ import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  alternates: { canonical: "/blog" },
+  // `types` must be repeated here: a page-level `alternates` REPLACES the
+  // root layout's whole alternates object (shallow metadata merge), which
+  // would otherwise drop the RSS autodiscovery link exactly where it
+  // matters most.
+  alternates: {
+    canonical: "/blog",
+    types: { "application/rss+xml": [{ url: "/feed.xml", title: "Make It Compound Blog" }] },
+  },
   title: "Blog",
   description:
     "Free financial guidance for middle-income families. Practical advice on budgeting, debt payoff, investing, and building wealth — no jargon, no gatekeeping.",
