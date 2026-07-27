@@ -41,7 +41,7 @@ jest.mock("@/lib/analytics/metric", () => ({
 import { renewalAmountUsd } from "@/src/workers/cron/renewal-reminder";
 import { runStaleItemDetector } from "@/src/workers/cron/stale-items";
 import { sweepExpiredCardFreeTrials } from "@/src/workers/cron/trial-emails";
-import { detectOrphanedPlaidItems } from "@/src/workers/cron/cost-alerts";
+import { detectOrphanedPlaidItems, detectUnknownItemWebhooks } from "@/src/workers/cron/cost-alerts";
 import {
   PRICE_ANNUAL_USD,
   PRICE_PLUS_ANNUAL_USD,
@@ -325,5 +325,79 @@ describe("detectOrphanedPlaidItems — entitlement filter", () => {
       c.includes("item-10"),
     );
     expect(filedBoundaryOrphan).toBe(true);
+  });
+});
+
+// ── detectUnknownItemWebhooks ────────────────────────────────────────────────
+//
+// The inverse of every other Plaid detector: an Item live at PLAID with no
+// plaid_items row here. We hold no access_token, so /item/remove is
+// impossible and only Plaid support can stop the billing — which makes an
+// explicit alert the only way it surfaces. Prod item qkbdQvxE… sat in this
+// state from 2026-05-22 to 07-27, visible only as repeating
+// `plaid_item_not_found_skip` log noise.
+
+describe("detectUnknownItemWebhooks — Items billing with no local row", () => {
+  /** webhook_events (DB_AUDIT) grouped rows, then the plaid_items (DB_CORE)
+   *  ownership lookup — the two .all() calls the detector makes, in order. */
+  function armEnv(
+    seen: Array<{ item_id: string; n: number; last_seen: string }>,
+    owned: string[],
+  ) {
+    const env = createMockEnv();
+    env.DB_AUDIT._stmt.all.mockResolvedValue({ results: seen, meta: {}, success: true });
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      results: owned.map((item_id) => ({ item_id })),
+      meta: {}, success: true,
+    });
+    return env;
+  }
+
+  it("alerts only for item_ids with no plaid_items row", async () => {
+    const env = armEnv(
+      [
+        { item_id: "known-item",   n: 3,  last_seen: "2026-07-27T10:00:00Z" },
+        { item_id: "stranded-item", n: 44, last_seen: "2026-07-27T10:12:43Z" },
+      ],
+      ["known-item"],
+    );
+
+    const alerts: any[] = [];
+    await detectUnknownItemWebhooks(env as any, alerts);
+
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].metric).toBe("plaid_unknown_item_webhooks");
+    expect(alerts[0].observed).toBe(1);
+    expect(alerts[0].body).toContain("stranded-item");
+    expect(alerts[0].body).not.toContain("known-item");
+  });
+
+  // A 'disconnected' row still means we hold the token and already revoked —
+  // that Item is accounted for, not stranded. Matching on status would refile
+  // every cleanly-disconnected bank as un-removable.
+  it("treats a disconnected row as owned, not stranded", async () => {
+    const env = armEnv(
+      [{ item_id: "disconnected-item", n: 2, last_seen: "2026-07-27T10:00:00Z" }],
+      ["disconnected-item"],
+    );
+
+    const alerts: any[] = [];
+    await detectUnknownItemWebhooks(env as any, alerts);
+    expect(alerts).toHaveLength(0);
+  });
+
+  it("stays silent when every Item is accounted for", async () => {
+    const env = armEnv([{ item_id: "a", n: 1, last_seen: "2026-07-27T10:00:00Z" }], ["a"]);
+    const alerts: any[] = [];
+    await detectUnknownItemWebhooks(env as any, alerts);
+    expect(alerts).toHaveLength(0);
+  });
+
+  it("does not run the ownership lookup when no webhooks landed in the window", async () => {
+    const env = armEnv([], []);
+    const alerts: any[] = [];
+    await detectUnknownItemWebhooks(env as any, alerts);
+    expect(alerts).toHaveLength(0);
+    expect(env.DB_CORE._stmt.all).not.toHaveBeenCalled();
   });
 });

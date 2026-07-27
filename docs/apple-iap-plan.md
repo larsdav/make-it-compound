@@ -158,9 +158,13 @@ Only the ASC Account Holder can do these, and Apple's approvals take days:
   until banking/tax clears — do this now, it's the remaining long pole.
 - [ ] **Small Business Program** enrollment (after banking/tax is processed)
   → 15% commission. Not retroactive — enroll before first sale.
-- [ ] **App Store Connect API key** (Users and Access → Integrations → In-App
-  Purchase keys, or a team key with the right role): download the `.p8`, record
-  Key ID + Issuer ID. Powers the Server API JWT.
+- [x] **App Store Connect In-App Purchase key** — DONE 2026-07-27. Key ID
+  `C2724S9AD6`, issuer `68b7182f-6bfa-46ce-a027-71f619cc64b2`; all three
+  `APPLE_IAP_*` secrets set on BOTH main workers (prod + dev) via
+  `wrangler secret put`, and the credentials VERIFIED live against the sandbox
+  Server API (signed JWT → 404 `4040010` for a fake transaction = auth
+  accepted). The .p8 is in ~/Downloads — move it into the password manager;
+  it can't be re-downloaded.
 - [ ] Reply to the rejection in App Store Connect (draft in Appendix A) so the
   submission thread stays warm while we build.
 
@@ -178,16 +182,22 @@ Only the ASC Account Holder can do these, and Apple's approvals take days:
   - Family Sharing OFF; no intro offers; Billing Grace Period OFF.
   - Each product needs localized display name/description + a review screenshot
     (the Plans UI from Phase 4 — screenshot it in the simulator).
-- [ ] App Store Server Notifications V2:
-  - Production URL → `https://makeitcompound.com/api/webhooks/apple`
-  - Sandbox URL → `https://dev.makeitcompound.com/api/webhooks/apple` **plus a
-    Cloudflare Access service-bypass policy for exactly that path** (dev is
-    behind Access; Apple can't authenticate). If the bypass is a hassle, leave
-    the sandbox URL unset — notifications are hints only; dev testing works via
-    the verify endpoint alone.
+- [ ] App Store Server Notifications V2 (**actionable now — deploy done
+  2026-07-27**):
+  - Production URL → `https://makeitcompound.com/api/webhooks/apple` — the
+    route is LIVE (verified: garbage POST → 400, i.e. worker + secrets
+    resolving) and the path was added to the Cloudflare **"Webhook Fix" WAF
+    skip rule** (2026-07-27; Apple's servers can't solve SBFM challenges —
+    same precedent as Sanity 2026-07-14. ANY future webhook path, incl.
+    Google's `/api/webhooks/google-play`, must join that skip rule or its
+    sender gets challenged).
+  - Sandbox URL → leave UNSET for now: dev is behind Cloudflare Access
+    (which the WAF skip cannot bypass), notifications are hints only, and
+    dev testing works via the verify endpoint alone. Revisit with a CF
+    Access service-bypass policy only if sandbox notifications prove useful.
 - [ ] Sandbox tester accounts (Users and Access → Sandbox Testers): at least two.
 
-## Phase 2 — Migration (one file, ~30 min)
+## Phase 2 — Migration ✅ DONE 2026-07-27 (rides the next deploy's migrate step)
 
 `src/db/migrations/0146_apple_iap.sql` (next free number after 0145;
 `-- Apply to: compound-core` in the first 5 lines):
@@ -205,7 +215,18 @@ Apple rows use `source='apple'`, `payload_hash=notificationUUID` (webhook) or
 `verify:<transactionId>` (verify endpoint, no dedup needed but audit-logged).
 Mirror the column into `src/db/schema/core.sql` in the same change.
 
-## Phase 3 — Server (the real work, ~3–4 days incl. tests)
+## Phase 3 — Server ✅ DONE 2026-07-27 (shipped dark; secrets not yet set)
+
+> Landed as planned with two deltas: the migration is **0149** (0146–0148 were
+> taken by other work — the comp-grants columns landed in 0148, and the Apple
+> sync clears them on takeover exactly like the Paddle webhook), and
+> `lib/billing/apple/products.ts` is an exact MIRROR of the canonical
+> `packages/shared/iap.ts` (brand.ts pattern — the web app can't resolve the
+> shared package at runtime; jest guard `iap-sync.test.ts`). Verified: full
+> root suite 478/478 green (69 new tests), tsc clean. Spec section added.
+> Remaining before Phase 7: set the three `APPLE_IAP_*` secrets (Phase 0 API
+> key), create the ASC products (Phase 1), build mobile (Phase 4), web guards
+> (Phase 5).
 
 New module `lib/billing/apple/`:
 
@@ -266,7 +287,24 @@ New module `lib/billing/apple/`:
   it in `app/api/mobile/boot/route.ts:328-333`. Optional field per the
   mobile-parity rule (old builds degrade gracefully).
 
-## Phase 4 — Mobile (~2 days + native build)
+## Phase 4 — Mobile ✅ CODE DONE 2026-07-27 (needs a native build on the Mac)
+
+> Landed: `expo-iap@4.7.1` (+ app.json plugin entry), `mobile/lib/iap.ts`
+> (verify-THEN-finishTransaction ordering; `transaction_not_found` retry;
+> restore = verify every owned SKU; `canPurchaseSubscription` visibility rule
+> — iOS-only, hides for coach/sponsored/`householdCovered`/live-paid),
+> `PlanPicker` (localized prices, period toggle, Restore, 3.1.2 disclosures),
+> Paywall + subscription-settings ("Choose Your Plan" — the App-Review
+> discovery surface) + PlusUpsell "View plans →" wiring, `api.billing
+> .appleVerify`, stable-code copy in messages.ts, `householdCovered` +
+> `subscription.billingProvider` boot fields. Verified: mobile tsc clean,
+> vitest 194/194, expo export ok; root suite 479/4770 green.
+> **NATIVE BUILD REQUIRED on the Mac before any device testing:** `npm ci`
+> sanity → nested-RN removal → `cd ios && pod install` → confirm `grep
+> ExpoIap ios/Podfile.lock` hits → bump buildNumber/versionCode to 67 →
+> archive per mobile/CLAUDE.md → post-archive `strings … | grep -ci expoiap`
+> \> 0. Also: screenshot the PlanPicker in the simulator for the four ASC
+> product review-screenshot slots.
 
 Library: **`expo-iap`** (successor to react-native-iap, Expo-native config
 plugin, StoreKit 2, also covers Play Billing for the Google phase). After
@@ -308,7 +346,14 @@ Bump build to 67.
 - [ ] Vitest: mock `expo-iap`; snapshot the visibility rule + PlanPicker states.
 - [ ] Full verify: `cd mobile && npx tsc --noEmit && npx vitest run && npx expo export --platform ios`.
 
-## Phase 5 — Web guards (~half day)
+## Phase 5 — Web guards ✅ DONE 2026-07-27
+
+> `lib/billing/store-billed-guard.ts` (409 `store_billed`, provider-neutral)
+> wired into checkout/cancel/resume/portal/change-plan/pause;
+> `/app/settings/billing` renders a read-only "Billed Through the Apple App
+> Store" card for live store rows and suppresses checkout/portal/cancel/
+> change-plan/resume controls; `BILLING_ERRORS.storeBilled` copy added.
+> Pinned by `__tests__/lib/billing/store-billed-guard.test.ts`.
 
 - [ ] `app/api/billing/checkout/route.ts` (~line 55): 409 code **`store_billed`**
   when the caller's row is a live Apple (later: Google) sub — the code is named

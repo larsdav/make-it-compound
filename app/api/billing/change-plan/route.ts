@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { storeBilledGuard } from "@/lib/billing/store-billed-guard";
 import { changeConsumerPlan } from "@/lib/billing/consumer";
 import { providerErrorFields } from "@/lib/billing";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
@@ -32,6 +33,10 @@ const BodySchema = z
 export async function POST(req: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  // Store-billed rows (0149) are managed in the app store, not via Paddle.
+  const storeBilled = await storeBilledGuard(user.id);
+  if (storeBilled) return storeBilled;
 
   const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return badRequest("invalid_plan", parsed.error.issues);

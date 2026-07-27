@@ -1,5 +1,28 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-27 — Apple IAP Phase 4 IN TREE (build 67 must be a NATIVE build).**
+> The iOS purchase flow is fully wired: `expo-iap@4.7.1` (+ `"expo-iap"` in
+> app.json plugins — native module, so JS-only EAS Updates canNOT ship this),
+> `lib/iap.ts` (purchase = requestPurchase with `appAccountToken` = user id →
+> POST `/api/billing/apple/verify` → only then finishTransaction — an
+> interrupted verify replays via Restore; `transaction_not_found` retried ×3
+> as Apple propagation lag), `components/billing/PlanPicker.tsx` (store-
+> localized prices ONLY, period toggle, Restore Purchases, 3.1.2 auto-renew
+> disclosure + Terms/Privacy links), wired into the Paywall
+> (trial_expired/lapsed states; `past_due` on an Apple row deep-links "Manage
+> in App Store" instead — never a second purchase) and settings/subscription
+> ("Choose Your Plan" card — deliberately visible during the free trial: it's
+> how App Review FINDS the IAP; review notes must point there). Visibility =
+> `canPurchaseSubscription` (iOS-only; hidden for coaches, sponsored,
+> `householdCovered` — new additive-optional boot field — and any live paid
+> sub). `PlusUpsellCard` iOS now routes "View plans →" to that card; Android
+> remains bare (G0 anti-steering, unchanged until Play Billing).
+> **Build-67 checklist (Mac):** npm ci sanity → rm nested RN → `pod install`
+> → `grep ExpoIap ios/Podfile.lock` MUST hit → bump 66→67 → archive per
+> CLAUDE.md → `strings` check for expoiap → TestFlight. Then simulator-
+> screenshot the PlanPicker for the four ASC review-screenshot slots.
+> Verified here: tsc clean, vitest 194/194, expo export ok.
+
 > **2026-07-22 — G0 Play anti-steering copy hardening IN TREE (not yet
 > shipped).** Context: iOS build 66 was REJECTED under 3.1.1 (no IAP for the
 > subscription) — full plan in `docs/apple-iap-plan.md`; the live Android

@@ -156,6 +156,33 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     return;
   }
 
+  // Store-billed guard (migration 0149, single-writer-per-provider): a LIVE
+  // store-billed row ('apple' today, 'google' later) is owned by that store's
+  // sync writer — a Paddle event must never clobber it. Reaching here means a
+  // user with an active App Store sub somehow completed a Paddle checkout
+  // (the web billing routes 409 `store_billed` to prevent exactly that), so
+  // drop + alert for a human instead of double-writing. Lapsed/cancelled
+  // store rows fall through — a win-back via web checkout is legitimate and
+  // takes the row over (billing_provider is restamped 'paddle' below).
+  const providerRow = await env.DB_CORE
+    .prepare("SELECT billing_provider, status FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ billing_provider: string; status: string }>();
+  if (
+    providerRow &&
+    providerRow.billing_provider !== "paddle" &&
+    ["active", "trialing", "past_due", "paused"].includes(providerRow.status)
+  ) {
+    log.error("store_billed_row_conflict", {
+      userId,
+      provider:        providerRow.billing_provider,
+      storeStatus:     providerRow.status,
+      subscriptionRef: c.subscriptionRef,
+      fingerprint: ["billing", "store_billed_row_conflict"],
+    });
+    return;
+  }
+
   const currentPeriodEndsAt = c.currentPeriodEndsAt;
   const trialEndsAt         = c.trialEndsAt;
   const cancelledAt         = c.cancelledAt;
@@ -176,6 +203,10 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
             cancel_at_period_end, cancel_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET
+           -- Restamp provider (0149): the store-billed guard above already
+           -- refused LIVE store rows, so any row reaching this UPDATE is
+           -- Paddle-owned or a legitimate takeover of a lapsed store row.
+           billing_provider         = 'paddle',
            billing_customer_ref     = excluded.billing_customer_ref,
            billing_subscription_ref = excluded.billing_subscription_ref,
            plan                   = excluded.plan,
@@ -197,6 +228,16 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
              WHEN excluded.status IN ('active', 'trialing') THEN NULL
              ELSE COALESCE(subscriptions.entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
            END,
+           -- Comp grant (migration 0148) is cleared the moment a REAL Paddle
+           -- subscription lands on this row: a comped user who later checks
+           -- out becomes a genuine customer, and leaving comp_reason set
+           -- would keep them out of the revenue metrics that filter on it
+           -- (lib/admin/metrics.ts). This is the only place outside
+           -- lib/billing/comp.ts that writes these columns, and it only ever
+           -- clears them — a comp is never GRANTED by a webhook.
+           comp_reason            = NULL,
+           comp_granted_by        = NULL,
+           comp_granted_at        = NULL,
            updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
       )
       .bind(

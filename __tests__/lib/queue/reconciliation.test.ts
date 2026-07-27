@@ -1,10 +1,13 @@
 /**
  * Tests for lib/queue/reconciliation.ts.
  *
- * Three independent passes, each driven by a separate D1 .all() call:
+ * Passes, each driven by a separate D1 .all() call (coreRows/auditRows are
+ * shifted in call order):
  *   • stale items     → DB_CORE  SELECT FROM plaid_items
  *   • stuck jobs      → DB_CORE  SELECT FROM transactions_sync_queue
  *   • stuck events    → DB_AUDIT SELECT FROM webhook_events
+ *   • owned items     → DB_CORE  SELECT FROM plaid_items (3rd core call —
+ *     runs only when the stuck-events pass found rows with an item_id)
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
@@ -21,6 +24,11 @@ const mockFailJob     = jest.fn();
 jest.mock("@/lib/queue/sync-queue", () => ({
   enqueueSync: (...args: unknown[]) => mockEnqueueSync(...args),
   failJob:     (...args: unknown[]) => mockFailJob(...args),
+}));
+
+const mockMarkEventProcessed = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/queue/webhook-events", () => ({
+  markEventProcessed: (...args: unknown[]) => mockMarkEventProcessed(...args),
 }));
 
 const mockTrackedSend = jest.fn();
@@ -109,7 +117,7 @@ describe("runReconciliation", () => {
   });
 
   it("re-enqueues stuck webhook events that have an item_id", async () => {
-    coreRows = [[], []];
+    coreRows = [[], [], [{ item_id: "p1" }, { item_id: "p3" }]];
     auditRows = [
       [
         { id: "evt-1", item_id: "p1" },
@@ -121,6 +129,47 @@ describe("runReconciliation", () => {
     const result = await runReconciliation();
     expect(result.stuckEventsReenqueued).toBe(2);
     expect(mockEnqueueSync).toHaveBeenCalledTimes(2);
+    expect(mockMarkEventProcessed).not.toHaveBeenCalled();
+  });
+
+  // The prod loop this closes: Plaid kept pushing webhooks for an Item whose
+  // plaid_items row was gone, so every reconcile pass enqueued a job the
+  // worker could only skip (`plaid_item_not_found_skip`) — 56 times over two
+  // months. Resolve the event instead of handing the worker a doomed job.
+  it("skips and resolves stuck events for Items we no longer hold", async () => {
+    coreRows = [[], [], [{ item_id: "p1" }]]; // p-orphan absent → not ours
+    auditRows = [
+      [
+        { id: "evt-1", item_id: "p1" },
+        { id: "evt-orphan", item_id: "p-orphan" },
+      ],
+    ];
+    mockEnqueueSync.mockResolvedValue({ enqueued: true, jobId: "job" });
+
+    const result = await runReconciliation();
+    expect(result.stuckEventsReenqueued).toBe(1);
+    expect(mockEnqueueSync).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueSync).toHaveBeenCalledWith(expect.objectContaining({ plaidItemId: "p1" }));
+    expect(mockMarkEventProcessed).toHaveBeenCalledTimes(1);
+    expect(mockMarkEventProcessed).toHaveBeenCalledWith("evt-orphan");
+  });
+
+  // A transient DB_CORE failure must never read as "we don't own this Item" —
+  // that would silently swallow real events for live, syncing banks.
+  it("fails open and enqueues everything when the ownership lookup errors", async () => {
+    coreRows = [[], []];
+    auditRows = [[{ id: "evt-1", item_id: "p1" }]];
+    let calls = 0;
+    env.DB_CORE._stmt.all.mockImplementation(async () => {
+      calls++;
+      if (calls === 3) throw new Error("D1 unavailable");
+      return { results: coreRows.shift() ?? [], meta: {}, success: true };
+    });
+    mockEnqueueSync.mockResolvedValue({ enqueued: true, jobId: "job" });
+
+    const result = await runReconciliation();
+    expect(result.stuckEventsReenqueued).toBe(1);
+    expect(mockMarkEventProcessed).not.toHaveBeenCalled();
   });
 
   describe("Plaid webhook silence alert", () => {

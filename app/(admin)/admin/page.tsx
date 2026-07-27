@@ -117,7 +117,11 @@ export default async function AdminOverviewPage() {
           delta={metrics.subGrowth}
           deltaLabel="vs 30d"
         />
-        <Stat label="In Trial" value={String(metrics.trialingSubs)} />
+        <Stat
+          label="In Trial"
+          value={String(metrics.trialingSubs)}
+          sub={metrics.compAccounts > 0 ? `+ ${metrics.compAccounts} comped` : undefined}
+        />
         <Stat
           label="Combined MRR"
           value={formatUsd(metrics.combinedMrrUsd)}

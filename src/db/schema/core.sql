@@ -168,6 +168,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   -- migration 0104). The BillingProvider abstraction owns provider specifics.
   billing_customer_ref     TEXT,
   billing_subscription_ref TEXT UNIQUE,
+  -- Which provider bills this row (migration 0149): 'paddle' | 'apple' |
+  -- 'google' (pre-declared). Load-bearing ONLY for single-writer-per-provider
+  -- guards, management-surface branching, and the web `store_billed` billing-
+  -- route guards — gates/tier/crons/reaper stay provider-blind. For 'apple',
+  -- billing_subscription_ref holds the originalTransactionId and
+  -- billing_customer_ref the appAccountToken (= our user id).
+  billing_provider         TEXT NOT NULL DEFAULT 'paddle'
+                             CHECK (billing_provider IN ('paddle', 'apple', 'google')),
   plan                   TEXT NOT NULL
                            CHECK (plan IN ('legacy_free','free_trial','monthly','annual')),
   -- Feature tier, orthogonal to `plan` (billing cycle). 'plus' = Compound Plus
@@ -190,6 +198,16 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   -- non-app-granting state (cancelled/past_due/paused), cleared on recovery.
   -- The entitlement reaper reads this to time Plaid revocation after grace.
   entitlement_lost_at    TEXT,
+  -- Comp (complimentary) grant, migration 0148. NON-NULL `comp_reason` is the
+  -- canonical "this row is a comp, not a customer" flag — the row is
+  -- otherwise a normal active/legacy_free/plus row, so every gate, tier and
+  -- reaper path treats it like any other granting subscription. Written ONLY
+  -- by lib/billing/comp.ts (grant/revoke) and cleared by the Paddle webhook
+  -- when a real subscription lands on the row. Comp is always Plus — there is
+  -- no comp_tier column; plan_tier carries it.
+  comp_reason            TEXT,
+  comp_granted_by        TEXT,
+  comp_granted_at        TEXT,
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -200,6 +218,10 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_billing_c ON subscriptions(billing_
 CREATE INDEX IF NOT EXISTS idx_subscriptions_entitlement_lost_at
   ON subscriptions (entitlement_lost_at)
   WHERE entitlement_lost_at IS NOT NULL;
+-- Partial index: comp reads are always "list the comp rows" (migration 0148).
+CREATE INDEX IF NOT EXISTS idx_subscriptions_comp
+  ON subscriptions(comp_granted_at)
+  WHERE comp_reason IS NOT NULL;
 
 -- ── coach_profiles ──────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_profiles (

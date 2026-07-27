@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Text, View } from "react-native";
+import { AppState, Linking, Platform, ScrollView, Text, View } from "react-native";
 import { Redirect, Tabs, router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { useSession } from "../../hooks/useSession";
@@ -22,6 +22,8 @@ import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
 import { BootErrorScreen } from "../../components/BootErrorScreen";
 import { PushPrimingModal } from "../../components/PushPrimingModal";
 import { Button, Skeleton } from "../../components/ui";
+import { PlanPicker } from "../../components/billing/PlanPicker";
+import { canPurchaseSubscription, isIapAvailable } from "../../lib/iap";
 
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
  *  web middleware enforces; mobile must not render product data past it.
@@ -47,6 +49,9 @@ import { Button, Skeleton } from "../../components/ui";
  *  row.) */
 function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?: boolean }) {
   const signOut = useAuthStore((s) => s.signOut);
+  // Same boot query the layout reads (cached) — provider/coverage decide the
+  // purchase UI, and refetch flips the gate in place after a purchase.
+  const { subscription, sponsorship, householdCovered, refetch } = useCurrentUser();
 
   // no_subscription should be transient (boot starts the card-free trial
   // before computing the gate, 2026-07-07) — kept for the bootstrap-failure
@@ -55,9 +60,17 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
   const needsTrial = reason === "no_subscription" && !isCoach;
   const trialEnded = reason === "trial_expired" && !isCoach;
 
-  // Android = Play anti-steering copy (no URL, no "manage on the web");
-  // iOS keeps the domain text until Phase 4 replaces this wall with IAP.
   const android = Platform.OS === "android";
+  // iOS consumers on the trial-ended / lapsed walls buy IN-APP (Phase 4 of
+  // docs/apple-iap-plan.md). past_due stays copy-only: the fix is the
+  // EXISTING sub's payment method, never a second purchase.
+  const applePastDue = reason === "past_due" && subscription?.billingProvider === "apple";
+  const showPicker =
+    isIapAvailable &&
+    !isCoach &&
+    (trialEnded || (!needsTrial && reason !== "past_due")) &&
+    canPurchaseSubscription({ subscription, sponsorship, householdCovered });
+
   let body: string;
   if (needsTrial) {
     body = android
@@ -66,20 +79,28 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
   } else if (trialEnded) {
     body = android
       ? "Everything you set up is saved and will be here whenever your subscription is active. Compound subscriptions can't be purchased in the app."
-      : "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here.";
+      : showPicker
+        ? "Everything you set up is saved. Choose a plan below to pick up right where you left off."
+        : "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here.";
   } else if (reason === "past_due") {
     body = android
       ? "Your last payment didn't go through. Once your payment method is updated, you'll pick up right where you left off — payment methods can't be updated in the app."
-      : "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here.";
+      : applePastDue
+        ? "Your last payment didn't go through. Update your payment method in your App Store settings, then return here."
+        : "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here.";
   } else {
     body = android
       ? "An active subscription is required to use Compound. Subscriptions can't be purchased or managed in the app."
-      : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here.";
+      : showPicker
+        ? "An active subscription is required to use Compound. Choose a plan below to continue."
+        : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here.";
   }
 
   return (
     <Screen>
-      <View className="flex-1 justify-center px-6">
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 32 }}
+      >
         <Text className="text-5xl">{needsTrial ? "🌱" : "🔒"}</Text>
         <Text className="mt-4 font-sans text-2xl font-bold text-foreground">
           {needsTrial
@@ -91,7 +112,19 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
         <Text className="mt-2 font-sans text-base text-muted-foreground">
           {body}
         </Text>
-        {!android && (
+        {showPicker && (
+          <View className="mt-6">
+            <PlanPicker onPurchased={() => void refetch()} />
+          </View>
+        )}
+        {applePastDue && (
+          <View className="mt-6">
+            <Button onPress={() => void Linking.openURL("https://apps.apple.com/account/subscriptions")}>
+              Manage in App Store
+            </Button>
+          </View>
+        )}
+        {!android && !showPicker && !applePastDue && (
           <Text className="mt-4 font-sans text-base font-semibold text-foreground">
             makeitcompound.com
           </Text>
@@ -101,7 +134,7 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
             Sign Out
           </Button>
         </View>
-      </View>
+      </ScrollView>
     </Screen>
   );
 }

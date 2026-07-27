@@ -18,6 +18,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { storeBilledGuard } from "@/lib/billing/store-billed-guard";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, badRequest, unauthorized, serverError } from "@/lib/api-error";
@@ -34,6 +35,10 @@ const pauseInputSchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  // Store-billed rows (0149) are managed in the app store, not via Paddle.
+  const storeBilled = await storeBilledGuard(user.id);
+  if (storeBilled) return storeBilled;
 
   const parsed = pauseInputSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

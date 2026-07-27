@@ -1,10 +1,12 @@
-import { Platform, ScrollView, Text, View } from "react-native";
+import { Linking, Platform, ScrollView, Text, View } from "react-native";
 import { formatDate } from "@compound/shared";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { ClientInvoicesCard } from "@/components/ClientInvoicesCard";
-import { Badge, Card } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
+import { PlanPicker } from "@/components/billing/PlanPicker";
+import { canPurchaseSubscription } from "@/lib/iap";
 
 const PLAN_LABEL: Record<string, string> = {
   free_trial: "Free Trial",
@@ -13,23 +15,30 @@ const PLAN_LABEL: Record<string, string> = {
   legacy_free: "Free (Legacy)",
 };
 
-/** Subscription status — READ-ONLY (store-safe). Purchasing, switching plans,
- *  updating a card, and cancelling all happen on the web. Platform copy
- *  differs (G0 hardening 2026-07-22, docs/apple-iap-plan.md):
- *  - ANDROID (live on Play): Netflix-style — states that subscriptions can't
- *    be purchased or managed in the app, with NO website mention. Play's
- *    anti-steering rule makes naming where to pay the violation; never
- *    reintroduce a URL into an Android-visible string here.
- *  - iOS: still shows makeitcompound.com as plain text — interim only. The
- *    3.1.1 rejection (2026-07-22) made native IAP mandatory; Phase 4 of the
- *    plan gives this screen a PlanPicker + "Manage in App Store".
+/** Subscription status + (iOS) the in-app purchase surface
+ *  (docs/apple-iap-plan.md):
+ *  - ANDROID (live on Play): Netflix-style read-only — states that
+ *    subscriptions can't be purchased or managed in the app, with NO website
+ *    mention (Play anti-steering, G0 2026-07-22); never reintroduce a URL
+ *    into an Android-visible string here. Changes when Play Billing ships.
+ *  - iOS (Phase 4, 2026-07-27): purchasable users get the "Choose Your Plan"
+ *    PlanPicker card (ALSO how App Review finds the IAP — fresh review
+ *    accounts sit on the free trial and never hit the Paywall); Apple-billed
+ *    rows get "Manage in App Store"; only web-billed (Paddle) rows keep the
+ *    makeitcompound.com management copy.
  *
  *  Also hosts the read-only ClientInvoicesCard (coach-issued bills — the
  *  `coach_invoice` notification's /app/settings/billing actionUrl routes
  *  here). Those are the coach's own out-of-band bills, not our subscription:
  *  their Pay link opens the coach's external payment page. */
 export default function SubscriptionSettingsScreen() {
-  const { subscription, sponsorship, planTier } = useCurrentUser();
+  const { subscription, sponsorship, householdCovered, planTier, refetch } = useCurrentUser();
+
+  const appleBilled = subscription?.billingProvider === "apple" && subscription.status !== "cancelled";
+  // "Choose your plan" — the organic iOS conversion surface AND how App
+  // Review finds the IAP (fresh review accounts sit on the free trial and
+  // never hit the Paywall). Hidden for covered/paying/Android users.
+  const showPlans = canPurchaseSubscription({ subscription, sponsorship, householdCovered });
 
   const statusBadge = (status: string): "success" | "warning" | "danger" | "default" => {
     if (status === "active" || status === "trialing") return "success";
@@ -90,7 +99,23 @@ export default function SubscriptionSettingsScreen() {
               Compound subscriptions can&apos;t be purchased or managed in the
               app.
             </Text>
-          ) : (
+          ) : appleBilled ? (
+            <>
+              <Text className="mt-4 font-sans text-sm text-muted-foreground">
+                Your subscription is billed through the App Store. Change your
+                plan, update your payment method, or cancel there — changes
+                show up here automatically.
+              </Text>
+              <View className="mt-3">
+                <Button
+                  variant="secondary"
+                  onPress={() => void Linking.openURL("https://apps.apple.com/account/subscriptions")}
+                >
+                  Manage in App Store
+                </Button>
+              </View>
+            </>
+          ) : showPlans ? null : (
             <>
               <Text className="mt-4 font-sans text-sm text-muted-foreground">
                 Your plan, payment method, and cancellation are managed on our
@@ -102,6 +127,17 @@ export default function SubscriptionSettingsScreen() {
             </>
           )}
         </Card>
+        {showPlans && (
+          <Card style={{ marginTop: 12 }}>
+            <Text className="font-sans text-lg font-semibold text-foreground">
+              Choose Your Plan
+            </Text>
+            <Text className="mb-4 mt-1 font-sans text-sm text-muted-foreground">
+              Subscribe right here — your trial data carries straight over.
+            </Text>
+            <PlanPicker onPurchased={() => void refetch()} />
+          </Card>
+        )}
         <ClientInvoicesCard />
       </ScrollView>
     </Screen>

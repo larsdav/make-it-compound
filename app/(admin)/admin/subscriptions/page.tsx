@@ -25,6 +25,9 @@ interface SubRow {
   trial_ends_at: string | null;
   current_period_ends_at: string | null;
   created_at: string;
+  /** Non-null = comp grant, NOT a paying customer (migration 0148). */
+  comp_reason: string | null;
+  comp_granted_at: string | null;
 }
 
 export default async function AdminSubscriptionsPage() {
@@ -34,7 +37,8 @@ export default async function AdminSubscriptionsPage() {
     env.DB_CORE
       .prepare(
         `SELECT id, user_id, plan, status, trial_ends_at,
-                current_period_ends_at, created_at
+                current_period_ends_at, created_at,
+                comp_reason, comp_granted_at
          FROM subscriptions
          ORDER BY created_at DESC
          LIMIT 500`,
@@ -45,9 +49,11 @@ export default async function AdminSubscriptionsPage() {
 
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
 
-  // Plan-level counts
+  // Plan-level counts. Comp rows carry status 'active' like any other, so
+  // they'd silently inflate the "active" tile — count them separately.
   const counts = subs.reduce<Record<string, number>>((acc, s) => {
-    acc[s.status] = (acc[s.status] ?? 0) + 1;
+    const key = s.comp_reason ? "comp" : s.status;
+    acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {});
 
@@ -82,7 +88,16 @@ export default async function AdminSubscriptionsPage() {
                 <td className="px-6 py-3 text-brand-black dark:text-ink-50">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
                 <td className="px-6 py-3 text-gray-500">{s.plan}</td>
                 <td className="px-6 py-3">
-                  <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
+                  {s.comp_reason ? (
+                    <span
+                      className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      title={`Comp — ${s.comp_reason}${s.comp_granted_at ? ` (granted ${new Date(s.comp_granted_at).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}`}
+                    >
+                      Comp
+                    </span>
+                  ) : (
+                    <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
+                  )}
                 </td>
                 <td className="px-6 py-3 text-gray-500">
                   {s.trial_ends_at ? new Date(s.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}

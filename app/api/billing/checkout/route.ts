@@ -40,6 +40,12 @@ export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user || !user.email) return unauthorized();
 
+  // Store-billed rows (0149): a LIVE Apple/Google-billed sub must never reach
+  // Paddle checkout — that would mint a SECOND subscription and double-bill.
+  const { storeBilledGuard } = await import("@/lib/billing/store-billed-guard");
+  const storeBilled = await storeBilledGuard(user.id);
+  if (storeBilled) return storeBilled;
+
   const parsed = await validateBody(req, bodySchema);
   if (!parsed.ok) return parsed.response;
   const { plan, tier } = parsed.data;

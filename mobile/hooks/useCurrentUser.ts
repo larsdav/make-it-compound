@@ -31,6 +31,7 @@ export function useCurrentUser() {
     subscription: query.data?.subscription ?? null,
     coachSubscription: query.data?.coachSubscription ?? null,
     sponsorship: query.data?.sponsorship ?? null,
+    householdCovered: query.data?.householdCovered ?? false,
     gate: query.data?.gate ?? null,
     gateReason: query.data?.gateReason ?? null,
     planTier: query.data?.planTier ?? "base",

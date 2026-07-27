@@ -9,13 +9,19 @@
  *      (worker crashed mid-flight, etc.) → mark failed so the retry loop
  *      can pick them up.
  *   3. Webhook_events stuck in 'received' / 'processing' for too long with
- *      no associated queue job → re-enqueue.
+ *      no associated queue job → re-enqueue (skipping Items we no longer
+ *      hold, which can only ever be skipped by the worker).
+ *
+ * This is a BACKSTOP for events that genuinely fell through, not a second
+ * sync trigger — every webhook code that doesn't reach PLAID_QUEUE resolves
+ * itself in app/api/plaid/webhook/route.ts so it never lands here.
  *
  * Run via POST /api/jobs/reconcile (typically every 15–30 minutes).
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync, failJob } from "@/lib/queue/sync-queue";
+import { markEventProcessed } from "@/lib/queue/webhook-events";
 import { trackedSend } from "@/lib/email";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
@@ -207,18 +213,74 @@ async function reenqueueStuckEvents(): Promise<number> {
   }
   if (stuck.length === 0) return 0;
 
-  const results = await Promise.all(
-    stuck
-      .filter((e): e is { id: string; item_id: string } => !!e.item_id)
-      .map((event) =>
-        enqueueSync({
-          plaidItemId:    event.item_id,
-          trigger:        "reconciliation",
-          webhookEventId: event.id,
-        }).catch(() => ({ enqueued: false })),
+  const withItem = stuck.filter((e): e is { id: string; item_id: string } => !!e.item_id);
+  if (withItem.length === 0) return 0;
+
+  // Skip Items we no longer hold an access_token for. Enqueueing those is
+  // pure churn: the worker claims the job, finds no plaid_items row, logs
+  // `plaid_item_not_found_skip` and marks the event processed — one wasted
+  // round trip per delivery, repeated for as long as Plaid keeps pushing
+  // (prod item qkbdQvxE… did this 56 times between 2026-05-30 and 07-27).
+  // Resolving them here instead ends the loop and, unlike the enqueue path,
+  // surfaces the orphan under a single greppable warning.
+  //
+  // Fails OPEN: a DB_CORE read error yields null and we enqueue everything,
+  // exactly as before — a transient lookup failure must never be read as
+  // "we don't own this Item" and silently swallow a real event.
+  const known = await knownPlaidItemIds(withItem.map((e) => e.item_id));
+  const actionable = known ? withItem.filter((e) => known.has(e.item_id)) : withItem;
+  const orphaned   = known ? withItem.filter((e) => !known.has(e.item_id)) : [];
+
+  if (orphaned.length > 0) {
+    log.warn("orphaned_item_webhook_events", {
+      count:   orphaned.length,
+      itemIds: [...new Set(orphaned.map((e) => e.item_id))],
+    });
+    await Promise.all(
+      orphaned.map((e) =>
+        markEventProcessed(e.id).catch((err) =>
+          log.warn("orphan_event_mark_failed", { eventId: e.id, itemId: e.item_id, err }),
+        ),
       ),
+    );
+  }
+
+  const results = await Promise.all(
+    actionable.map((event) =>
+      enqueueSync({
+        plaidItemId:    event.item_id,
+        trigger:        "reconciliation",
+        webhookEventId: event.id,
+      }).catch(() => ({ enqueued: false })),
+    ),
   );
   return results.filter((r) => r.enqueued).length;
+}
+
+/**
+ * Which of `itemIds` we still hold a plaid_items row (and therefore an
+ * access_token) for. Returns null if the lookup itself failed, so callers can
+ * distinguish "definitely not ours" from "couldn't tell" and fail open.
+ *
+ * Single IN query — the caller's set is bounded by reenqueueStuckEvents'
+ * LIMIT 100, well under D1's variable ceiling.
+ */
+async function knownPlaidItemIds(itemIds: string[]): Promise<Set<string> | null> {
+  const unique = [...new Set(itemIds)];
+  if (unique.length === 0) return new Set();
+  const env = await getEnvAsync();
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT item_id FROM plaid_items WHERE item_id IN (${unique.map(() => "?").join(",")})`,
+      )
+      .bind(...unique)
+      .all<{ item_id: string }>();
+    return new Set((res.results ?? []).map((r) => r.item_id));
+  } catch (err) {
+    log.error("known_items_query_failed", { err });
+    return null;
+  }
 }
 
 // ── Plaid webhook silence detector ───────────────────────────────────────────

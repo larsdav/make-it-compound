@@ -1,0 +1,30 @@
+-- Migration 0149 — second billing provider (Apple IAP).
+-- Apply to: compound-core
+--
+-- Adds subscriptions.billing_provider so code can tell WHO bills a row:
+--
+--   'paddle'  default — every pre-0149 row, including the card-free local
+--             trial bootstrap rows (lib/subscription.ts ensureSubscription),
+--             which have NULL billing refs and are takeover-able by any
+--             provider's first real subscription event.
+--   'apple'   written ONLY by the Apple sync writer
+--             (lib/billing/apple/sync.ts — fed by /api/webhooks/apple and
+--             POST /api/billing/apple/verify).
+--   'google'  pre-declared for Google Play Billing (Part 2 of
+--             docs/apple-iap-plan.md); no writer exists yet.
+--
+-- The column is load-bearing for exactly three things:
+--   1. Single-writer-per-provider: the Paddle webhook refuses to overwrite a
+--      LIVE 'apple' row and the Apple sync refuses to overwrite a LIVE
+--      ref-carrying 'paddle' row (each provider's writer owns its rows;
+--      lapsed/cancelled rows may be taken over in either direction — a
+--      win-back through the other store is legitimate).
+--   2. Management-surface branching: web + mobile show "manage in the App
+--      Store" for 'apple' rows vs the Paddle billing surface for 'paddle'.
+--   3. Web billing-route guards: checkout/cancel/portal/change-plan return
+--      409 `store_billed` while the live sub is store-billed.
+--
+-- Gates, tier resolution, engagement crons and the entitlement reaper stay
+-- provider-BLIND — they read status/tier/period columns only, never this.
+ALTER TABLE subscriptions ADD COLUMN billing_provider TEXT NOT NULL DEFAULT 'paddle'
+  CHECK (billing_provider IN ('paddle', 'apple', 'google'));

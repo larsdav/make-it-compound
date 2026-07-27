@@ -1,17 +1,18 @@
 import { Platform, View, Text } from "react-native";
+import { router } from "expo-router";
 import { colors } from "@/constants/colors";
 
 /**
  * Compound Plus upsell primitives for mobile.
  *
- * STORE-SAFE / informational only: mobile has no in-app checkout, so a Plus
- * upsell NEVER offers a purchase button or an external checkout link. Platform
- * copy differs (G0 hardening 2026-07-22, docs/apple-iap-plan.md):
+ * Platform contract (docs/apple-iap-plan.md):
  * - ANDROID (live on Play): the card names the feature as Plus and STOPS —
- *   no domain line, and caller `body` strings must not say where to
- *   purchase/manage the plan (Play anti-steering).
- * - iOS: keeps the plain-text domain line — interim until Phase 4 turns Plus
- *   upsells into real IAP entry points.
+ *   no link, no domain, and caller `body` strings must not say where to
+ *   purchase/manage the plan (Play anti-steering, G0 2026-07-22). This holds
+ *   until Play Billing (Part 2) ships real purchase UI.
+ * - iOS (Phase 4, 2026-07-27): "View plans →" routes to the subscription
+ *   settings PlanPicker — a real IAP entry point; Base→Plus is a StoreKit
+ *   crossgrade. Never link an external checkout from here.
  *
  * `PlusBadge` — a small gold "Plus" pill to mark a gated affordance.
  * `PlusUpsellCard` — an informational card explaining the feature is Plus.
@@ -43,7 +44,17 @@ export function PlusUpsellCard({ title, body }: { title: string; body: string })
       </View>
       <Text className="font-sans text-xs text-muted-foreground">{body}</Text>
       {Platform.OS !== "android" && (
-        <Text className="font-sans text-xs font-semibold text-foreground">makeitcompound.com</Text>
+        // iOS: route to the in-app plans (settings/subscription hosts the
+        // PlanPicker; Base→Plus is a StoreKit crossgrade). Android shows
+        // nothing purchase-adjacent (Play anti-steering, G0).
+        <Text
+          className="font-sans text-xs font-semibold"
+          style={{ color: colors.primary }}
+          onPress={() => router.push("/(app)/settings/subscription")}
+          suppressHighlighting
+        >
+          View plans →
+        </Text>
       )}
     </View>
   );

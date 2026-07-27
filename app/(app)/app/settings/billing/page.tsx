@@ -52,11 +52,12 @@ export default async function BillingPage({
     env.DB_CORE
       .prepare(
         `SELECT plan, plan_tier, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
-                billing_subscription_ref, cancel_at_period_end, cancel_at
+                billing_subscription_ref, billing_provider, cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
       .first<{
+        billing_provider: string;
         plan: string;
         plan_tier: string | null;
         status: string;
@@ -277,6 +278,14 @@ export default async function BillingPage({
     sub?.status === "cancelled" ||
     isTrialExpired;
 
+  // Store-billed (0149): a LIVE Apple-billed sub is managed in the App Store —
+  // no Paddle checkout (double-bill), no portal/cancel/change-plan (the row
+  // has no Paddle refs). The API routes 409 `store_billed` behind this too.
+  const isStoreBilled =
+    sub != null &&
+    sub.billing_provider !== "paddle" &&
+    ["active", "trialing", "past_due", "paused"].includes(sub.status);
+
   // Scheduled cancel-at-period-end: status is still active/trialing but the
   // subscription won't renew. Show "Cancels on <date>" + a resume nudge
   // instead of the misleading "Renews <date>".
@@ -328,7 +337,8 @@ export default async function BillingPage({
               Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
               your data is kept safe. Resume any time to get back in.
             </p>
-            <ResumeSubscriptionButton />
+            {/* Resume calls the Paddle API — a store-billed pause resumes in the store. */}
+            {!isStoreBilled && <ResumeSubscriptionButton />}
           </div>
         </Alert>
       )}
@@ -398,7 +408,20 @@ export default async function BillingPage({
 
       {/* Action */}
       <Card bordered className="p-6">
-        {needsCheckout ? (
+        {isStoreBilled ? (
+          <>
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
+              Billed Through the Apple App Store
+            </h2>
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+              Your Compound subscription was purchased in the iOS app, so Apple handles the
+              billing. To change your plan, update your payment method, or cancel, open{" "}
+              <span className="font-semibold">Settings &rarr; your name &rarr; Subscriptions</span>{" "}
+              on your iPhone (or the App Store app &rarr; your profile &rarr; Subscriptions).
+              Changes you make there show up here automatically.
+            </p>
+          </>
+        ) : needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
               {sub?.status === "past_due"   ? "Update Your Payment Method"

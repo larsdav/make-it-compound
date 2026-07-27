@@ -45,6 +45,25 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   (`reenqueueStuckEvents`) re-enqueued EVERY already-synced webhook for a
   redundant second sync (older in-flight messages without the id skip the
   marking, same as before).
+  **Every webhook code that does NOT reach `PLAID_QUEUE` resolves its own
+  event in the route (2026-07-27).** The 2026-07-08 fix above only covered
+  codes that get queued; the rest — `TRANSACTIONS_REMOVED` (removals ride
+  `/sync`'s `removed[]`), `RECURRING_TRANSACTIONS_UPDATE`,
+  `INVESTMENTS_TRANSACTIONS`, every `ITEM` code (handled inline),
+  `NEW_ACCOUNTS_AVAILABLE`, `WEBHOOK_UPDATE_ACKNOWLEDGED`, any unrecognised
+  type, and a null `item_id` — are TERMINAL in the handler and had nobody
+  downstream to advance them, so they too sat at `received` and reconciliation
+  turned each one into a full `/transactions/sync` nothing asked for (in prod:
+  153 `TRANSACTIONS_REMOVED` + 42 `RECURRING_TRANSACTIONS_UPDATE` + 9
+  `INVESTMENTS_TRANSACTIONS` redundant syncs between 2026-05-29 and 07-27,
+  each firing 30–50 min after the webhook landed — and a full 24-month
+  `/transactions/get` re-pull, plus Enrich cost, for any Item without a
+  cursor). The route now marks them `processed` after the switch. The flag
+  that gates this is set BEFORE the `PLAID_QUEUE.send`, not on its success, so
+  an attempted-but-FAILED send still leaves the row `received` — that failure
+  is precisely what the reconciliation backstop exists for. Adding a new
+  webhook branch means either queueing it or letting it fall through to the
+  terminal resolve; never leave a third path.
 - **Balance UI reads the cache, not Plaid.** `accounts.current_balance_cents` +
   `accounts.balance_updated_at` are canonical for any displayed balance.
   Dashboard, accounts, coach view, and admin view all read these columns.
@@ -365,6 +384,40 @@ entitlement-lapsed users.
 - **"item not found" dead-letters** come from orphaned Items created by a failed
   initial link, not from account removal. The worker now skips them rather than
   retrying forever.
+- **An Item stranded at Plaid with no `plaid_items` row can only be removed by
+  Plaid support (2026-07-27).** `access_token_encrypted` on that row is the
+  ONLY handle to an Item: every Item-scoped Plaid call, `/item/remove`
+  included, authenticates with the access_token, and Plaid offers no
+  list-my-Items endpoint and no `item_id` → access_token lookup (the token IS
+  the credential). It is stored in exactly one place — no copy in `audit_log`
+  metadata, and `lib/lifecycle/data-export.ts` excludes the column by
+  allow-list. **So losing the row loses the Item forever:** it keeps billing
+  per connected account and keeps pushing webhooks, and re-linking the bank
+  does not help (that mints a NEW Item with a new `item_id` and its own
+  token). D1 point-in-time recovery caps at 30 days.
+  Two ways to lose it:
+  - A link that failed after the token exchange but before the INSERT.
+    `releaseOrphanedItem` (2026-06-24) now calls `/item/remove` on every
+    post-exchange failure path, so this route is closed.
+  - **NEVER hand-`DELETE` a `plaid_items` row.** Nothing in the codebase
+    deletes one (the `profiles` FK cascade is the only automatic path, and it
+    only fires on account deletion, whose flow revokes first). Use the
+    disconnect / revoke path, which calls `/item/remove` BEFORE flipping the
+    row to `disconnected` — a raw DELETE silently strands the Item at Plaid
+    with no way back.
+  `detectUnknownItemWebhooks` ([cost-alerts.ts](../src/workers/cron/cost-alerts.ts))
+  is the only surface for them: it diffs the last 14 days of `webhook_events`
+  item_ids against `plaid_items` (any status — a `disconnected` row means we
+  hold the token and already revoked) and admin-alerts with the Item IDs to
+  hand to Plaid. Deliberately NOT filed into `plaid_orphaned_items`: that
+  table requires a `user_id` and feeds a revoke UI whose only action is
+  `/item/remove` with a stored token, which would always fail here. Known
+  stranded Item: `qkbdQvxEOPu63nraNqg4IvNjyBKZJeHNAXXZx` — its row DID exist
+  on 2026-05-22 (that day's four `plaid_sync_failed` audit rows carry a
+  `user_id` AND a real Plaid HTTP 400, both of which require a successful row
+  lookup and a decrypted token) and was gone by 2026-05-30. Since no code path
+  deletes `plaid_items`, it was removed by hand — which is why the never-hand-
+  DELETE rule above exists. Webhooks still arriving 2026-07-27.
 - **Orphan resolution revokes ONLY the flagged Items.** `revokeOrphan` in the
   admin tool calls `revokeOrphanedPlaidItems(userId)`
   ([lib/plaid/revoke.ts](../lib/plaid/revoke.ts)) — which revokes only the

@@ -30,6 +30,10 @@
  *   • Zero-account "zombie" Plaid Items (active Item, no accounts — a re-link
  *     husk whose revoke failed; billed + dead-letters webhooks, even for
  *     active subscribers the orphan detector misses)
+ *   • Items still sending webhooks with NO plaid_items row at all — stranded
+ *     at Plaid with the access_token discarded, so only Plaid support can
+ *     remove them (detect-only; not filed to the revoke UI, which needs a
+ *     token)
  *   • Household duplicate connections (two members linked the same real-world
  *     account — double Plaid cost + double-counted transactions; detect-only)
  *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
@@ -180,6 +184,15 @@ const ORPHAN_CANDIDATES_LIMIT = 300;
  *  concurrent fan-out to DB_CORE instead of either fully sequential (slow)
  *  or fully parallel (a query storm). */
 const ORPHAN_ENTITLEMENT_CHUNK_SIZE = 10;
+/** Lookback for detectUnknownItemWebhooks. Wide enough that a quiet Item
+ *  (Plaid can go days between pushes on a low-activity account) still shows
+ *  up, short enough that an Item Plaid support has since removed ages out of
+ *  the alert on its own instead of needing manual bookkeeping. */
+const UNKNOWN_ITEM_WEBHOOK_WINDOW_DAYS = 14;
+/** Bound on distinct item_ids pulled per run by detectUnknownItemWebhooks.
+ *  A log.warn fires at exactly this many rows (possible truncation — no
+ *  silent caps, per repo rule). */
+const UNKNOWN_ITEM_SCAN_LIMIT = 500;
 
 function currentPeriodMonth(): string {
   return new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -620,6 +633,74 @@ async function detectZeroAccountItems(env: CostAlertEnv, alerts: Alert[]): Promi
       body:      `<p><strong>${inserted}</strong> active Plaid Item(s) have zero accounts — likely zombie husks from a re-link whose vacated-Item revoke failed. We're billed for them and they only fire dead-letter webhooks. Resolve at /admin/orphaned-items.</p>`,
     });
   }
+}
+
+/**
+ * Detect Items that are live at PLAID but have no `plaid_items` row here —
+ * the inverse of every other detector in this file, and the only class we
+ * cannot fix ourselves.
+ *
+ * How one happens: /api/plaid/exchange creates a billable Item at Plaid the
+ * moment the public-token exchange succeeds. If a later step fails before the
+ * row is persisted, the access_token is discarded with it — and with no token
+ * we can never call /item/remove. The route has released these itself since
+ * 2026-06-24 (`releaseOrphanedItem`), so this detector covers Items stranded
+ * BEFORE that fix plus any future path that drops a token.
+ *
+ * Why it needs its own alert: the only symptom was noise. Plaid keeps pushing
+ * webhooks forever, each one used to leave a 'received' event that
+ * reconciliation turned into a doomed sync job — visible as repeating
+ * `plaid_item_not_found_skip` warnings. Now that both of those are resolved
+ * at the source, a stranded Item would bill silently, so it has to be
+ * asserted rather than inferred from log churn.
+ *
+ * Detect-only, and deliberately NOT filed into plaid_orphaned_items: that
+ * table requires a user_id and feeds the admin revoke UI, whose whole action
+ * is /item/remove with a stored token. Offering "revoke" for an Item we hold
+ * no token for would only ever fail. Removal has to go through Plaid support.
+ */
+export async function detectUnknownItemWebhooks(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const since = new Date(Date.now() - UNKNOWN_ITEM_WEBHOOK_WINDOW_DAYS * 86_400_000).toISOString();
+  const res = await env.DB_AUDIT
+    .prepare(
+      `SELECT item_id, COUNT(*) AS n, MAX(received_at) AS last_seen
+       FROM webhook_events
+       WHERE source = 'plaid' AND item_id IS NOT NULL AND received_at >= ?
+       GROUP BY item_id
+       LIMIT ?`,
+    )
+    .bind(since, UNKNOWN_ITEM_SCAN_LIMIT)
+    .all<{ item_id: string; n: number; last_seen: string }>();
+  const seen = res.results ?? [];
+  if (seen.length === UNKNOWN_ITEM_SCAN_LIMIT) {
+    log.warn("unknown_item_scan_truncated", { limit: UNKNOWN_ITEM_SCAN_LIMIT });
+  }
+  if (seen.length === 0) return;
+
+  // Cross-DB, so this can't be a JOIN. Match on item_id regardless of status:
+  // a 'disconnected' row still means we hold the token and already revoked.
+  const ids = seen.map((r) => r.item_id);
+  const owned = await env.DB_CORE
+    .prepare(`SELECT item_id FROM plaid_items WHERE item_id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids)
+    .all<{ item_id: string }>();
+  const ownedIds = new Set((owned.results ?? []).map((r) => r.item_id));
+
+  const unknown = seen.filter((r) => !ownedIds.has(r.item_id));
+  writeMetric(env, "cost.plaid_unknown_item_webhooks", { value: unknown.length });
+  if (unknown.length === 0) return;
+
+  const list = unknown
+    .map((r) => `<li><code>${r.item_id}</code> — ${r.n} webhook(s), last ${r.last_seen}</li>`)
+    .join("");
+  log.warn("plaid_unknown_item_webhooks", { count: unknown.length, itemIds: unknown.map((r) => r.item_id) });
+  alerts.push({
+    metric:    "plaid_unknown_item_webhooks",
+    threshold: 1,
+    observed:  unknown.length,
+    subject:   `${unknown.length} Plaid Item(s) billing with no local record`,
+    body:      `<p>Plaid is still delivering webhooks for <strong>${unknown.length}</strong> Item(s) we have no <code>plaid_items</code> row for. We hold no access_token, so these can't be revoked from the app — they will keep billing per connected account until <strong>Plaid support removes them</strong>. Send these Item IDs to Plaid and ask them to remove the Items:</p><ul>${list}</ul><p style="font-size:12px;color:#5B7567">Cause: a link that created an Item at Plaid but failed before persisting the row. <code>releaseOrphanedItem</code> in /api/plaid/exchange prevents new ones; anything listed here predates it or hit a path that drops a token. Dedup: once per month per metric.</p>`,
+  });
 }
 
 /** A connected account row with its mask already DECRYPTED, for the household
@@ -1310,6 +1391,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkHouseholdMargin(env, alerts),
     detectOrphanedPlaidItems(env, alerts),
     detectZeroAccountItems(env, alerts),
+    detectUnknownItemWebhooks(env, alerts),
     detectHouseholdDuplicateAccounts(env, alerts),
     detectPlaidProductRatchet(env, alerts),
     checkD1Size(env, alerts),

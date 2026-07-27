@@ -21,6 +21,8 @@ import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 export interface Subscription {
   id: string;
   user_id: string;
+  /** Who bills this row (migration 0149). Provider-blind readers ignore it. */
+  billing_provider: "paddle" | "apple" | "google";
   billing_customer_ref: string | null;
   billing_subscription_ref: string | null;
   plan: "legacy_free" | "free_trial" | "monthly" | "annual";
@@ -34,6 +36,15 @@ export interface Subscription {
   cancel_at_period_end: number;
   /** ISO timestamp the subscription is scheduled to actually end, when set. */
   cancel_at: string | null;
+  /**
+   * Comp (complimentary) grant metadata, migration 0148. NON-NULL
+   * `comp_reason` is the canonical "this row is a comp, not a customer"
+   * flag — see lib/billing/comp.ts, which owns every write to these three.
+   * Never infer comp from `plan === 'legacy_free'` alone.
+   */
+  comp_reason: string | null;
+  comp_granted_by: string | null;
+  comp_granted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -260,9 +271,10 @@ export async function invalidateHouseholdGateCaches(
 }
 
 const SELECT_COLS =
-  "id, user_id, billing_customer_ref, billing_subscription_ref, plan, plan_tier, status, " +
+  "id, user_id, billing_provider, billing_customer_ref, billing_subscription_ref, plan, plan_tier, status, " +
   "trial_ends_at, current_period_ends_at, cancelled_at, " +
-  "cancel_at_period_end, cancel_at, created_at, updated_at";
+  "cancel_at_period_end, cancel_at, comp_reason, comp_granted_by, comp_granted_at, " +
+  "created_at, updated_at";
 
 /**
  * Local card-free trial bootstrap (RESTORED 2026-07-07; removed 2026-06-24

@@ -260,7 +260,8 @@ consumer app and that households share one subscription.
   'base'|'plus', see §Plan tiers), `status`, `current_period_ends_at`,
   `cancel_at_period_end` (migration 0072), `entitlement_lost_at` (migration
   0103 — set-once non-granting-since stamp the Plaid reaper times revocation
-  from). Read on every `/app/*` request.
+  from), `comp_reason`/`comp_granted_by`/`comp_granted_at` (migration 0148 —
+  complimentary grant, see §Comp grants). Read on every `/app/*` request.
 - `coach_subscriptions` — parallel B2B billing, keyed by the same user id.
   `covers_client_subscriptions` (default 0) exists but is currently **unread**
   (planned Pro perk — see below).
@@ -541,6 +542,66 @@ client_self_subscribed | seat_billing_unavailable | seat_payment_failed |
 not_sponsored`. Analytics:
 `coach_seat_sponsored/revoked/seats_lapsed`; audit:
 `coach.seat_sponsored/seat_revoked/seats_lapsed`.
+
+### Comp grants (2026-07-24, migration 0148)
+
+A **comp** is a complimentary account: full `/app/*` access + Compound Plus,
+no Paddle subscription, lifetime until revoked. Single implementation:
+[lib/billing/comp.ts](../lib/billing/comp.ts).
+
+This is the **only sanctioned non-webhook write to `subscriptions`**, and it
+exists because the alternative was happening anyway — two prod accounts (the
+app-store review tester 2026-07-07, a founder household member 2026-07-24)
+were comped by hand-editing the row to `legacy_free`/`active`/`plus` with
+NULL refs. That shape works, but it is indistinguishable from a real
+customer, unaudited, and reads as a contract violation to anyone enforcing
+"the webhook is the sole writer".
+
+**Invariants:**
+- **`comp_reason IS NOT NULL` is the flag.** Never infer comp from
+  `plan = 'legacy_free'` alone — that value predates comping and can mean a
+  genuinely grandfathered plan. Predicate: `isCompRow`.
+- **The row shape is otherwise a NORMAL granting subscription**
+  (`legacy_free`/`active`/`plus`, both billing refs NULL). This is deliberate:
+  every gate, tier, cron, and reaper path keeps working with no comp-specific
+  branch. Comp is a REPORTING distinction, not a gating one.
+- **Comp is always Plus.** There is no `comp_tier` column — `plan_tier`
+  carries it and `grantComp` pins `'plus'`. A base-tier comp would be a
+  product decision, not a parameter.
+- **Comp is lifetime until revoked.** Deliberately no expiry column: one that
+  nothing sweeps reads as enforced when it isn't. Adding time-boxing means
+  adding the column AND a sweep (the daily entitlement reaper) in one change.
+- **Both refs are NULLed on grant.** That is what makes the comp row
+  permanently uncorrelatable by the Paddle webhook, whose every lookup keys
+  off `billing_customer_ref` / `billing_subscription_ref`.
+- **`grantComp` refuses a live Paddle subscription**
+  (`billing_subscription_ref` set on a non-cancelled row) → `has_paid_subscription`.
+  Cancel in Paddle first and let the webhook land. A CANCELLED row with stale
+  refs is fine to take over.
+- **`revokeComp` refuses a non-comp row** → `not_comped`. It can never cancel
+  a real customer.
+- **Revoke is access-only.** It does NOT run `applyCancellationLifecycle` (no
+  budget_setup stamp, no churn/winback email) — a comp ending is an internal
+  accounting change, not customer churn.
+- **The webhook CLEARS comp columns** when a real subscription lands on the
+  row: a comped user who later checks out is a genuine customer, and a
+  lingering `comp_reason` would keep them out of revenue metrics. The webhook
+  only ever clears, never grants.
+- **Comping a household OWNER covers the whole household** through the
+  existing household bundle — prefer it to comping members one by one.
+- **Reporting excludes comp.** Trial-conversion counters filter
+  `comp_reason IS NULL`; comp is surfaced as its own `compAccounts` metric and
+  its own badge on `/admin/subscriptions`. MRR was never at risk (`mrrUsd`
+  counts only plan `monthly`/`annual`).
+
+Admin surface: `adminSetComp` in
+[app/(admin)/admin/users/actions.ts](<../app/(admin)/admin/users/actions.ts>)
++ the `Comp` column on `/admin/users`. Web-only by design — the admin panel is
+an existing documented mobile non-goal, and comp is invisible to the app
+clients beyond the plan label they already render for `legacy_free`.
+**Stable codes** (`COMP_ERROR_CODES`): `has_paid_subscription | not_comped |
+no_profile | reason_required`. Audit:
+`admin.comp.grant` / `admin.comp.revoke` (both outcomes, including refusals).
 
 ## Flows
 
@@ -1076,6 +1137,95 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   deleted from D1 (see data-lifecycle-and-retention.md). A coach who
   resubscribes can re-invite previous clients normally.
 
+## Apple IAP (second billing provider — server + mobile UI + web guards IN TREE 2026-07-27; sandbox-verification pending)
+
+Context: iOS build 66 was rejected under App Review 3.1.1 (subscription-gated
+app with no IAP). Full execution plan + decision log:
+[docs/apple-iap-plan.md](../docs/apple-iap-plan.md). Server (Phases 2–3),
+mobile purchase UI (Phase 4 — `PlanPicker` on the Paywall + subscription
+settings, `expo-iap`, `appAccountToken` = user id, restore, verify-then-
+finishTransaction ordering), and web guards (Phase 5 — the six billing routes
+409 `store_billed` on a live store-billed row; `/app/settings/billing` shows a
+read-only App Store card) are all in tree. Secrets are set on both main
+workers (verified live vs the sandbox API). Remaining: deploy, ASC
+notification URLs, device sandbox matrix (Phase 7), resubmission (Phase 8).
+Purchase-surface visibility is `canPurchaseSubscription`
+([mobile/lib/iap.ts](../mobile/lib/iap.ts)): iOS-only, hidden for coaches,
+sponsored/household-covered users (`householdCovered` boot field), and any
+live paid sub on any provider.
+
+**Invariants (MUST / MUST NOT):**
+
+- **Single-writer-per-provider.** `subscriptions.billing_provider` (0149)
+  says who bills a row. [lib/billing/apple/sync.ts](../lib/billing/apple/sync.ts)
+  `syncAppleSubscription` is the SOLE writer of `'apple'` rows, fed by exactly
+  two callers: `POST /api/webhooks/apple` (App Store Server Notifications V2)
+  and `POST /api/billing/apple/verify` (the app, post-purchase/restore —
+  bearer-authed via `getApiUser`). The Paddle webhook remains the sole writer
+  of `'paddle'` rows. Cross-provider: each writer REFUSES to overwrite the
+  other provider's LIVE row (Paddle side: `store_billed_row_conflict` guard in
+  `handleSubscriptionUpsert`; Apple side: `apple_provider_conflict` on a live
+  ref-carrying Paddle row) — Sentry-alerted, never auto-resolved. Lapsed/
+  cancelled rows and the ref-less bootstrap trial row are takeover-able in
+  either direction (win-back via the other channel is legitimate; the takeover
+  restamps `billing_provider`).
+- **Never trust an inbound Apple payload.** Signed payloads (webhook bodies,
+  client-submitted transactions) are HINTS: parse unverified, extract a
+  transaction id, then fetch authoritative state from the App Store Server API
+  (ES256 JWT auth, [lib/billing/apple/server-api.ts](../lib/billing/apple/server-api.ts)).
+  Never write anything decoded from an inbound payload. There is deliberately
+  NO local JWS x5c verification (unreliable in workerd; unnecessary under this
+  model — a forged POST triggers a re-fetch of real state, a no-op).
+- **Environment fallback is mandatory.** App Review purchases are SANDBOX
+  transactions against the production app; the API client tries
+  `APPLE_IAP_ENV`'s env and retries the other on not-found. Removing this
+  breaks the reviewer's own purchase → instant re-rejection.
+- **Product classification mirrors Paddle's unknown-price contract:** ids not
+  in the catalog ([packages/shared/iap.ts](../packages/shared/iap.ts) canonical,
+  [lib/billing/apple/products.ts](../lib/billing/apple/products.ts) exact
+  mirror, jest-guarded like brand.ts) are dropped + alerted, never guessed.
+  Status map: 1→active, 2→cancelled, 3→past_due, 4→active (grace is OFF in
+  ASC; if ever enabled Apple requires entitlement retained), 5→cancelled,
+  unknown→cancelled. `autoRenewStatus=0` while active → `cancel_at_period_end`.
+- **Correlation:** existing row by `billing_subscription_ref` (=
+  `originalTransactionId`) → the verify caller's authenticated id (a mismatch
+  vs `appAccountToken` or an already-bound row returns `wrong_account`, never
+  re-homes) → `appAccountToken` (= our user UUID, stamped at purchase)
+  validated against `profiles`. `FAMILY_SHARED` transactions are refused +
+  alerted (Family Sharing is off by decision — irreversible toggle).
+- **Row semantics identical to Paddle:** same `entitlement_lost_at`
+  set-once/clear, comp columns CLEARED when a real Apple sub lands (0148 rule),
+  `trial_ends_at` forced NULL (no Apple intro offers — the local card-free
+  trial covers trials). Teardown on entering `cancelled` runs the SAME
+  bundled-access guard (`isEntitledToApp` with own sub excluded) before Plaid
+  revoke + `applyCancellationLifecycle` + the cancellation email; reactivation
+  lifecycle on cancelled→active. Gates/tier/reaper/crons stay provider-blind.
+- **NO referral grant on Apple-billed conversions** — rewards are Paddle-side
+  discounts that can't attach to an Apple sub (spec-documented limitation;
+  pinned by the sync test).
+- **NO renewal-receipt email** — the App Store sends its own receipts.
+- **Stable codes (mobile contract, never rename):** `apple_not_configured`,
+  `transaction_not_found` (shared slug with the transactions routes — the
+  PlanPicker overrides its copy in the purchase context; the iap layer retries
+  it as Apple-side propagation lag), `unknown_product`, `wrong_account`,
+  `family_shared`, `provider_conflict`, `apple_unavailable` (deliberately NOT
+  `provider_unavailable`, which belongs to home-value), and `store_billed`
+  (409 from all six web billing routes via
+  [lib/billing/store-billed-guard.ts](../lib/billing/store-billed-guard.ts) —
+  provider-neutral by design; Google reuses it).
+- **Boot contract:** `subscription.billingProvider` (`"paddle"|"apple"|"google"`,
+  additive-optional) on `GET /api/mobile/boot` — mobile branches management UI
+  on it (Phase 4).
+- Env: `APPLE_IAP_ISSUER_ID` / `APPLE_IAP_KEY_ID` / `APPLE_IAP_PRIVATE_KEY`
+  (secrets, set together) + `APPLE_IAP_ENV` (wrangler var; prod=production,
+  dev=sandbox) + optional `APPLE_IAP_BUNDLE_ID`. Main worker only. Unset =
+  webhook 503s, verify returns `apple_not_configured`.
+- Tests: `__tests__/lib/billing/apple/*` (products, jwt round-trip, server-api
+  env fallback, sync invariants), `__tests__/app/api/webhooks/apple.test.ts`,
+  `__tests__/app/api/billing/apple-verify.test.ts`,
+  `__tests__/app/api/webhooks/paddle-store-billed-guard.test.ts`,
+  `packages/shared/__tests__/iap-sync.test.ts`.
+
 ## Edge cases & rationale
 
 - **Household bundling breaks per-user cost assumptions.** A household bundles up
@@ -1119,7 +1269,11 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
   event→canonical mapping, `classifyPaddlePrice`, `primaryPaddlePrice`,
   `pollSubscriptionChargeCompleted`)
 - `lib/billing/consumer.ts` — `changeConsumerPlan` (in-place monthly↔annual switch)
-- `app/api/webhooks/paddle/route.ts` — the only subscription writer; dispatches
+- `lib/billing/comp.ts` — `grantComp`/`revokeComp`/`isCompRow`/`getCompGrant`
+  (complimentary grants, §Comp grants); admin surface `adminSetComp` in
+  `app/(admin)/admin/users/actions.ts` + `CompToggle.tsx`
+- `app/api/webhooks/paddle/route.ts` — the only subscription writer *(sole
+  exception: `lib/billing/comp.ts`, see §Comp grants)*; dispatches
   on `CanonicalBillingEvent`, processor-neutral. Houses
   `supersedeConsumerSubForCoach` (auto-cancel+refund of a coach's redundant
   personal consumer sub on coach-sub activation)
@@ -1137,6 +1291,13 @@ turns paid-`active`, BOTH coaches get one free month. Everything lives in
 ## Tests
 
 - `__tests__/` subscription/gating + webhook idempotency suites (jest)
+- `__tests__/lib/billing/comp.test.ts` — comp grants, real-SQL (TEST-1
+  harness, so it also proves migration 0148 applies): a comp row passes
+  `gateForApp` + reads as Plus; taking over an expired cancelled trial clears
+  `entitlement_lost_at` (else the reaper later revokes their Plaid items);
+  grant refuses a live Paddle sub but takes over a cancelled one with stale
+  refs; re-grant preserves the original `comp_granted_at`; revoke refuses a
+  non-comp row
 - `__tests__/lib/billing/refund-prorated.test.ts` — `refundProratedRemainder`
   proration math + idempotency (already-refunded → null, not a throw)
 - `__tests__/app/api/webhooks/paddle.test.ts` — coach-plan supersede: fires

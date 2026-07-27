@@ -310,8 +310,31 @@ in the linked spec.
   2026-06-16; `getBillingProvider()` THROWS on `BILLING_PROVIDER=stripe`). Paddle provider
   ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) is LIVE and verified
   in production (2026-07-07; historical cutover findings: [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
-  Single-writer: `/api/webhooks/paddle` is the only writer of `subscriptions`/`coach_subscriptions`;
-  ref cols stay `billing_*_ref`. **Coach plan supersedes the coach's own personal consumer sub:**
+  Single-writer is PER-PROVIDER since 0149 (2026-07-27): `/api/webhooks/paddle` is the only writer
+  of `billing_provider='paddle'` rows + all `coach_subscriptions`; `syncAppleSubscription`
+  ([lib/billing/apple/sync.ts](lib/billing/apple/sync.ts) — fed only by `/api/webhooks/apple` +
+  `POST /api/billing/apple/verify`) is the only writer of `'apple'` rows. Each writer REFUSES the
+  other's LIVE row (Sentry, never auto-resolved); lapsed rows + the ref-less bootstrap trial are
+  takeover-able both ways. Apple payloads are HINTS — state is always re-fetched from the App Store
+  Server API (ES256; prod↔sandbox fallback is MANDATORY — App Review buys in sandbox against prod);
+  no referral grants and no renewal emails on Apple rows; comp columns clear on takeover like
+  Paddle. Server + mobile PlanPicker + web `store_billed` guards ALL IN TREE 2026-07-27
+  (secrets set + live-verified; awaiting deploy → ASC notification URLs → device sandbox matrix →
+  resubmission — build 67 must be a NATIVE build, expo-iap is a native module). Full contract:
+  [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Apple IAP +
+  [docs/apple-iap-plan.md](docs/apple-iap-plan.md). Ref cols stay `billing_*_ref`. **Sole exception — comp grants (2026-07-24, 0148):**
+  complimentary accounts (full access + Plus, no Paddle sub, lifetime until revoked) are written
+  ONLY by [lib/billing/comp.ts](lib/billing/comp.ts) (`grantComp`/`revokeComp`), never by hand.
+  `comp_reason IS NOT NULL` is the flag — never infer comp from `plan='legacy_free'` alone. The row
+  is otherwise a NORMAL granting row (`legacy_free`/`active`/`plus`, both refs NULL), so no gate,
+  tier, cron or reaper needs a comp branch; comp is a REPORTING distinction only. Comp is ALWAYS
+  Plus (no `comp_tier` — `plan_tier` carries it) and has NO expiry (an unswept expiry column reads
+  as enforced when it isn't). `grantComp` refuses a live Paddle sub (`has_paid_subscription`);
+  `revokeComp` refuses a non-comp row (`not_comped`) and is access-only (no
+  `applyCancellationLifecycle`, no winback email); the webhook CLEARS the comp columns when a real
+  sub lands on the row (clears only — a webhook never grants a comp). Comp the household OWNER to
+  cover a whole household via the existing bundle. Admin surface: the `Comp` column on
+  `/admin/users` (`adminSetComp`, reason required, audited on refusals too). **Coach plan supersedes the coach's own personal consumer sub:**
   on a coach sub's transition into paid `active`, the webhook auto-cancels + prorated-refunds
   (`provider.refundProratedRemainder` → `cancelImmediately`) the coach's redundant personal
   `subscriptions` row (never while trialing / on renewal; the resulting cancel webhook does the
@@ -759,6 +782,16 @@ PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer Base monthly ($9.99/mo �
 PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer Base annual ($99/yr — 2026-06-24 repricing, was $120)
 PADDLE_PLUS_MONTHLY_PRICE_ID=        # pri_… Compound PLUS (upper tier) monthly ($16.99/mo). Drives classifyPaddlePrice → plan_tier='plus' on the subscriptions row (migration 0107). Empty/unset = no Plus checkout + no webhook ever maps to 'plus' (tier safely stays 'base'). Tier is ORTHOGONAL to plan (billing cycle) and is NOT part of the app-access gate; it gates the Plus-only features (Ask AI; AI receipt scanning, 2026-07-15 — capture stays free on base; investment analysis + live Plaid holdings sync; precision bill tracking via the Plaid Recurring stream, 2026-07-10; tax-summary CSV export; automatic home valuation/AVM; HSA vault + FIRE plan, 2026-07-21 — /app/hsa + /app/plan + their /api/hsa/* + /api/planning/* routes are Plus END TO END, tripwire test __tests__/security/plus-gate-hsa-planning.test.ts — monthly PDF reports and the heuristic bill detector are BASE, and manual investment/property entry stays free) via lib/billing/tier.ts → 402 `plus_required` (Phases 1–3 landed 2026-06-24). Set per-env in wrangler.jsonc + wrangler.consumer.jsonc.
 PADDLE_PLUS_ANNUAL_PRICE_ID=         # pri_… Compound PLUS annual ($169/yr). Same notes as PADDLE_PLUS_MONTHLY_PRICE_ID.
+
+# Apple IAP (StoreKit 2) — second billing provider, consumer tiers only (docs/apple-iap-plan.md).
+# MAIN worker only. All unset = feature DARK (/api/webhooks/apple 503s; /api/billing/apple/verify
+# → `apple_not_configured`). Set the three secrets together via `wrangler secret put` from an App
+# Store Connect in-app-purchase API key.
+APPLE_IAP_ISSUER_ID=                 # ASC issuer id (UUID). Secret.
+APPLE_IAP_KEY_ID=                    # Key id of the .p8 in-app-purchase key. Secret.
+APPLE_IAP_PRIVATE_KEY=               # The .p8 PKCS#8 PEM (raw or \n-escaped). Secret.
+APPLE_IAP_BUNDLE_ID=                 # Optional; defaults to com.makeitcompound.app in code.
+APPLE_IAP_ENV=                       # "production" (prod worker) | "sandbox" (dev worker) — wrangler var, already set in wrangler.jsonc. Primary Server API env only: the client ALWAYS falls back to the other env on transaction-not-found, because App Review purchases are SANDBOX transactions against the PROD app. Never remove the fallback.
 
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
 PADDLE_COACH_STARTER_PRICE_ID=       # pri_… $79/mo — up to 10 clients, 10 sponsored seats included

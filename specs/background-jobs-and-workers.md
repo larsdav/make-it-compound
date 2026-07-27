@@ -41,6 +41,20 @@ runs off the request path so user requests never block.
     healthy items (cursor present) use 6h, but an item that ATTEMPTED a sync
     (stamped) yet still has `cursor IS NULL` backs off to 24h
     (`STALE_NO_CURSOR_THRESHOLD_MIN`).
+  - **`reenqueueStuckEvents` is a backstop, never a second sync trigger
+    (2026-07-27).** It re-enqueues any `webhook_events` row left at
+    `received`/`processing` past `STUCK_EVENT_THRESHOLD_MIN` (30 min) that
+    carries an `item_id` — so ANY webhook code whose handler forgets to
+    resolve its own event silently becomes a full `/transactions/sync` 30–50
+    min later. Both leaks are now closed at the source (see
+    [plaid-integration.md](plaid-integration.md) §Invariants), and this pass
+    additionally SKIPS items with no `plaid_items` row, resolving those events
+    instead: enqueueing them only ever produced a job the worker had to skip
+    with `plaid_item_not_found_skip` (56 wasted round trips for one stranded
+    prod Item between 2026-05-30 and 07-27). The ownership lookup FAILS OPEN —
+    a DB_CORE error enqueues everything as before, because a transient read
+    failure must never be read as "we don't own this Item" and swallow a real
+    event for a live bank.
   - **`data_exports` is NOT in the reconciliation sweeper's scope — it
     self-heals in its own drain (2026-07-10).** `resetStaleExports()` at the
     top of `processNextExport` (the `*/5` export-drain cron → main worker's
@@ -375,6 +389,17 @@ runs off the request path so user requests never block.
   into `plaid_orphaned_items` status `'zero_accounts'`; closes the gap where the
   orphan detector only caught cancelled users — see
   [plaid-integration.md](plaid-integration.md)),
+  `detectUnknownItemWebhooks` (2026-07-27 — the INVERSE of the two detectors
+  above: Items live at PLAID with no `plaid_items` row here at all, stranded
+  by a link that failed after the token exchange, so we hold no access_token
+  and only Plaid support can remove them. Diffs 14 days of `webhook_events`
+  item_ids against `plaid_items` (bounded at 500 distinct ids, `log.warn` on
+  truncation) and alerts with the Item IDs to send to Plaid. Detect-only and
+  deliberately NOT filed into `plaid_orphaned_items` — that table needs a
+  `user_id` and feeds a revoke UI that can only call `/item/remove` with a
+  stored token. This alert is the ONLY surface for the class now that the
+  webhook-route + reconciliation fixes removed the log noise it used to
+  produce — see [plaid-integration.md](plaid-integration.md)),
   `checkArchiveStall` (alerts when the nightly ledger archive stalls 2+
   nights against a backlog, or its `metrics:archiveHealth` KV record goes
   48h+ stale — a stalled archive otherwise looks like organic ledger growth),

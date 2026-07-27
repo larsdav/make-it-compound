@@ -63,6 +63,10 @@ export interface MobileBootResponse {
     coachName: string | null;
     covering:  boolean;
   } | null;
+  /** True when a household owner's granting sub covers this user (0149,
+   *  additive-optional). Purchase surfaces hide themselves when covered so a
+   *  bundled partner can't accidentally double-subscribe via IAP. */
+  householdCovered?: boolean;
   /** Legal documents the user accepted on a now-superseded version — same
    *  staleness rule as the web middleware's /app/legal/reaccept gate. Non-
    *  empty means the client MUST block and re-accept via

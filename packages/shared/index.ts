@@ -11,3 +11,4 @@ export * from "./utils/password";
 export * from "./utils/initials";
 export * from "./noteTemplates";
 export * from "./onboarding";
+export * from "./iap";

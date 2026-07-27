@@ -191,9 +191,12 @@ export default function PlanClient({
 
           {effectiveTargetCents != null && (
             <StatGrid cols={3} baseCols={2} className="mt-5">
-              <Stat label={hasExplicitTarget ? "Your Target" : "FI Number"} value={fmtCents(effectiveTargetCents)} tone="brand" />
-              <Stat label="Invested Now" value={fmtCents(recompute.investableNetWorthCents)} />
-              {savingsRatePct != null && <Stat label="Savings Rate" value={`${savingsRatePct}%`} />}
+              {/* onDark: this grid sits on the always-dark evergreen hero
+                  gradient, which does NOT change with the theme — without it
+                  the light-mode tones render dark-on-dark. */}
+              <Stat label={hasExplicitTarget ? "Your Target" : "FI Number"} value={fmtCents(effectiveTargetCents)} tone="brand" onDark />
+              <Stat label="Invested Now" value={fmtCents(recompute.investableNetWorthCents)} onDark />
+              {savingsRatePct != null && <Stat label="Savings Rate" value={`${savingsRatePct}%`} onDark />}
             </StatGrid>
           )}
         </div>

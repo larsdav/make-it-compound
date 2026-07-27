@@ -136,6 +136,14 @@ export interface CostMetrics {
   activeSubsMonthly: number;
   activeSubsAnnual: number;
   trialingSubs: number;
+  /**
+   * Comp (complimentary) grants — migration 0148, lib/billing/comp.ts.
+   * Free accounts with full access + Plus and no Paddle subscription. They
+   * carry status='active', so surfacing the count keeps them from reading as
+   * silent customers. They do NOT touch MRR: `mrrUsd` only counts plan
+   * 'monthly'/'annual' and a comp row is 'legacy_free'.
+   */
+  compAccounts: number;
 
   // Revenue
   mrrUsd: number;
@@ -216,6 +224,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     coachDistRows,
     needsReauthUserRows,
     lastMonthSnapshot,
+    compRow,
   ] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
@@ -233,6 +242,10 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     // Plus-tier attribution for the Recurring/Investments adders below —
     // conservative estimate: own subscription OR the household owner's
     // subscription grants Plus (mirrors lib/billing/tier.ts's cold path).
+    // Comp grants (migration 0148) are deliberately NOT excluded here: a
+    // comped account really does resolve to Plus, so its accounts really do
+    // incur the Plus per-account Plaid cost. This is a COST query, not a
+    // revenue one — excluding comp would understate what we actually pay.
     // No cross-DB JOIN needed since accounts/plaid_items/profiles/households/
     // subscriptions all live in DB_CORE.
     env.DB_CORE
@@ -307,15 +320,20 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
       .prepare("SELECT COUNT(DISTINCT user_id) AS n FROM plaid_items WHERE status = 'active'")
       .first<{ n: number }>(),
 
-    // Trial conversion: subscriptions created this month (any status)
+    // Trial conversion: subscriptions created this month (any status).
+    // Comp grants are excluded from BOTH legs — a comped account never
+    // started a trial and never converted one, so counting it would move the
+    // conversion rate in whichever direction the comp happened to land.
     env.DB_CORE
-      .prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE created_at >= ?")
+      .prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE created_at >= ? AND comp_reason IS NULL")
       .bind(startOfMonth)
       .first<{ n: number }>(),
 
     // Trial conversion: created this month AND now active
     env.DB_CORE
-      .prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE created_at >= ? AND status = 'active'")
+      .prepare(
+        "SELECT COUNT(*) AS n FROM subscriptions WHERE created_at >= ? AND status = 'active' AND comp_reason IS NULL",
+      )
       .bind(startOfMonth)
       .first<{ n: number }>(),
 
@@ -368,6 +386,11 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
 
     // Prior snapshot for growth deltas
     env.KV_CACHE.get<MetricsSnapshot>(`metrics:snapshot:${thirtyDaysAgo}`, "json"),
+
+    // Comp grants (migration 0148) — free accounts, not customers.
+    env.DB_CORE
+      .prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE comp_reason IS NOT NULL")
+      .first<{ n: number }>(),
   ]);
 
   const activeSubs = activeSubsRows.results ?? [];
@@ -406,6 +429,10 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const activeAnnual    = activeSubs.filter((s) => s.plan === "annual").length;
   const activeSubsTotal = activeMonthly + activeAnnual;
   const trialingSubs    = trialingRow?.n ?? 0;
+  // Comp rows are plan 'legacy_free', so the two filters above already keep
+  // them out of activeSubsTotal / mrrUsd and every per-paying-user ratio
+  // derived from it. Counted only for visibility.
+  const compAccounts    = compRow?.n ?? 0;
 
   const mrrUsd =
     activeMonthly * PRICE_MONTHLY_USD + activeAnnual * (PRICE_ANNUAL_USD / 12);
@@ -492,6 +519,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     activeSubsMonthly: activeMonthly,
     activeSubsAnnual:  activeAnnual,
     trialingSubs,
+    compAccounts,
     mrrUsd,
     processorFeesUsd,
     coachMrrUsd,

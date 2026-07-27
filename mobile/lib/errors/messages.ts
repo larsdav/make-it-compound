@@ -29,6 +29,17 @@ export const CODE_MESSAGES: Record<string, string> = {
   // Billing
   no_customer:          "No billing record yet. Start your subscription on the web first.",
   billing_unconfigured: "Billing is temporarily unavailable. Please try again later.",
+  // Apple IAP verify (stable slugs from /api/billing/apple/verify, 0149).
+  // NB: the verify route's 404 reuses the slug `transaction_not_found`, which
+  // already carries transactions-screen copy above — PlanPicker overrides the
+  // copy inline for the purchase context instead of forking the slug.
+  apple_not_configured:  "In-app purchases aren't available right now. Please try again later.",
+  unknown_product:       "That product isn't available. Update the app and try again.",
+  wrong_account:         "This purchase belongs to a different Compound account. Sign in with the account that made it.",
+  family_shared:         "Family-shared purchases aren't supported. Each household member signs in to the shared Compound account instead.",
+  provider_conflict:     "You already have an active subscription billed on the web, so this purchase wasn't applied. Contact support if you were charged.",
+  apple_unavailable:     "The App Store couldn't be reached. Your purchase is safe — try again shortly.",
+  store_billed:          "Your subscription is billed through the App Store — manage it there.",
   // Plan switch (monthly↔annual) — stable slugs from /api/billing/change-plan
   no_active_subscription: "Start a paid plan first to switch between monthly and annual.",
   same_plan:              "You're already on that plan.",

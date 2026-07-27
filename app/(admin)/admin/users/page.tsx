@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import { AiOptOutToggle } from "./AiOptOutToggle";
+import { CompToggle } from "./CompToggle";
 
 export const metadata: Metadata = {
   title: "Admin · Users",
@@ -21,24 +22,29 @@ interface ProfileRow {
   id: string;
   full_name: string | null;
   role: string;
-  status: string;
   last_active_at: string | null;
   created_at: string;
   onboarding_completed_at: string | null;
   coach_connection_code: string | null;
   ai_opt_out: number;
+  /** Non-null = a comp grant (migration 0148). See lib/billing/comp.ts. */
+  comp_reason: string | null;
 }
 
 export default async function AdminUsersPage() {
   const env = await getEnvAsync();
   const admin = createAdminClient();
   const [{ results: profiles }, { data: authUsers }] = await Promise.all([
+    // `profiles.status` was dropped by migration 0147 (dead column, never
+    // read) — this page was its last SELECT site, so it goes with it.
     env.DB_CORE
       .prepare(
-        `SELECT id, full_name, role, status, last_active_at, created_at,
-                onboarding_completed_at, coach_connection_code, ai_opt_out
-         FROM profiles
-         ORDER BY created_at DESC
+        `SELECT p.id, p.full_name, p.role, p.last_active_at, p.created_at,
+                p.onboarding_completed_at, p.coach_connection_code, p.ai_opt_out,
+                s.comp_reason
+         FROM profiles p
+         LEFT JOIN subscriptions s ON s.user_id = p.id
+         ORDER BY p.created_at DESC
          LIMIT 500`,
       )
       .all<ProfileRow>(),
@@ -62,6 +68,7 @@ export default async function AdminUsersPage() {
               <th className="text-left px-6 py-3">Created</th>
               <th className="text-left px-6 py-3">Onboarded</th>
               <th className="text-left px-6 py-3">Coach Code</th>
+              <th className="text-left px-6 py-3">Comp</th>
               <th className="text-left px-6 py-3">AI</th>
             </tr>
           </thead>
@@ -76,6 +83,9 @@ export default async function AdminUsersPage() {
                 <td className="px-6 py-3 text-gray-500">{new Date(p.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</td>
                 <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>
                 <td className="px-6 py-3 font-mono text-xs text-brand-green">{p.coach_connection_code ?? ""}</td>
+                <td className="px-6 py-3">
+                  <CompToggle userId={p.id} initialComped={!!p.comp_reason} initialReason={p.comp_reason} />
+                </td>
                 <td className="px-6 py-3">
                   <AiOptOutToggle userId={p.id} initialOptedOut={p.ai_opt_out === 1} />
                 </td>

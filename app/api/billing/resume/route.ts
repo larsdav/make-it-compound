@@ -11,6 +11,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
+import { storeBilledGuard } from "@/lib/billing/store-billed-guard";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
@@ -23,6 +24,10 @@ const log = logger.child({ module: "api.billing.resume" });
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  // Store-billed rows (0149) are managed in the app store, not via Paddle.
+  const storeBilled = await storeBilledGuard(user.id);
+  if (storeBilled) return storeBilled;
 
   const env = await getEnvAsync();
   const sub = await env.DB_CORE

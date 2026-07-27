@@ -239,6 +239,11 @@ export type AuditAction =
   | "admin.feature_flag.delete"
   | "admin.plaid_orphan.resolve"
   | "admin.ai_opt_out.toggle"
+  // Comp (complimentary) subscription grants — migration 0148,
+  // lib/billing/comp.ts. The ONLY sanctioned non-webhook writes to
+  // `subscriptions`, so both outcomes (including a REFUSED grant) are logged.
+  | "admin.comp.grant"
+  | "admin.comp.revoke"
   | "cost_alert.fired"
   // Cron lifecycle — written by the consumer worker's scheduled handler so we
   // can prove the daily cron actually ran (and which sub-tasks succeeded).

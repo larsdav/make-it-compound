@@ -25,4 +25,10 @@ export interface BootSubscription {
   status:              SubscriptionStatus;
   trialEndsAt:         string | null;
   currentPeriodEndsAt: string | null;
+  /**
+   * Who bills the row (migration 0149; additive-optional — older app builds
+   * and pre-0149 servers omit it, treat absent as "paddle"). 'apple' →
+   * subscription is managed in the App Store, never on the web.
+   */
+  billingProvider?:    "paddle" | "apple" | "google";
 }

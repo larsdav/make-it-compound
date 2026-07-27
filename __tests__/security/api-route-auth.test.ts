@@ -38,6 +38,7 @@ const AUTH_MARKERS: RegExp[] = [
   /\bHEALTH_CHECK_SECRET\b/,   // uptime-monitor shared secret
   /\bverifyStripeSignature\b/, // Stripe webhook signature
   /\bparseWebhook\b/,          // billing-provider webhook verify+parse (provider.parseWebhook verifies the signature, then maps to a canonical event — see lib/billing)
+  /\bsyncAppleSubscription\b/, // Apple ASSN webhook — hint-model auth: the body is NEVER trusted; syncAppleSubscription fetches authoritative state from the App Store Server API (our ES256-authenticated TLS call), so a forged POST can only trigger a re-fetch of real state (lib/billing/apple/server-api.ts trust model)
   /\bverifyPlaidSignature\b/,  // Plaid webhook JWT verification
   /\bRESEND_WEBHOOK_SECRET\b/, // Resend (svix) webhook signature
   /x-sanity-webhook-secret/,   // Sanity webhook shared-secret header

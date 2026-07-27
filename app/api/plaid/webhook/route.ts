@@ -7,8 +7,11 @@
  *   1. Verify the Plaid-Verification JWT signature
  *   2. Compute payload hash and INSERT into webhook_events
  *      (duplicate hash → idempotent short-circuit, return 200)
- *   3. Enqueue a job into transactions_sync_queue for the affected item
- *   4. Return 200 immediately
+ *   3. Hand the affected item to PLAID_QUEUE, or handle the code inline
+ *   4. Resolve the webhook_events row for anything step 3 did NOT queue —
+ *      nothing downstream would, and reconciliation would turn it into a
+ *      sync we never asked for
+ *   5. Return 200 immediately
  *
  * The actual sync runs out-of-band via the cron-triggered worker at
  * POST /api/jobs/process. We never block the webhook on Plaid API work.
@@ -24,7 +27,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { validateResponse } from "@/lib/validate";
 import { plaidVerificationKeySchema, type PlaidVerificationKey } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
-import { recordWebhookEvent } from "@/lib/queue/webhook-events";
+import { recordWebhookEvent, markEventProcessed } from "@/lib/queue/webhook-events";
 import {
   getCachedWebhookVerificationKey,
   setCachedWebhookVerificationKey,
@@ -235,6 +238,15 @@ export async function POST(req: NextRequest) {
   // Sync only ever triggers via this branch — there is no scheduled
   // polling. Processing happens in the cron-triggered worker at
   // /api/jobs/process — never inline here.
+  //
+  // Set as soon as a branch decides this event belongs to PLAID_QUEUE —
+  // BEFORE the send, not on its success. Attempted-and-failed must look the
+  // same as handed-off here: the row stays 'received' so reconciliation can
+  // retry it (that failure IS what the backstop is for). Every branch that
+  // never attempts a send — a code we deliberately no-op, an ITEM webhook
+  // handled inline below, an unknown type, a null item_id — is TERMINAL and
+  // resolves the event itself after the switch.
+  let queueHandoffAttempted = false;
   if (item_id) {
     switch (webhookType) {
       case "TRANSACTIONS":
@@ -253,6 +265,7 @@ export async function POST(req: NextRequest) {
           // no D1 bridge table. The webhook_events table provides dedup
           // (record.eventId is hashed from the payload).
           const env = await getEnvAsync();
+          queueHandoffAttempted = true;
           await env.PLAID_QUEUE.send({
             kind:           "webhook",
             webhookType,
@@ -277,6 +290,7 @@ export async function POST(req: NextRequest) {
         // the sync function itself.
         if (webhookCode === "DEFAULT_UPDATE" || webhookCode === "HISTORICAL_UPDATE") {
           const env = await getEnvAsync();
+          queueHandoffAttempted = true;
           await env.PLAID_QUEUE.send({
             kind:           "webhook",
             webhookType,
@@ -296,6 +310,7 @@ export async function POST(req: NextRequest) {
         // detection; HISTORICAL_UPDATE fires after the first full analysis.
         if (webhookCode === "DEFAULT_UPDATE" || webhookCode === "HISTORICAL_UPDATE") {
           const env = await getEnvAsync();
+          queueHandoffAttempted = true;
           await env.PLAID_QUEUE.send({
             kind:           "webhook",
             webhookType,
@@ -333,6 +348,32 @@ export async function POST(req: NextRequest) {
       default:
         break;
     }
+  }
+
+  // ── 4. Resolve events nothing downstream will ever touch ────────────────────
+  // Most Plaid webhook codes are terminal HERE: they're either handled inline
+  // (the ITEM branch above) or a deliberate no-op (TRANSACTIONS_REMOVED — the
+  // removals ride /sync's removed[]; RECURRING_TRANSACTIONS_UPDATE;
+  // INVESTMENTS_TRANSACTIONS; NEW_ACCOUNTS_AVAILABLE;
+  // WEBHOOK_UPDATE_ACKNOWLEDGED; any unrecognised type). Only the branches
+  // that reach PLAID_QUEUE get a consumer to mark them processed.
+  //
+  // Leaving the rest at 'received' is not inert: reenqueueStuckEvents()
+  // (lib/queue/reconciliation.ts) re-enqueues EVERY 'received' event older
+  // than 30 min that carries an item_id, which schedules a full
+  // /transactions/sync the webhook never asked for. In prod that fired for
+  // every TRANSACTIONS_REMOVED (153) + RECURRING_TRANSACTIONS_UPDATE (42) +
+  // INVESTMENTS_TRANSACTIONS (9) delivery since 2026-05-29 — each one a
+  // redundant sync ~30-50 min after the webhook landed, and, for an Item with
+  // no cursor, a full 24-month /transactions/get re-pull (+ Enrich cost).
+  // Marking them processed here keeps reconciliation as what it's documented
+  // to be: a backstop for events that genuinely fell through, not a second
+  // sync trigger. A branch that ATTEMPTED a send and failed is excluded on
+  // purpose — that IS the case reconciliation exists for.
+  if (!queueHandoffAttempted) {
+    await markEventProcessed(record.eventId).catch((err) =>
+      log.warn("terminal_event_mark_failed", { eventId: record.eventId, webhookType, webhookCode, err }),
+    );
   }
 
   return NextResponse.json({ received: true, event_id: record.eventId });

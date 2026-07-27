@@ -392,6 +392,19 @@ export const api = {
     dashboard: () => request<MobileDashboardResponse>("/api/mobile/dashboard"),
   },
 
+  billing: {
+    /** POST /api/billing/apple/verify — grant entitlement for a StoreKit
+     *  transaction. The server fetches authoritative state from Apple; the
+     *  transactionId is the only client input it trusts. Idempotent.
+     *  404 `transaction_not_found` is expected transiently right after a
+     *  purchase (lib/iap.ts retries it) — don't Sentry it. */
+    appleVerify: (transactionId: string) =>
+      request<{ subscription: { plan: string; status: string; planTier: "base" | "plus"; billingProvider: "apple" } }>(
+        "/api/billing/apple/verify",
+        { method: "POST", body: { transactionId }, expectStatuses: [404] },
+      ),
+  },
+
   accounts: {
     list: () => request<AccountsResponse>("/api/accounts"),
     /** Create a manual account. Balances are decimal STRINGS ("1234.56",

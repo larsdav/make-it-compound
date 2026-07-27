@@ -330,6 +330,9 @@ export async function GET() {
       status:              subscription.status,
       trialEndsAt:         subscription.trial_ends_at,
       currentPeriodEndsAt: subscription.current_period_ends_at,
+      // Store-billing branch key (0149, additive-optional for older builds):
+      // 'apple' → mobile shows "Manage in App Store"; 'paddle' → web copy.
+      billingProvider:     subscription.billing_provider ?? "paddle",
     } : null,
     planTier,
     // Coach-side billing state (null for non-coaches). The mobile coach
@@ -345,6 +348,12 @@ export async function GET() {
     sponsorship: sponsorshipDetail
       ? { status: sponsorshipDetail.status, coachName: sponsorshipDetail.coachName, covering: sponsorshipDetail.covering }
       : null,
+    // Household-bundle coverage (0149, additive-optional): purchase surfaces
+    // (IAP PlanPicker) hide when the owner's sub covers this user, so a
+    // bundled partner can't accidentally double-subscribe.
+    householdCovered:
+      householdOwnerSub != null &&
+      (householdOwnerSub.status === "active" || householdOwnerSub.status === "trialing"),
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,
     gateRedirect: gate.allow ? null : gate.redirectTo,

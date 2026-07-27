@@ -208,6 +208,26 @@ const optionalSchema = z.object({
   // billing unavailable; sponsoring past the included seats is blocked.
   PADDLE_COACH_SEAT_PRICE_ID:         z.string().optional(),
 
+  // Apple IAP (StoreKit 2) — second billing provider, consumer tiers only
+  // (docs/apple-iap-plan.md). All optional: unset = feature dark
+  // (/api/webhooks/apple 503s, /api/billing/apple/verify returns
+  // `apple_not_configured`). Main worker only — the consumer worker never
+  // talks to Apple. Issuer/key id + the .p8 private key come from an App
+  // Store Connect in-app-purchase API key; set all three via
+  // `wrangler secret put` together.
+  //   APPLE_IAP_ISSUER_ID    App Store Connect issuer id (UUID)
+  //   APPLE_IAP_KEY_ID       Key id of the .p8 in-app-purchase key
+  //   APPLE_IAP_PRIVATE_KEY  PKCS#8 PEM (raw or \n-escaped)
+  //   APPLE_IAP_BUNDLE_ID    defaults to com.makeitcompound.app in code
+  //   APPLE_IAP_ENV          primary Server API env; the client ALWAYS falls
+  //                          back to the other env on transaction-not-found
+  //                          (App Review purchases are sandbox against prod)
+  APPLE_IAP_ISSUER_ID:                z.string().optional(),
+  APPLE_IAP_KEY_ID:                   z.string().optional(),
+  APPLE_IAP_PRIVATE_KEY:              z.string().optional(),
+  APPLE_IAP_BUNDLE_ID:                z.string().optional(),
+  APPLE_IAP_ENV:                      z.enum(["sandbox", "production"]).optional(),
+
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404
   // (not 401/403) so probes can't even confirm the endpoint exists.

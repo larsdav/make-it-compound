@@ -60,7 +60,8 @@ const recordWebhookEvent = jest.fn().mockImplementation(async () => ({
   eventId: nextEventId,
   isDuplicate,
 }));
-jest.mock("@/lib/queue/webhook-events", () => ({ recordWebhookEvent }));
+const markEventProcessed = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/queue/webhook-events", () => ({ recordWebhookEvent, markEventProcessed }));
 
 // sha256Hex: predictable
 jest.mock("@/lib/crypto", () => ({
@@ -286,6 +287,71 @@ describe("TRANSACTIONS webhook routing", () => {
     const res = await post(payload, { "plaid-verification": "any.token.here" });
     expect(res.status).toBe(200);
     expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+});
+
+// ── Terminal-event resolution ────────────────────────────────────────────────
+//
+// A webhook code we don't hand to PLAID_QUEUE has nobody downstream to resolve
+// its webhook_events row. Left at 'received', reenqueueStuckEvents() picks it
+// up 30 min later and schedules a full /transactions/sync nothing asked for —
+// which is exactly what prod did for every TRANSACTIONS_REMOVED (153),
+// RECURRING_TRANSACTIONS_UPDATE (42) and INVESTMENTS_TRANSACTIONS (9)
+// delivery from 2026-05-29 to 07-27. These pin the contract: enqueued → the
+// consumer owns it; not enqueued → resolve it here.
+
+describe("terminal webhook events are resolved, not left for reconciliation", () => {
+  const terminalCases: Array<[string, string]> = [
+    ["TRANSACTIONS",             "TRANSACTIONS_REMOVED"],
+    ["TRANSACTIONS",             "RECURRING_TRANSACTIONS_UPDATE"],
+    ["INVESTMENTS_TRANSACTIONS", "DEFAULT_UPDATE"],
+    ["ITEM",                     "LOGIN_REPAIRED"],
+    ["ITEM",                     "NEW_ACCOUNTS_AVAILABLE"],
+    ["ITEM",                     "WEBHOOK_UPDATE_ACKNOWLEDGED"],
+    ["SOMETHING_NEW",            "DEFAULT_UPDATE"],
+  ];
+
+  for (const [webhookType, webhookCode] of terminalCases) {
+    it(`marks ${webhookType}:${webhookCode} processed without enqueueing`, async () => {
+      const payload = JSON.stringify({ webhook_type: webhookType, webhook_code: webhookCode, item_id: "item-1" });
+      const res = await post(payload, { "plaid-verification": "any.token.here" });
+      expect(res.status).toBe(200);
+      expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+      expect(markEventProcessed).toHaveBeenCalledWith("evt-001");
+    });
+  }
+
+  it("leaves a queued event alone — the consumer resolves it", async () => {
+    const payload = JSON.stringify({
+      webhook_type: "TRANSACTIONS",
+      webhook_code: "SYNC_UPDATES_AVAILABLE",
+      item_id: "item-1",
+    });
+    const res = await post(payload, { "plaid-verification": "any.token.here" });
+    expect(res.status).toBe(200);
+    expect(env.PLAID_QUEUE.send).toHaveBeenCalled();
+    expect(markEventProcessed).not.toHaveBeenCalled();
+  });
+
+  // The one case reconciliation genuinely exists for: we meant to hand it off
+  // and couldn't, so the row must stay 'received' to be retried.
+  it("leaves the event unresolved when the queue send FAILS", async () => {
+    env.PLAID_QUEUE.send.mockRejectedValueOnce(new Error("queue down"));
+    const payload = JSON.stringify({
+      webhook_type: "TRANSACTIONS",
+      webhook_code: "SYNC_UPDATES_AVAILABLE",
+      item_id: "item-1",
+    });
+    const res = await post(payload, { "plaid-verification": "any.token.here" });
+    expect(res.status).toBe(200);
+    expect(markEventProcessed).not.toHaveBeenCalled();
+  });
+
+  it("resolves an event that carries no item_id", async () => {
+    const payload = JSON.stringify({ webhook_type: "ITEM", webhook_code: "ERROR" });
+    const res = await post(payload, { "plaid-verification": "any.token.here" });
+    expect(res.status).toBe(200);
+    expect(markEventProcessed).toHaveBeenCalledWith("evt-001");
   });
 });
 
