@@ -54,6 +54,12 @@ npx eas-cli submit --profile production --platform ios \
    autolinking silently linked NO ExpoFont pod → crash on every launch). When in
    doubt run `npm ci`, then spot-check:
    `grep '"version"' node_modules/expo-font/package.json` vs the lockfile.
+   **Also confirm the Expo config evaluates** (10s, catches a never-installed
+   config-plugin package BEFORE a 15-min archive — the 2026-07-27 build-66
+   failure: `expo-iap` was in package.json/lock/app.json plugins but not on
+   disk → `PLUGIN_NOT_FOUND` killed the archive in the EXConstants script
+   phase): `node -e "const {getConfig}=require('@expo/config');
+   getConfig(process.cwd(),{skipSDKVersionRequirement:true}); console.log('OK')"`
 2. `rm -rf node_modules/react-native/node_modules/react-native` — npm always reinstalls the nested RN 0.86.0 peer-dep; Metro's expo-updates asset scan hits it and fails the archive with "Unable to determine event arguments for onModeChange"
 3. `cd ios && pod install` — any new package with native iOS code needs its pod linked. Then confirm the expected pods landed: `grep ExpoFont ios/Podfile.lock` must hit (autolinking SKIPS silently when a module's package version doesn't match the SDK).
 4. **After archiving, before submitting:** `strings <archive>/Products/Applications/Compound.app/Compound | grep -ci expofont` must be > 0 (native module compiled in); use ExpoAsset/ExpoSecureStore as positive controls for the strings method.
@@ -64,6 +70,38 @@ npx eas-cli submit --profile production --platform ios \
 - `NODE_ENV=production` — required for the metro.config.cjs guard to fire and validate the four required vars
 
 **Metro guard** (`metro.config.cjs`) blocks any production bundle missing `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, or `EXPO_PUBLIC_TURNSTILE_SITE_KEY` — fails at bundle time with a clear error instead of crashing on launch.
+
+**Read the real exit code (2026-07-27 build-66 lesson):** never gate on
+`xcodebuild … | tail -5` — the pipeline reports *tail's* exit code, so a failed
+archive reads as success (build 66 "succeeded" with no archive on disk).
+Redirect to a log (`> /tmp/archive.log 2>&1`), branch on `$?`, and confirm the
+`.xcarchive/Products/Applications/Compound.app` path exists before patching it —
+PlistBuddy silently *creates* a bogus plist at a nonexistent path.
+
+**Sentry symbolication + the LAN DNS blocker (2026-07-28):**
+- Events DO send from production builds (DSN inlined via `EXPO_PUBLIC_SENTRY_DSN`,
+  `enabled` gates on `EXPO_PUBLIC_ENV === "production"`, init in `lib/sentry.ts`
+  before render). Sentry receives error/crash events + 10% traces — not console logs.
+- **JS stacks are UNSYMBOLICATED unless the archive shell exports
+  `SENTRY_AUTH_TOKEN`** (`SENTRY_ALLOW_FAILURE=true` masks the failed upload by
+  design). A valid token lives in the web repo's `env.sentry-build-plugin` —
+  export it before `xcodebuild archive` for symbolicated builds.
+- **The office/home LAN DNS (192.168.50.203 Pi-hole-class blocker) blackholes
+  `sentry.io` AND `*.ingest.us.sentry.io` to 0.0.0.0.** Consequences: (1)
+  source-map/dSYM uploads fail from this network even with a valid token
+  ("Could not connect … after 3 ms"); (2) **any test device on this Wi-Fi
+  sends ZERO Sentry events** — a silent no-events run on local Wi-Fi is the
+  blocker, not a broken app. Fix: allowlist both hosts in the DNS blocker, or
+  build/test on hotspot/VPN. Post-hoc upload works once network is clear:
+  `sentry-cli sourcemaps upload --org make-it-compound --project make-it-compound
+  <BuildProductsPath>/main.jsbundle <DerivedSources>/main.jsbundle.map` and
+  `sentry-cli debug-files upload --org make-it-compound --project make-it-compound
+  <archive>/dSYMs` (artifacts persist in DerivedData + the .xcarchive).
+- Cloud signing note: `-exportArchive` intermittently fails `No signing
+  certificate "iOS Distribution" / No Account for Team` (no Distribution cert
+  lives in the local keychain; export rides an Xcode Apple-ID session). A later
+  retry succeeded with no local change — retry first; if it persists, re-auth
+  in Xcode → Settings → Accounts. Root cause unproven.
 
 ## Toasts & native modals
 

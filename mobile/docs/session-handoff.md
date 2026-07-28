@@ -1,5 +1,23 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-28 — iOS build 67 (the native expo-iap build required below)
+> archived + submitted to TestFlight.** Builds 66 (2026-07-27, Xcode-direct 65
+> in between) preceded it after a failed first 66 attempt: `expo-iap` was
+> committed everywhere but never installed → Expo config eval threw
+> `PLUGIN_NOT_FOUND` and killed the archive (fix: `npm ci` + `pod install`;
+> `ExpoIap 4.7.1` + `openiap 2.4.4` in Podfile.lock; binary strings-check hits
+> expoiap/openiap and StoreKit is linked; camera strings intact, no mic key).
+> Three new gotchas documented in mobile/CLAUDE.md: (1) never gate an archive
+> on `xcodebuild | tail` — tail's exit code masked the failed build-66 archive;
+> (2) the pre-archive Expo-config eval check; (3) Sentry — build 67 archived
+> with `SENTRY_AUTH_TOKEN` exported (from web `env.sentry-build-plugin`) but
+> uploads were blocked by the LAN DNS blocker (192.168.50.x), which blackholes
+> sentry.io AND the ingest host → local-Wi-Fi test devices send ZERO Sentry
+> events; allowlist both hosts or use hotspot/VPN; post-hoc upload commands in
+> mobile/CLAUDE.md (build-67 map + dSYM artifacts preserved on disk).
+> NOTE: the root CLAUDE.md mobile pre-launch checklist still carries the
+> 2026-06-24 "No native IAP" item — stale, superseded by the Apple IAP contract.
+
 > **2026-07-27 — Apple IAP Phase 4 IN TREE (build 67 must be a NATIVE build).**
 > The iOS purchase flow is fully wired: `expo-iap@4.7.1` (+ `"expo-iap"` in
 > app.json plugins — native module, so JS-only EAS Updates canNOT ship this),

@@ -29,7 +29,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.makeitcompound.app",
-      "buildNumber": "66",
+      "buildNumber": "67",
       "googleServicesFile": "./GoogleService-Info.plist",
       "supportsTablet": false,
       "infoPlist": {
@@ -69,7 +69,7 @@
     },
     "android": {
       "package": "com.makeitcompound.app",
-      "versionCode": 66,
+      "versionCode": 67,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
