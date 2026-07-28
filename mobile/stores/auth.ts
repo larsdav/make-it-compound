@@ -5,7 +5,7 @@ import type { MobileBootResponse } from "@compound/shared";
 import { supabase } from "../lib/supabase";
 import { clearStepUpToken } from "../lib/step-up-state";
 import { clearPersistedCache } from "../lib/queryPersist";
-import { armSignOutTrap, disarmSignOutTrap, signOutTrapStep } from "../lib/signout-trap";
+import { armSignOutTrap, disarmSignOutTrap, reportSignOutHang, signOutTrapStep } from "../lib/signout-trap";
 
 interface AuthState {
   session: Session | null;
@@ -99,16 +99,21 @@ function deriveMfaState(session: Session | null): { challenge: boolean; enroll: 
 /** Hard ceiling on the best-effort push cleanup below. Sign-out must never be
  *  held hostage by it (see the iOS note in unregisterThisDeviceToken). */
 const PUSH_CLEANUP_TIMEOUT_MS = 4000;
+/** Ceiling on the supabase sign-out leg — a hung /logout (or a promise chain
+ *  killed by a swallowed fatal, the build-67 freeze) must not block the local
+ *  teardown; scope "local" means the server loses nothing if we move on. */
+const SUPABASE_SIGNOUT_TIMEOUT_MS = 8000;
 
-/** Resolve `promise`, or give up after `ms`. Never rejects. */
-function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
+/** Resolve `promise` or give up after `ms`. Never rejects. Returns true when
+ *  the promise settled in time, false on timeout — callers report the hang. */
+function withTimeout(promise: Promise<unknown>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    const timer = setTimeout(() => resolve(false), ms);
     promise
       .catch(() => undefined)
       .then(() => {
         clearTimeout(timer);
-        resolve();
+        resolve(true);
       });
   });
 }
@@ -223,20 +228,27 @@ export const useAuthStore = create<AuthState>((set) => ({
     // against a timeout: it is a nice-to-have, so a stalled FCM/APNs lookup or
     // a dead network must never leave the user tapping a Sign Out that does
     // nothing.
-    await withTimeout(unregisterThisDeviceToken(), PUSH_CLEANUP_TIMEOUT_MS);
+    if (!(await withTimeout(unregisterThisDeviceToken(), PUSH_CLEANUP_TIMEOUT_MS))) {
+      reportSignOutHang("push-cleanup");
+    }
     signOutTrapStep("supabase-signout");
     try {
       // scope "local" — sign out THIS device only. supabase-js defaults to
       // "global", which revokes every refresh token the user has (their web
       // sessions and any other phone). "Sign out everywhere else" is the
       // explicit Security-screen action (POST /api/sessions/revoke-others).
-      await supabase.auth.signOut({ scope: "local" });
-    } catch (err) {
-      // Never re-throw: every call site is `void signOut()`, so a rejection
-      // here is an UNHANDLED rejection, and the local teardown below has
-      // already happened by the time it propagates. scope "local" only drops
-      // this device's tokens, so a failed call costs nothing server-side.
-      Sentry.captureException(err);
+      // Time-boxed: a hung /logout (or a promise chain killed by a fatal the
+      // trap swallowed — the build-67 freeze) must never block teardown.
+      const settled = await withTimeout(
+        supabase.auth.signOut({ scope: "local" }).catch((err) => {
+          // Swallow inside the race: a rejection here is otherwise an
+          // unhandled rejection (every call site is `void signOut()`), and
+          // scope "local" means a failed call costs nothing server-side.
+          Sentry.captureException(err);
+        }),
+        SUPABASE_SIGNOUT_TIMEOUT_MS,
+      );
+      if (!settled) reportSignOutHang("supabase-signout");
     } finally {
       signOutTrapStep("teardown");
       clearStepUpToken();
