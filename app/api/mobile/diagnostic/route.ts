@@ -28,7 +28,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { rateLimit } from "@/lib/rate-limit";
-import { captureException } from "@/lib/observability";
+import { captureException, captureMessage } from "@/lib/observability";
 import { unauthorized, badRequest, rateLimited } from "@/lib/api-error";
 
 const bodySchema = z.object({
@@ -58,17 +58,33 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
   const { kind, message, stack, step, build, platform } = parsed.data;
 
-  // Reconstruct an Error so the observability payload carries a real
-  // name/message/stack shape; fingerprint per kind so repeats group.
-  const err = new Error(message);
-  err.name = `MobileDiagnostic:${kind}`;
-  if (stack) err.stack = stack;
-  captureException(err, {
-    source: "mobile-diagnostic",
-    userId: user.id,
-    fingerprint: ["mobile-diagnostic", kind],
-    extra: { step, build, platform },
-  });
+  // Level by kind (2026-07-28): only genuine failures are error-level.
+  // The sign-out trap also sends healthy-path breadcrumbs (begin/step) —
+  // logging those via captureException made every NORMAL sign-out emit
+  // several error events with a fabricated worker-side stack (the client
+  // sends none for breadcrumbs). Failures keep the Error shape + the
+  // client-provided stack; breadcrumbs become info-level messages.
+  const isFailure = /(_fatal|_hang|_error)$/.test(kind);
+  if (isFailure) {
+    const err = new Error(message);
+    err.name = `MobileDiagnostic:${kind}`;
+    // Only the client's stack is meaningful — never let new Error() capture
+    // worker frames that look like a server crash.
+    err.stack = stack ?? `${err.name}: ${message}`;
+    captureException(err, {
+      source: "mobile-diagnostic",
+      userId: user.id,
+      fingerprint: ["mobile-diagnostic", kind],
+      extra: { step, build, platform },
+    });
+  } else {
+    captureMessage(`${kind}: ${message}`, "info", {
+      source: "mobile-diagnostic",
+      userId: user.id,
+      fingerprint: ["mobile-diagnostic", kind],
+      extra: { step, build, platform },
+    });
+  }
 
   return NextResponse.json({ ok: true });
 }
