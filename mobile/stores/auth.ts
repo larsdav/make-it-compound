@@ -1,4 +1,12 @@
 import { create } from "zustand";
+// Platform MUST be a static import. `await import("react-native")` compiles to
+// Metro's importAll, which eagerly touches EVERY lazy getter on the RN core
+// namespace — including deprecated `PushNotificationIOS`, whose module throws
+// `new NativeEventEmitter() requires a non-null argument` (native pod never
+// linked in an Expo build). That dynamic import (added 2026-07-07) crashed
+// EVERY iOS sign-out until 2026-07-28. Static named imports compile to a
+// single property read and are safe.
+import { Platform } from "react-native";
 import type { Session } from "@supabase/supabase-js";
 import * as Sentry from "@sentry/react-native";
 import type { MobileBootResponse } from "@compound/shared";
@@ -142,7 +150,6 @@ async function unregisterThisDeviceToken(): Promise<void> {
   try {
     const Constants = (await import("expo-constants")).default;
     if (Constants.appOwnership === "expo") return; // Expo Go: no native push
-    const { Platform } = await import("react-native");
     const Notifications = await import("expo-notifications");
     let token: string | null;
     if (Platform.OS === "ios") {

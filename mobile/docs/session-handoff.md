@@ -2649,3 +2649,25 @@ uncaught-exception banner — don't burn time there again.
 Next session: build 67 (native — also required for expo-iap), reproduce
 sign-out on the iPad, read the trap report from `wrangler tail` (or Sentry
 attachLogs). Then chase the iOS Sentry delivery gap separately.
+
+## 2026-07-28 — sign-out crash ROOT CAUSE FOUND + FIXED
+
+`Invariant Violation: new NativeEventEmitter() requires a non-null argument`,
+thrown at module load through react-native core's deprecated
+`PushNotificationIOS` lazy getter. The trigger: `unregisterThisDeviceToken`
+(stores/auth.ts, added 2026-07-07) used `const { Platform } = await
+import("react-native")`. A DYNAMIC import of the RN core namespace compiles
+to Metro's `importAll`, which eagerly touches EVERY lazy getter on the
+namespace — including `PushNotificationIOS`, whose extracted module runs
+`new NativeEventEmitter(NativeModules.PushNotificationManager)` at require
+time; that native pod is never linked in an Expo build → invariant → fatal
+→ (build 66) expo-updates ErrorRecovery abort. Static named imports compile
+to a single property read and never enumerate the namespace — which is why
+every other file was fine and ONLY sign-out crashed, on EVERY iOS device,
+from 2026-07-07 until now. Fix: static `import { Platform }` in
+stores/auth.ts + lib/signout-trap.ts; repo swept for other
+`import("react-native")` occurrences (none). **RULE: never dynamically
+import `"react-native"` itself — dynamic-import specific native MODULES
+(expo-*, RNFB) when needed, but RN core only via static named imports.**
+The trap + beacons stay in for one release to confirm field health; server
+route /api/mobile/diagnostic deployed to prod (main + consumer) 2026-07-28.

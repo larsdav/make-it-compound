@@ -32,6 +32,11 @@
  * complete beacons are TEMPORARY diagnostic verbosity — strip them once the
  * sign-out bug is dead.
  */
+// Static import ONLY — `await import("react-native")` triggers Metro's
+// importAll over RN core's lazy getters, which fatally throws on the unlinked
+// deprecated PushNotificationIOS module (the very crash this trap exists to
+// catch — see stores/auth.ts).
+import { Platform } from "react-native";
 import * as Sentry from "@sentry/react-native";
 
 type GlobalErrorHandler = (error: unknown, isFatal?: boolean) => void;
@@ -136,7 +141,6 @@ export function armSignOutTrap(): void {
     }
     try {
       const Constants = (await import("expo-constants")).default;
-      const { Platform } = await import("react-native");
       platformTag = Platform.OS === "ios" ? "ios" : "android";
       buildTag =
         Platform.OS === "ios"
