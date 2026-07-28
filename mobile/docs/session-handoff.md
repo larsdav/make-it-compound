@@ -2671,3 +2671,21 @@ import `"react-native"` itself — dynamic-import specific native MODULES
 (expo-*, RNFB) when needed, but RN core only via static named imports.**
 The trap + beacons stay in for one release to confirm field health; server
 route /api/mobile/diagnostic deployed to prod (main + consumer) 2026-07-28.
+
+## 2026-07-28 — home-screen duplicate fetches (breadcrumb finding)
+
+The build-67 Sentry breadcrumbs showed the launch fetches firing in ~3 waves
+(mount, then once per `app.lifecycle foreground` event — iOS emits several
+synthetic 'active' transitions during one launch/unlock): `/api/budget-method`
+×3, `/api/pay-yourself-first/summary` ×3, `/api/mobile/dashboard` ×2. Root
+cause: `useBudgetMethod`'s module-level foreground listener invalidated
+`queryKeys.budgetMethod.settings` = `["budget-method"]` on EVERY 'active'
+transition — and that key is the PREFIX of every other budget-method query,
+so each transition refetched the whole mounted subtree. Fixed with two
+guards: skip when `dataUpdatedAt` is within STALE_MS, and `exact: true` so
+only the resolved-method settings refetch (a real method change swaps the
+dashboard section, whose fresh mount fetches its own summary). The remaining
+net-worth GET→POST→GET triple is by design (snapshot write + refresh), and
+the single extra dashboard fetch right after the realtime socket connects is
+unconfirmed but one request — left alone. Verify on the next build: the
+launch breadcrumbs should show ONE wave.

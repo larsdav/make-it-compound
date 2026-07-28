@@ -24,9 +24,19 @@ function installForegroundListener(): void {
   if (foregroundListenerInstalled) return;
   foregroundListenerInstalled = true;
   AppState.addEventListener("change", (state) => {
-    if (state === "active") {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.settings });
-    }
+    if (state !== "active") return;
+    // Two guards (2026-07-28 duplicate-fetch finding — this listener was the
+    // source of the ×3 launch waves):
+    //  1. iOS fires several synthetic 'active' transitions during one
+    //     launch/unlock, so only invalidate when the data is actually stale.
+    //  2. This key is the PREFIX of every budget-method query — a bare
+    //     invalidate refetched the whole mounted subtree (settings + the
+    //     method section's summary) on every transition. `exact` scopes it
+    //     to the resolved-method settings; a real method change swaps the
+    //     dashboard section, whose fresh mount fetches its own summary.
+    const qs = queryClient.getQueryState(queryKeys.budgetMethod.settings);
+    if (qs?.dataUpdatedAt && Date.now() - qs.dataUpdatedAt < STALE_MS) return;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.settings, exact: true });
   });
 }
 
