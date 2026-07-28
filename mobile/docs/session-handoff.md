@@ -2547,3 +2547,87 @@ recommends one of the user-selectable methods. Mobile's method-picker screen
 has no equivalent yet — deferred, not a hard non-goal; port
 `recommendMethod`/`QUESTIONS` to `packages/shared` when mobile onboarding
 gets its next pass.
+
+## 2026-07-27 — sign-out hardening (iOS "sign out does nothing / dies")
+
+`stores/auth.ts` `signOut()` had two ways to leave the user stuck on a tapped
+Sign Out:
+
+1. **Unbounded push cleanup.** `unregisterThisDeviceToken()` is best-effort and
+   its comment claimed it "never blocks sign-out", but it was `await`ed with no
+   ceiling — and its iOS leg calls `messaging().getToken()`, which waits on the
+   APNs registration. On an install where push was never granted that can stall
+   rather than reject, so `supabase.auth.signOut()` never ran and the session
+   stayed live. Now: an explicit `getPermissionsAsync()` short-circuit on iOS
+   (nothing was ever registered, so there is nothing to drop), a
+   `registerDeviceForRemoteMessages()` call before `getToken()` for parity with
+   `lib/push.ts`, and the whole thing raced against `PUSH_CLEANUP_TIMEOUT_MS`
+   (4s) via `withTimeout`. The reassign-reap on the next
+   `POST /api/devices/register` remains the backstop for the cross-user
+   `device_tokens` leak, so giving up early costs nothing.
+2. **`signOut()` re-threw.** Every call site is `void signOut()` (settings,
+   coach settings, `AppLock`, `BootErrorScreen`, the `Paywall`, `mfa-enroll`,
+   `delete-account`), so a `supabase.auth.signOut` failure surfaced as an
+   unhandled promise rejection *after* the local teardown had already run. It
+   is now caught + `Sentry.captureException`'d; `signOut()` always resolves.
+   `__tests__/stores/auth.test.ts` pins this (was asserting `.rejects`).
+
+Investigation state (same day): the crash ALSO reproduces from the AppLock
+(Face ID) sign-out button, which renders no `<Modal>` — so the
+ActionSheet-dismissal hypothesis is RULED OUT. The user gets the TestFlight
+"app crashed" dialog, i.e. a real process crash, not a hang. Verified by
+reading RNFB 24's native `RNFBMessagingModule.m`: `getToken` on an
+unregistered install REJECTS immediately (code `unregistered`) — it neither
+crashes nor stalls, so the push-cleanup leg is likely innocent of the crash
+(the timeout fix above is still correct hygiene for the granted-but-inflight
+APNs case). Remaining candidates, none yet confirmed: the MMKV
+`storage.remove(CACHE_KEY)` in `clearPersistedCache` (the ONLY native call in
+the app that runs exclusively at sign-out; react-native-mmkv v4.3.1 Nitro),
+the `queryClient.clear()`-while-tabs-still-mounted re-render, and the
+react-native-screens unmount of the whole `(app)` Tabs tree on the
+session→null `<Redirect>`. Sentry read access is unavailable from the dev box
+(the `~/.sentryclirc` token is release-scoped only; issues API 403s). Next
+step is the real crash log: device Settings → Privacy & Security → Analytics
+& Improvements → Analytics Data → `Compound-*.ips`, or Xcode → Window →
+Organizer → Crashes on the build Mac (the local `Compound-66.xcarchive`
+symbolicates it).
+
+## 2026-07-27 — sign-out crash: root-cause hunt + trap (continued from above)
+
+Crash log obtained (iPad12,1, iOS 26.5.2, TestFlight build 66, SIGABRT):
+faulting queue `expo.controller.errorRecoveryQueue` = expo-updates
+ErrorRecovery re-raising an RCTFatal — i.e. a FATAL JS ERROR fires the
+instant Sign Out is tapped, before the keychain wipe (user stays signed
+in). The error's identity is still unknown because BOTH telemetry channels
+turned out to be dead on locally-archived iOS builds:
+
+1. **iOS Sentry: zero events since build 57** (Android 66 delivers fine;
+   verified via the Sentry API — the only iOS events in 90d are release
+   `1.0.0+57`). DSN is valid and matches the single active key. Native
+   SentryCrash IS initialized (its terminate hook is in the crash log's
+   frames), so capture happens but delivery doesn't. Cause not yet found.
+2. **EAS Update: locally-archived builds have NO channel.** Channels are
+   injected by EAS Build; for local `xcodebuild` archives the ONLY source is
+   `updates.requestHeaders` in app.json (verified in
+   `@expo/config-plugins` `getUpdatesRequestHeaders`), which was absent →
+   builds ~58–66 bake no `expo-channel-name` → u.expo.dev serves them
+   nothing → the 2026-07-13 OTA never reached any device. FIXED in app.json
+   (`"requestHeaders": { "expo-channel-name": "production" }`) — takes
+   effect from the next native build.
+
+Countermeasure shipped (needs native build 67): **sign-out crash trap** —
+`lib/signout-trap.ts` (armed only inside `signOut()`, `stores/auth.ts`)
+replaces the RN global error handler for the sign-out window, reports the
+fatal's name/message/stack + step breadcrumb (`push-cleanup` /
+`supabase-signout` / `teardown`) to the new authed
+`POST /api/mobile/diagnostic` (server logs it via `captureException`,
+fingerprint `mobile-diagnostic:signout_fatal` — read with `wrangler tail`),
+mirrors to Sentry, and SWALLOWS the fatal so sign-out completes. Disarm is
+delayed 2s past teardown (the fatal arrives via a native callback just
+after the JS teardown ran). Console.app on the Mac shows nothing for this
+crash because the custom handler chain suppresses the default
+uncaught-exception banner — don't burn time there again.
+
+Next session: build 67 (native — also required for expo-iap), reproduce
+sign-out on the iPad, read the trap report from `wrangler tail` (or Sentry
+attachLogs). Then chase the iOS Sentry delivery gap separately.

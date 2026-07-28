@@ -315,6 +315,31 @@ export async function syncRecurringStreams(
     response = data;
   } catch (err) {
     const info = classifyPlaidError(err);
+    // PRODUCT_NOT_READY: Plaid hasn't finished analysing the Item's history
+    // yet. Recurring data is DERIVED from the `transactions` product (it is
+    // not separately initialized — see additionalConsentedProducts), so on a
+    // fresh link the initial_link call almost always lands here: Plaid needs
+    // 180+ days of history before it will emit streams. It resolves itself —
+    // Plaid pushes RECURRING_TRANSACTIONS_UPDATE once ready and the webhook
+    // path re-runs this sync.
+    //
+    // Treating it as a hard error had three costs: an ERROR-level log (and
+    // Sentry event) on essentially every new Plus item link; a
+    // `category:"unknown"` classification, since the shared classifier has no
+    // mapping for it; and — on the WEBHOOK path — a throw that propagates
+    // through markPlaidEventFailed and re-throws to make the Cloudflare Queue
+    // retry, burning the retry budget toward the DLQ on a condition no retry
+    // can fix. It also surfaced as a user-visible failure on the manual
+    // /api/plaid/recurring/sync route.
+    //
+    // Return empty stats and wait for the webhook — byte-for-byte the same
+    // contract as syncInvestmentHoldings (lib/plaid/investments.ts) and
+    // initialSync (lib/plaid/sync.ts), the two sibling paths that already got
+    // this right. Keep all three in step.
+    if (info.errorCode === "PRODUCT_NOT_READY") {
+      log.info("recurring_not_ready", { plaidItemId });
+      return stats;
+    }
     log.error("recurring_sync_plaid_error", { plaidItemId, category: info.category, code: info.errorCode });
     throw err;
   }

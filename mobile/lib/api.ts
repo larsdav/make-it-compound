@@ -390,6 +390,17 @@ export const api = {
     /** One-round-trip home-screen aggregate (month totals, top categories,
      *  recent transactions, account health, hasCoach). */
     dashboard: () => request<MobileDashboardResponse>("/api/mobile/dashboard"),
+    /** Native-client crash/diagnostic escape hatch (2026-07-27) — reports
+     *  through our own API because iOS Sentry + OTA delivery are both dead on
+     *  locally-archived builds. Fire-and-forget; see lib/signout-trap.ts. */
+    diagnostic: (body: {
+      kind: string;
+      message: string;
+      stack?: string;
+      step?: string;
+      build?: string;
+      platform?: "ios" | "android";
+    }) => request<{ ok: true }>("/api/mobile/diagnostic", { method: "POST", body: body as Json }),
   },
 
   billing: {

@@ -93,6 +93,51 @@ describe("syncRecurringStreams — PLAID_RECURRING_ENABLED cost gate", () => {
   });
 });
 
+// ── PRODUCT_NOT_READY ────────────────────────────────────────────────────────
+//
+// Recurring data is DERIVED from the `transactions` product, so Plaid needs
+// 180+ days of history before it emits streams — the initial_link call on a
+// fresh Item almost always returns PRODUCT_NOT_READY (observed in prod
+// 2026-07-26 on item EjLk3Ov…, 24s after link). It resolves itself when Plaid
+// pushes RECURRING_TRANSACTIONS_UPDATE.
+//
+// Treating it as a hard error meant an ERROR log + Sentry event on every new
+// Plus link, and on the WEBHOOK path a throw that re-raises to make the
+// Cloudflare Queue retry toward the DLQ on a condition retries cannot fix.
+// syncInvestmentHoldings and initialSync already swallow it; these pin the
+// third path to the same contract.
+
+describe("syncRecurringStreams — PRODUCT_NOT_READY", () => {
+  const itemRow = {
+    id: "row-1", user_id: "user-1", item_id: "item-1",
+    access_token_encrypted: "enc:v1:fake",
+  };
+
+  it("returns empty stats instead of throwing (Plaid hasn't analysed the Item yet)", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce(itemRow);
+    mockRecurringGet.mockRejectedValueOnce({
+      response: { data: { error_code: "PRODUCT_NOT_READY" } },
+    });
+
+    const stats = await syncRecurringStreams("item-1", env as unknown as Parameters<typeof syncRecurringStreams>[1]);
+
+    // No throw — the RECURRING_TRANSACTIONS webhook re-runs this later.
+    expect(stats).toEqual({ upserted: 0, tombstoned: 0 });
+    expect(mockRecurringGet).toHaveBeenCalled();
+  });
+
+  it("RE-throws a real Plaid failure (a retry CAN fix these)", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce(itemRow);
+    mockRecurringGet.mockRejectedValueOnce({
+      response: { data: { error_code: "INVALID_CREDENTIALS" } },
+    });
+
+    await expect(
+      syncRecurringStreams("item-1", env as unknown as Parameters<typeof syncRecurringStreams>[1]),
+    ).rejects.toBeDefined();
+  });
+});
+
 describe("syncRecurringStreams — Compound Plus gate (2026-07-10)", () => {
   it("no-ops for a base-tier owner even with PLAID_RECURRING_ENABLED='true' (live sync is a Compound Plus feature)", async () => {
     env.DB_CORE._stmt.first.mockResolvedValueOnce({

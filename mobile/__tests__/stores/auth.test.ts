@@ -108,10 +108,12 @@ describe("auth store", () => {
     expect(state.isCoach).toBe(false);
   });
 
-  it("clears local state even when supabase signOut throws", async () => {
+  it("clears local state and RESOLVES when supabase signOut throws", async () => {
     signOutMock.mockRejectedValueOnce(new Error("network down"));
     useAuthStore.getState().setSession(sessionWithRole("customer"));
-    await expect(useAuthStore.getState().signOut()).rejects.toThrow("network down");
+    // Must not reject: every call site is `void signOut()`, so a rejection is
+    // an unhandled promise rejection with the local teardown already done.
+    await expect(useAuthStore.getState().signOut()).resolves.toBeUndefined();
     expect(useAuthStore.getState().session).toBeNull();
   });
 

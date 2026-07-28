@@ -5,6 +5,7 @@ import type { MobileBootResponse } from "@compound/shared";
 import { supabase } from "../lib/supabase";
 import { clearStepUpToken } from "../lib/step-up-state";
 import { clearPersistedCache } from "../lib/queryPersist";
+import { armSignOutTrap, disarmSignOutTrap, signOutTrapStep } from "../lib/signout-trap";
 
 interface AuthState {
   session: Session | null;
@@ -95,6 +96,23 @@ function deriveMfaState(session: Session | null): { challenge: boolean; enroll: 
   return { challenge: hasVerifiedFactor, enroll: !hasVerifiedFactor && !mfaExempt };
 }
 
+/** Hard ceiling on the best-effort push cleanup below. Sign-out must never be
+ *  held hostage by it (see the iOS note in unregisterThisDeviceToken). */
+const PUSH_CLEANUP_TIMEOUT_MS = 4000;
+
+/** Resolve `promise`, or give up after `ms`. Never rejects. */
+function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    promise
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+  });
+}
+
 /**
  * Best-effort: tell the server to drop THIS install's push token so a device
  * the user just signed out of stops receiving their (financial) notifications,
@@ -108,19 +126,32 @@ function deriveMfaState(session: Session | null): { challenge: boolean; enroll: 
  * token that was registered: Android's device push token IS the FCM token, but
  * iOS registered the RN-Firebase FCM token (its raw APNs token is rejected by
  * FCM v1). Native modules are imported dynamically and every step is swallowed,
- * so this never loads native code in tests / Expo Go and never blocks sign-out.
+ * so this never loads native code in tests / Expo Go.
+ *
+ * iOS footgun: `messaging().getToken()` waits on the APNs registration, so on
+ * an install where push was never granted it can stall instead of failing —
+ * a swallowed error is harmless, a hung promise silently wedges sign-out. Hence
+ * the permission short-circuit here AND the caller's timeout race.
  */
 async function unregisterThisDeviceToken(): Promise<void> {
   try {
     const Constants = (await import("expo-constants")).default;
     if (Constants.appOwnership === "expo") return; // Expo Go: no native push
     const { Platform } = await import("react-native");
+    const Notifications = await import("expo-notifications");
     let token: string | null;
     if (Platform.OS === "ios") {
+      // No granted permission → no APNs token was ever minted, so there is
+      // nothing registered to drop and asking Firebase for one would only
+      // block on a registration that never arrives.
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== "granted") return;
       const { default: messaging } = await import("@react-native-firebase/messaging");
+      // Same order as lib/push.ts: wire the APNs token to Firebase before
+      // requesting the FCM token (idempotent; required with proxying off).
+      await messaging().registerDeviceForRemoteMessages();
       token = await messaging().getToken();
     } else {
-      const Notifications = await import("expo-notifications");
       token = (await Notifications.getDevicePushTokenAsync()).data as string;
     }
     if (!token) return;
@@ -179,23 +210,46 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   signOut: async () => {
+    // Crash trap (lib/signout-trap.ts): while sign-out runs, a fatal JS error
+    // is reported through our own API + swallowed instead of aborting the app
+    // (the 2026-07-27 iOS sign-out crash — invisible to Sentry/OTA on
+    // locally-archived builds). Armed FIRST so the report can still use the
+    // bearer; disarmed in the finally below.
+    armSignOutTrap();
+    signOutTrapStep("push-cleanup");
     // Best-effort push-token cleanup BEFORE revoking the session — the
     // unregister DELETE needs the bearer, which is gone after signOut. Fully
-    // self-contained + swallowed (see unregisterThisDeviceToken); never blocks.
-    await unregisterThisDeviceToken();
+    // self-contained + swallowed (see unregisterThisDeviceToken) AND raced
+    // against a timeout: it is a nice-to-have, so a stalled FCM/APNs lookup or
+    // a dead network must never leave the user tapping a Sign Out that does
+    // nothing.
+    await withTimeout(unregisterThisDeviceToken(), PUSH_CLEANUP_TIMEOUT_MS);
+    signOutTrapStep("supabase-signout");
     try {
       // scope "local" — sign out THIS device only. supabase-js defaults to
       // "global", which revokes every refresh token the user has (their web
       // sessions and any other phone). "Sign out everywhere else" is the
       // explicit Security-screen action (POST /api/sessions/revoke-others).
       await supabase.auth.signOut({ scope: "local" });
+    } catch (err) {
+      // Never re-throw: every call site is `void signOut()`, so a rejection
+      // here is an UNHANDLED rejection, and the local teardown below has
+      // already happened by the time it propagates. scope "local" only drops
+      // this device's tokens, so a failed call costs nothing server-side.
+      Sentry.captureException(err);
     } finally {
+      signOutTrapStep("teardown");
       clearStepUpToken();
       // Wipe the encrypted on-disk query cache so this account's financial data
       // never lingers after logout (the per-user buster blocks cross-user
       // restore; this is the privacy wipe on an explicit sign-out).
       clearPersistedCache();
       set({ session: null, boot: null, isCoach: false, mfaRequired: false, mfaEnrollRequired: false });
+      // Disarm on the next tick, not synchronously: the fatal that motivated
+      // this trap surfaces via a native callback an instant after the JS above
+      // runs — disarming here would restore the crashing handler just in time
+      // for it to fire.
+      setTimeout(disarmSignOutTrap, 2000);
     }
   },
 }));

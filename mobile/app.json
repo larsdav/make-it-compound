@@ -10,7 +10,10 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/e1a34496-dee7-4f87-8285-7d7d574dc38f"
+      "url": "https://u.expo.dev/e1a34496-dee7-4f87-8285-7d7d574dc38f",
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
     },
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,

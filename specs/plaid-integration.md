@@ -434,6 +434,24 @@ entitlement-lapsed users.
   they augment, not replace, the heuristics. Webhook:
   `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE` →
   `lib/plaid/recurring.ts syncRecurringStreams`.
+  - **`PRODUCT_NOT_READY` is expected on a fresh link — return empty, never
+    throw (2026-07-27).** Recurring data is DERIVED from the `transactions`
+    product (`recurring_transactions` is NOT a valid consent product — see
+    `additionalConsentedProducts`), so Plaid needs 180+ days of history before
+    it emits streams and the `initial_link` call on a new Item almost always
+    returns this. It self-resolves: Plaid pushes
+    `RECURRING_TRANSACTIONS_UPDATE` when ready and the webhook re-runs the
+    sync. `syncRecurringStreams` was alone in treating it as a hard error —
+    an ERROR log + Sentry event on essentially every new Plus link (prod
+    item `EjLk3Ov…`, 24s after link, 2026-07-26), and on the WEBHOOK path a
+    throw that propagates through `markPlaidEventFailed` and re-raises to make
+    the Cloudflare Queue retry toward the DLQ on a condition no retry can fix.
+    It now logs `recurring_not_ready` at INFO and returns empty stats —
+    identical to `syncInvestmentHoldings` and `initialSync`. **All three
+    sibling paths must stay in step.** Note the shared classifier has no
+    mapping for this code (`category: "unknown"`), which is harmless —
+    `unknown` is `retryable: false`, so `callPlaid` never burned retries on
+    it; the code is matched by `errorCode` before category matters.
   - **`is_active` is liveness, `status` is confidence — store and filter BOTH
     (2026-07-09).** A finished stream (loan paid off, subscription ended) stays
     `MATURE` forever with `is_active: false`; the sync parsed the flag but
