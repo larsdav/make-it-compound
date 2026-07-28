@@ -9,6 +9,17 @@ any substantial mobile work.
 
 Use a local Xcode archive + `eas submit`. All four `EXPO_PUBLIC_*` vars **must** be exported in the shell before running xcodebuild — they are inlined by Metro at bundle time, not at runtime. Missing vars either crash the app on launch (Supabase throws at module load before Sentry inits — the 2026-06-26 build-45 incident) or silently break auth (Turnstile never renders → `captcha_failed`).
 
+**If app.json changed since the last archive (plugins, updates config, any
+`expo.*` key): run `npx expo prebuild --platform ios` then `cd ios && pod
+install` BEFORE archiving.** The archive flow reuses the existing `ios/`
+directory, and app.json only reaches the native `Expo.plist`/`Info.plist` via
+prebuild — the 2026-07-28 lesson: build 67 shipped with the
+`updates.requestHeaders` channel fix in app.json but WITHOUT it in
+`Expo.plist`, so its EAS Update requests still 400'd (no `expo-channel-name`
+header). Verify after prebuild:
+`grep -A3 EXUpdatesRequestHeaders ios/Compound/Supporting/Expo.plist` must
+show `expo-channel-name → production`.
+
 ```sh
 # 1. Bump buildNumber in app.json (ios.buildNumber + android.versionCode)
 
