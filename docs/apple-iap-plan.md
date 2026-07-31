@@ -59,8 +59,12 @@ single-writer-disciplined; a vendor in the money path costs more than it saves.
 - Coach-plan IAP; sponsored-seat or household-seat purchases via Apple.
 - Apple intro offers / free trials — we already grant a card-free local trial at
   boot (`ensureSubscription`); configuring an Apple trial would double-trial.
-- Billing Grace Period (ASC feature) — leave **disabled** so Apple status 4
-  never occurs and the status map stays 1:1 (revisit post-launch).
+- ~~Billing Grace Period disabled~~ — **superseded 2026-07-30:** grace turned
+  out to be ENABLED in ASC (a failed sandbox renewal produced
+  `DID_FAIL_TO_RENEW.GRACE_PERIOD` → `GRACE_PERIOD_EXPIRED`). Kept ON
+  deliberately: the code handles it (status 4 → `active` per Apple's
+  keep-access mandate; grace expiry → `past_due`), live-verified in the
+  Phase 7 matrix, and it's strictly better for customers/revenue.
 - Family Sharing on the products — leave **disabled** (avoids REVOKE fan-out).
 
 ---
@@ -113,15 +117,15 @@ provider-neutral in migration 0104):
 | `cancel_at_period_end` / `cancel_at` | `autoRenewStatus === 0` while active → `1` / `expiresDate` |
 | `entitlement_lost_at` | same set-once/clear semantics as Paddle (route.ts:196-199) |
 
-**Status map** (Server API `status` int → local enum; grace period disabled so
-4 never occurs):
+**Status map** (Server API `status` int → local enum; grace period is ON in
+ASC — live-verified 2026-07-30):
 
 | Apple | Local | Notes |
 |---|---|---|
 | 1 (active) | `active` | |
 | 2 (expired) | `cancelled` | voluntary churn or failed billing retry |
 | 3 (billing retry) | `past_due` | access denied, same as Paddle dunning |
-| 4 (grace period) | — | unreachable v1 (feature off); map to `active` if ever enabled |
+| 4 (grace period) | `active` | Apple mandates access retained while it retries; `GRACE_PERIOD_EXPIRED` then lands the sub in 3 → `past_due` |
 | 5 (revoked) | `cancelled` | refund/revocation → immediate entitlement loss |
 
 **Provider-conflict policy** (the `UNIQUE(user_id)` row is shared):
@@ -179,7 +183,8 @@ Only the ASC Account Holder can do these, and Apple's approvals take days:
   - `com.makeitcompound.app.plus.monthly` — $16.99/mo
   - `com.makeitcompound.app.plus.annual` — $169/yr
   - Group ranking: Plus above Base (enables StoreKit-native upgrade/crossgrade).
-  - Family Sharing OFF; no intro offers; Billing Grace Period OFF.
+  - Family Sharing OFF; no intro offers; Billing Grace Period ON (see
+    decision log #4 — discovered enabled 2026-07-30, kept).
   - Each product needs localized display name/description + a review screenshot
     (the Plans UI from Phase 4 — screenshot it in the simulator).
 - [ ] App Store Server Notifications V2 (**actionable now — deploy done
@@ -566,7 +571,10 @@ Plus $14.44/mo, Base $84.15/yr, Plus $143.65/yr.
    than Paddle at SBP 15%; unit economics still clear the Plaid cost model.
 2. **Small Business Program: enroll** (do not launch IAP at 30%).
 3. **No Apple free trial / intro offers** — local card-free trial already exists.
-4. **Family Sharing off; Billing Grace Period off** (v1 simplicity). Family
+4. **Family Sharing off; Billing Grace Period ON** (planned off for v1
+   simplicity, but Phase 7 testing on 2026-07-30 revealed it enabled in ASC;
+   kept deliberately — the status map handles it, live-verified, and grace is
+   strictly better for customers/revenue). Family
    Sharing stays off PERMANENTLY unless product demands it: (a) Apple never
    lets you disable it once enabled on a published sub; (b) it grants up to 6
    family members (beyond the Compound household) full access + their own

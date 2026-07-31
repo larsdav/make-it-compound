@@ -1184,8 +1184,9 @@ live paid sub on any provider.
   in the catalog ([packages/shared/iap.ts](../packages/shared/iap.ts) canonical,
   [lib/billing/apple/products.ts](../lib/billing/apple/products.ts) exact
   mirror, jest-guarded like brand.ts) are dropped + alerted, never guessed.
-  Status map: 1→active, 2→cancelled, 3→past_due, 4→active (grace is OFF in
-  ASC; if ever enabled Apple requires entitlement retained), 5→cancelled,
+  Status map: 1→active, 2→cancelled, 3→past_due, 4→active (grace is ON in
+  ASC — live-verified 2026-07-30; Apple requires entitlement retained during
+  grace, and `GRACE_PERIOD_EXPIRED` → status 3 → past_due), 5→cancelled,
   unknown→cancelled. `autoRenewStatus=0` while active → `cancel_at_period_end`.
 - **Correlation:** existing row by `billing_subscription_ref` (=
   `originalTransactionId`) → the verify caller's authenticated id (a mismatch
