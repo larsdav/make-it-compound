@@ -73,7 +73,12 @@ jest.mock("@/components/portal/SessionFollowListener", () => ({ __esModule: true
 jest.mock("@/components/pwa/ServiceWorkerRegister", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/pwa/InstallPrompt", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/billing/PaddleScript", () => ({ PaddleScript: () => null }));
-jest.mock("@/components/billing/PaddleRetainScripts", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/billing/PaddleRetainScripts", () => ({
+  __esModule: true,
+  default: () => null,
+  // The layout also imports this named helper (nonce prop plumbing, 2026-08-01).
+  extractCspNonce: () => "",
+}));
 
 import AppLayout from "@/app/(app)/layout";
 import ReauthBannerMock from "@/components/portal/ReauthBanner";

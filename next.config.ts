@@ -70,6 +70,20 @@ const marketingCache = [
   { key: "Cache-Control", value: "public, s-maxage=300, stale-while-revalidate=3600" },
 ];
 
+// Homepage HTML — its ISR window is `revalidate = 3600` (app/(main)/page.tsx).
+// While "/" rendered DYNAMICALLY (2026-05-20 → 2026-08-01, the PaddleRetain
+// headers() bug) this rule was what the response actually carried, and the
+// shared `marketingCache` above wrongly pinned it to s-maxage=300. Now that
+// "/" is ISR again, OpenNext emits an age-computed Cache-Control
+// (s-maxage=<remaining window>) that supersedes this rule on cache-served
+// responses — this value is the fallback if the route ever goes dynamic
+// again, so keep it matching the page's revalidate. Do NOT reuse for
+// /coaches or /c/[slug] — those are deliberately 300s (see the comment in
+// app/(main)/c/[slug]/page.tsx).
+const homeCache = [
+  { key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" },
+];
+
 // Agent-discovery Link header (RFC 8288) on the homepage — points AI agents at
 // the machine-readable entry points. All relation types are IANA-registered
 // (api-catalog: RFC 9727; status/service-doc: RFC 8631; terms-of-service/
@@ -163,7 +177,7 @@ const nextConfig: NextConfig = {
       { source: "/apple-icon.jpg",      headers: iconCache },
       // Marketing + static public pages — no user data (verified: nothing under
       // app/(main) reads the session server-side), safe for a short CDN cache.
-      { source: "/",                    headers: [...marketingCache, ...agentDiscoveryLink] },
+      { source: "/",                    headers: [...homeCache, ...agentDiscoveryLink] },
       { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help|newsletter|security|subprocessors|dpa|delete-account|compare|coaches|budgeting-methods)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
       { source: "/help/:path*",         headers: marketingCache },

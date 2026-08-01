@@ -48,18 +48,35 @@ export function PaddleScriptClient({
 }) {
   useEffect(() => {
     if (!token) return;
-    // initializePaddle injects cdn.paddle.com/paddle/v2/paddle.js and sets the
-    // environment for us — no manual Paddle.Environment.set needed.
-    void initializePaddle({
-      token,
-      environment,
-      // Only a real Paddle customer id is valid here — other ids/internal
-      // identifiers don't work with Retain, so omit the key entirely otherwise.
-      ...(pwCustomerId ? { pwCustomer: { id: pwCustomerId } } : {}),
-    }).catch(() => {
-      // Retain payment-recovery is non-critical — swallow init failures so a
-      // Paddle/CDN hiccup never surfaces an error on a customer-facing page.
-    });
+    const run = () => {
+      // initializePaddle injects cdn.paddle.com/paddle/v2/paddle.js and sets the
+      // environment for us — no manual Paddle.Environment.set needed. Safe to
+      // call at any time relative to PaddleRetainScripts' literal tag: the SDK
+      // checks the window global first, then finds an existing tag by
+      // querySelector on the src URL — both paths are timing-agnostic.
+      void initializePaddle({
+        token,
+        environment,
+        // Only a real Paddle customer id is valid here — other ids/internal
+        // identifiers don't work with Retain, so omit the key entirely otherwise.
+        ...(pwCustomerId ? { pwCustomer: { id: pwCustomerId } } : {}),
+      }).catch(() => {
+        // Retain payment-recovery is non-critical — swallow init failures so a
+        // Paddle/CDN hiccup never surfaces an error on a customer-facing page.
+      });
+    };
+    // Init at idle rather than synchronously post-hydration — Retain is
+    // deferrable chrome and this keeps its SDK work out of the INP-critical
+    // window. The 2s timeout cap bounds how long the /app payment-recovery
+    // (dunning) surface can lag on a busy main thread. requestIdleCallback is
+    // missing on some WebKit versions, so the setTimeout fallback is required
+    // (a bare call would throw synchronously and disable Retain there).
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(run, { timeout: 2000 });
+      return () => cancelIdleCallback(id);
+    }
+    const t = setTimeout(run, 1);
+    return () => clearTimeout(t);
   }, [token, environment, pwCustomerId]);
 
   return null;

@@ -52,12 +52,6 @@ export default async function Home() {
 
   return (
     <>
-      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
-          layout 2026-07-07) — the homepage is the public page Paddle's Retain
-          snippet checker greps, and PaddleScript below reuses the
-          window.Paddle global these set (no double load). */}
-      <PaddleRetainScripts />
-      <PaddleScript token={paddleToken} environment={paddleEnv} />
       <HubSpotChat />
       <HeroSection />
       <SocialProofBar />
@@ -120,6 +114,19 @@ export default async function Home() {
           })),
         }}
       />
+
+      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
+          layout 2026-07-07; moved to the END of the page 2026-08-01) — the
+          homepage is the public page Paddle's Retain snippet checker greps,
+          and PaddleScript reuses the window.Paddle global these set (no
+          double load). Mounted LAST so the browser's preload scanner only
+          discovers paddle.js after every above-the-fold resource is already
+          queued; the checker greps the full response body for tag PRESENCE,
+          not position, and PaddleScript's tag discovery is querySelector-
+          based (order-independent). Both render no visible DOM — zero layout
+          shift from the reorder. */}
+      <PaddleRetainScripts />
+      <PaddleScript token={paddleToken} environment={paddleEnv} />
     </>
   );
 }

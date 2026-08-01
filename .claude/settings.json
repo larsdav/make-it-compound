@@ -401,7 +401,12 @@
       "Bash(curl -s -o /dev/null -w 'login: %{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com/login)",
       "Bash(curl -s -o /dev/null -w 'pricing: %{http_code}\\\\n' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com/pricing)",
       "WebFetch(domain:www.cloudflarestatus.com)",
-      "Bash(curl -s -o /dev/null -w 'homepage: %{http_code}  ' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com)"
+      "Bash(curl -s -o /dev/null -w 'homepage: %{http_code}  ' -A 'Mozilla/5.0 \\(X11; Linux x86_64; rv:128.0\\) Gecko/20100101 Firefox/128.0' https://makeitcompound.com)",
+      "Bash(curl -s -o /dev/null -D - -H 'User-Agent: Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0.0.0 Safari/537.36' -H 'Accept: text/html' https://makeitcompound.com/)",
+      "Bash(tee /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/cd97ad0b-7e9c-45c3-b537-e26a334dbba1/scratchpad/tsc-output.txt)",
+      "Bash(curl -s -o /dev/null -D - -H 'User-Agent: Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0.0.0 Safari/537.36' -H 'Accept: text/html' https://dev.makeitcompound.com/ -w 'code=%{http_code} ttfb=%{time_starttransfer}\\\\n')",
+      "Bash(node scripts/swap-build-env.mjs prod)",
+      "Bash(grep -E '^\\\\s*\\(●|○|ƒ\\)?\\\\s*/\\(\\\\s|$\\)|Route \\\\\\(app\\\\\\)|revalidate|error|Error')"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

@@ -20,6 +20,11 @@ execution**. So the only real levers are:
 2. Shrink the bundle by **removing** a dependency from the graph entirely
    (the only thing that reduces parse cost).
 
+(A third lever landed 2026-08-01, for cache-hit requests specifically: skip
+importing the NextServer bundle at all when a cached ISR/SSG entry can serve
+the request — see the Addendum at the bottom. The two levers above remain the
+only ones for requests that must actually render.)
+
 ## Hot-path audit (2026-06-03)
 
 Traced the static import graph reachable on a cold dashboard request —
@@ -140,3 +145,27 @@ Keep the free wins already banked: lazy middleware imports, Smart Placement.
 Until one fires, this stays unbuilt. The one no-regret tidy-up independent of
 all the above: convert [lib/sanity.ts](../lib/sanity.ts) to a lazy `getClient()`
 factory.
+
+## Addendum 2026-08-01 — cache interception enabled (marketing TTFB)
+
+Live measurement (server-timing + `wrangler tail`) showed marketing HTML was
+bimodal: ISR cache hits ≈ 26–54 ms of worker time, but renders and cold
+isolates ≈ 1.0–2.0 s of pure CPU — and sparse traffic meant monitor probes and
+real first visits hit the slow path constantly. Two changes shipped:
+
+- **`enableCacheInterception: true`** in
+  [open-next.config.ts](../open-next.config.ts). Cached ISR/SSG responses are
+  served by the routing layer (R2 GET + tag-cache DO RPC) WITHOUT invoking the
+  NextServer — and without even importing the server-functions bundle, so a
+  cold isolate serving cached marketing pages pays a much smaller init than the
+  full app. Middleware still runs first on every request (CSP/security headers
+  stay fresh); stale entries serve immediately and re-render in the background
+  via the DO queue instead of blocking the response.
+- **Homepage Cache-Control unshadowed** in [next.config.ts](../next.config.ts):
+  the shared `marketingCache` headers() rule (s-maxage=300) had been
+  overwriting the homepage's `revalidate = 3600` since 2026-05-20; `/` now has
+  its own `homeCache` (s-maxage=3600) matching the page's actual ISR window.
+
+This partially satisfies the "measured cold-start latency" revisit trigger
+above — the fix chosen was serving cached pages below the NextServer instead
+of Split B's bundle shrink, which remains deferred.

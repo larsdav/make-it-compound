@@ -18,7 +18,7 @@ import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import SessionFollowListener from "@/components/portal/SessionFollowListener";
 import { PaddleScript } from "@/components/billing/PaddleScript";
-import PaddleRetainScripts from "@/components/billing/PaddleRetainScripts";
+import PaddleRetainScripts, { extractCspNonce } from "@/components/billing/PaddleRetainScripts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { logger } from "@/lib/log";
 
@@ -38,6 +38,13 @@ export default async function AppLayout({
     rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
       ? rawTheme
       : undefined;
+
+  // Per-request CSP nonce for the literal Paddle script tags below. Extracted
+  // HERE (this layout is dynamic anyway) and passed down as a prop —
+  // PaddleRetainScripts itself must never call headers(), or the statically-
+  // prerendered marketing homepage it also mounts on flips to per-request SSR
+  // (see the component's doc comment, 2026-08-01).
+  const cspNonce = extractCspNonce(h.get("content-security-policy"));
 
   // Identity comes from the middleware-verified `x-mic-user-id` header (no
   // Supabase round-trip); redirects to sign-in if absent. Middleware should
@@ -132,11 +139,6 @@ export default async function AppLayout({
       {/* Pre-paint dark-class stamp — replaces the root layout's headers()-based
           html class (removed 2026-07-08; it forced the whole app dynamic). */}
       <PortalThemeScript />
-      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
-          layout 2026-07-07) — PaddleScript's initializePaddle below reuses the
-          window.Paddle global these set, no double load. */}
-      <PaddleRetainScripts />
-      <PaddleScript token={paddleToken} environment={paddleEnv} pwCustomerId={paddleCustomerId} />
       {/* Sidebar Link prefetch (Next's default) warms each route's loading
           boundary + shared shell into the router cache, so a click shows the
           loading.tsx skeleton instantly instead of waiting on a server
@@ -205,6 +207,15 @@ export default async function AppLayout({
           <div className="flex-1">{children}</div>
         </main>
       </div>
+      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
+          layout 2026-07-07; moved to the END of the tree 2026-08-01 so the
+          preload scanner discovers paddle.js only after the portal's own
+          critical chunks are queued) — PaddleScript's initializePaddle reuses
+          the window.Paddle global these set (no double load; its tag
+          discovery is querySelector-based, order-independent). Neither
+          renders visible DOM — zero layout shift from the reorder. */}
+      <PaddleRetainScripts cspNonce={cspNonce} />
+      <PaddleScript token={paddleToken} environment={paddleEnv} pwCustomerId={paddleCustomerId} />
     </ThemeProvider>
   );
 }

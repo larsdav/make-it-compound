@@ -6,6 +6,22 @@ import doShardedTagCache from "@opennextjs/cloudflare/overrides/tag-cache/do-sha
 
 export default defineCloudflareConfig({
 	incrementalCache: r2IncrementalCache,
+	// Serve cached ISR/SSG pages straight from the incremental cache WITHOUT
+	// invoking the Next server (enabled 2026-08-01 — marketing TTFB fix).
+	// Verified against the installed adapter source before enabling:
+	//   - middleware.ts still runs in full on EVERY request (routing order is
+	//     middleware → interception → NextServer), and middleware/next.config
+	//     headers are re-applied over the cached entry, so the marketing CSP
+	//     and security headers stay fresh on cache hits.
+	//   - A STALE entry (past `revalidate`, not tag-invalidated) is served
+	//     immediately and re-rendered in the BACKGROUND via the DO queue —
+	//     previously a stale hit could pay a 1–2s blocking render.
+	//   - Cache hit cost ≈ 1 R2 GET + 1 tag-cache DO RPC; misses (no entry,
+	//     preview mode, next-action, tag-invalidated) fall through to the
+	//     normal NextServer path unchanged.
+	//   - MUST stay false if PPR/cacheComponents is ever enabled
+	//     (next.config.ts pins cacheComponents: false).
+	enableCacheInterception: true,
 	// ISR background-revalidation queue. Without this, `queue` defaults to
 	// "dummy" whose send() throws "Dummy queue is not implemented" — every
 	// stale ISR page (revalidate=N) logs "Failed to revalidate stale page …"
