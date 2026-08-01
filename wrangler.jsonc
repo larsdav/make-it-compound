@@ -390,6 +390,12 @@
 		// The API client ALWAYS falls back to the other env on
 		// transaction-not-found (App Review purchases are sandbox against prod).
 		"APPLE_IAP_ENV":                 "production",
+		// Google Play Billing (Part 2). GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is
+		// `wrangler secret put` — feature stays dark until it's set. The RTDN
+		// audience must match the OIDC audience configured on the Pub/Sub push
+		// subscription; the webhook 401s deliveries whose token doesn't carry it.
+		"GOOGLE_PLAY_PACKAGE_NAME":      "com.makeitcompound.app",
+		"GOOGLE_PLAY_RTDN_AUDIENCE":     "https://makeitcompound.com/api/webhooks/google-play",
 		"PADDLE_CLIENT_TOKEN":           "live_355bd1988695a0ed33bbd11b659",
 		"PADDLE_COACH_STARTER_PRICE_ID": "pri_01kvb199r30x7r5v9rxfsc6ykq",
 		"PADDLE_COACH_GROWTH_PRICE_ID":  "pri_01kvb18k805av5nhvvmadssgh1",
@@ -640,6 +646,12 @@
 				"PADDLE_ENV":                    "sandbox",
 				// Apple IAP primary env (0149) — dev worker talks to the sandbox first.
 				"APPLE_IAP_ENV":                 "sandbox",
+				// Google Play Billing (Part 2). NOTE: Pub/Sub push can't reach the
+				// dev worker (Cloudflare Access) — RTDN targets prod only; the dev
+				// values exist so the verify endpoint can be exercised with a dev
+				// service-account secret if ever needed.
+				"GOOGLE_PLAY_PACKAGE_NAME":      "com.makeitcompound.app",
+				"GOOGLE_PLAY_RTDN_AUDIENCE":     "https://dev.makeitcompound.com/api/webhooks/google-play",
 				// Public client-side token (Paddle.js on /checkout) — safe as plaintext.
 				"PADDLE_CLIENT_TOKEN":           "test_061909e6009a158b6aef77c76a1",
 				"PADDLE_COACH_STARTER_PRICE_ID": "pri_01kv6evcnpkt12vanwr4gemte6",

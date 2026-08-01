@@ -39,6 +39,7 @@ const AUTH_MARKERS: RegExp[] = [
   /\bverifyStripeSignature\b/, // Stripe webhook signature
   /\bparseWebhook\b/,          // billing-provider webhook verify+parse (provider.parseWebhook verifies the signature, then maps to a canonical event — see lib/billing)
   /\bsyncAppleSubscription\b/, // Apple ASSN webhook — hint-model auth: the body is NEVER trusted; syncAppleSubscription fetches authoritative state from the App Store Server API (our ES256-authenticated TLS call), so a forged POST can only trigger a re-fetch of real state (lib/billing/apple/server-api.ts trust model)
+  /\bsyncGoogleSubscription\b/, // Google Play RTDN webhook — same hint model as Apple (Play Developer API is the trust boundary), plus Pub/Sub OIDC token verification in the route itself
   /\bverifyPlaidSignature\b/,  // Plaid webhook JWT verification
   /\bRESEND_WEBHOOK_SECRET\b/, // Resend (svix) webhook signature
   /x-sanity-webhook-secret/,   // Sanity webhook shared-secret header

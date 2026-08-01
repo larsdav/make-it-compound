@@ -414,6 +414,13 @@ export const api = {
         "/api/billing/apple/verify",
         { method: "POST", body: { transactionId }, expectStatuses: [404] },
       ),
+    /** Play twin of appleVerify — same transient-404 contract; 409
+     *  `purchase_pending` while a slow payment method settles. */
+    googleVerify: (purchaseToken: string) =>
+      request<{ subscription: { plan: string; status: string; planTier: "base" | "plus"; billingProvider: "google" } }>(
+        "/api/billing/google/verify",
+        { method: "POST", body: { purchaseToken }, expectStatuses: [404] },
+      ),
   },
 
   accounts: {

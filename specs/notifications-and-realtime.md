@@ -287,7 +287,15 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   alert senders — `src/workers/cron/alert-email.ts` and
   `src/workers/cron/audit-integrity.ts` — which intentionally email
   `ADMIN_ALERT_EMAIL` (an internal operator, not a user) from every
-  environment, since an admin needs to see a dev-worker cost/tamper alert too.
+  environment, since an admin needs to see a dev-worker heartbeat/tamper alert
+  too. **Narrowed 2026-08-01: COST alerts no longer ride the exemption** —
+  `cost-alerts.ts`'s `sendAlertEmail` checks
+  `suppressOutboundMessaging(env.ENVIRONMENT)` before calling
+  `sendAdminAlert`, because dev cost numbers are sandbox noise, not spend
+  (the recurring 14-row dev Enrich-failure mail). Alert history + metrics
+  still record on a suppressed run; `ALLOW_DEV_OUTBOUND=true` re-enables for
+  end-to-end tests, and every other `sendAdminAlert` caller (heartbeat,
+  daily, audit-integrity) keeps the exemption.
   `sendBriefEmail` also (2026-07-10) checks a KV idempotency marker
   (`email_sent:meeting_cadence_brief:<cadenceId>:<next_session_at>`, ~48h TTL,
   mirroring the queue consumer's `email_sent:<idem>` convention) before its

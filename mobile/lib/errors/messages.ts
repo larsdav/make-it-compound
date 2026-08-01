@@ -39,7 +39,13 @@ export const CODE_MESSAGES: Record<string, string> = {
   family_shared:         "Family-shared purchases aren't supported. Each household member signs in to the shared Compound account instead.",
   provider_conflict:     "You already have an active subscription billed on the web, so this purchase wasn't applied. Contact support if you were charged.",
   apple_unavailable:     "The App Store couldn't be reached. Your purchase is safe — try again shortly.",
-  store_billed:          "Your subscription is billed through the App Store — manage it there.",
+  // Google Play verify (stable slugs from /api/billing/google/verify; shares
+  // transaction_not_found / unknown_product / wrong_account /
+  // provider_conflict with the Apple route above).
+  google_not_configured: "In-app purchases aren't available right now. Please try again later.",
+  google_unavailable:    "Google Play couldn't be reached. Your purchase is safe — try again shortly.",
+  purchase_pending:      "Your payment is still processing. You'll get access automatically as soon as Google Play confirms it.",
+  store_billed:          "Your subscription is billed through the app store on your phone — manage it there.",
   // Plan switch (monthly↔annual) — stable slugs from /api/billing/change-plan
   no_active_subscription: "Start a paid plan first to switch between monthly and annual.",
   same_plan:              "You're already on that plan.",

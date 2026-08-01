@@ -409,18 +409,33 @@ export default async function BillingPage({
       {/* Action */}
       <Card bordered className="p-6">
         {isStoreBilled ? (
-          <>
-            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
-              Billed Through the Apple App Store
-            </h2>
-            <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-              Your Compound subscription was purchased in the iOS app, so Apple handles the
-              billing. To change your plan, update your payment method, or cancel, open{" "}
-              <span className="font-semibold">Settings &rarr; your name &rarr; Subscriptions</span>{" "}
-              on your iPhone (or the App Store app &rarr; your profile &rarr; Subscriptions).
-              Changes you make there show up here automatically.
-            </p>
-          </>
+          sub?.billing_provider === "google" ? (
+            <>
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
+                Billed Through Google Play
+              </h2>
+              <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+                Your Compound subscription was purchased in the Android app, so Google Play
+                handles the billing. To change your plan, update your payment method, or
+                cancel, open the <span className="font-semibold">Play Store app &rarr; your
+                profile &rarr; Payments &amp; subscriptions &rarr; Subscriptions</span> on
+                your Android device. Changes you make there show up here automatically.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
+                Billed Through the Apple App Store
+              </h2>
+              <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+                Your Compound subscription was purchased in the iOS app, so Apple handles the
+                billing. To change your plan, update your payment method, or cancel, open{" "}
+                <span className="font-semibold">Settings &rarr; your name &rarr; Subscriptions</span>{" "}
+                on your iPhone (or the App Store app &rarr; your profile &rarr; Subscriptions).
+                Changes you make there show up here automatically.
+              </p>
+            </>
+          )
         ) : needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">

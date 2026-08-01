@@ -211,6 +211,32 @@ Column key — **Flow:** `→` Compound sends to vendor · `←` vendor sends to
 | **Offboarding / termination** | Chat data lives in HubSpot's tenant, not Compound's. To remove: unset `NEXT_PUBLIC_HUBSPOT_PORTAL_ID` (widget renders nothing) and delete the CSP host entries; export/delete conversations via HubSpot before account closure. |
 | **Last reviewed** | 2026-07-13 |
 
+### 2.13 Apple Inc. (App Store billing — StoreKit IAP)
+| Field | Detail |
+|---|---|
+| **Service** | Second billing provider (**live 2026-08-01**): auto-renewable consumer subscriptions purchased in the iOS app. Apple is the Merchant of Record for those purchases; coach plans stay Paddle/web-only. |
+| **Data accessed** | Store transaction/subscription metadata (transaction ids, product ids, expiry, renewal status) + the `appAccountToken` we stamp (Compound user UUID). **Payment instruments are handled entirely by Apple and never reach Compound's servers.** |
+| **Flow** | ↔ (App Store Server Notifications V2 → `/api/webhooks/apple`; Compound fetches authoritative state from the App Store Server API — ES256-authenticated. `syncAppleSubscription` is the single writer of `billing_provider='apple'` rows.) |
+| **Sensitivity tier** | **Confidential** (subscription refs + user-linking token). Card data out of scope entirely (MoR model). |
+| **Compliance posture** | Apple ISO 27001/27018 certifications per its enterprise trust documentation; PCI-DSS obligations sit with Apple as MoR. **Asserted from published materials — revisit at annual review.** |
+| **DPA** | Governed by the Apple Developer Program License Agreement + Paid Applications Agreement (signed 2026-07-22). |
+| **Sub-processors** | Payment networks per Apple's own disclosures. |
+| **Offboarding / termination** | Subscriptions are user-cancellable in the App Store; removing the products from sale stops new billing. Compound's `subscriptions` table is the operational copy; Apple retains its own transaction records under its agreements. |
+| **Last reviewed** | 2026-08-01 |
+
+### 2.14 Google LLC (Google Play billing)
+| Field | Detail |
+|---|---|
+| **Service** | Third billing provider (integration in tree 2026-08-01; **dark until Play Console setup completes**): auto-renewable consumer subscriptions purchased in the Android app. Google is the Merchant of Record. (Distinct from §2.7 FCM — different Google service, different data.) |
+| **Data accessed** | Purchase tokens + subscription state (product/base-plan ids, expiry, acknowledgement state) + the `obfuscatedExternalAccountId` we stamp (Compound user UUID). **Payment instruments are handled entirely by Google and never reach Compound's servers.** |
+| **Flow** | ↔ (RTDN via Cloud Pub/Sub push → `/api/webhooks/google-play`, OIDC-verified; Compound fetches authoritative state from the Play Developer API via a least-privilege service account and acknowledges purchases server-side. `syncGoogleSubscription` is the single writer of `billing_provider='google'` rows.) |
+| **Sensitivity tier** | **Confidential** (purchase tokens + user-linking id). Card data out of scope entirely (MoR model). |
+| **Compliance posture** | Google Cloud ISO 27001, SOC 2/3 per <https://cloud.google.com/security/compliance>; PCI-DSS obligations sit with Google as MoR. **Asserted from published materials — revisit at annual review.** |
+| **DPA** | Governed by the Google Play Developer Distribution Agreement; Play Console API access under Google APIs ToS. |
+| **Sub-processors** | Payment networks per Google's own disclosures. |
+| **Offboarding / termination** | Subscriptions are user-cancellable in Play; removing the products stops new billing. Service-account key revocable in GCP IAM (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret deleted → feature dark). Compound's `subscriptions` table is the operational copy. |
+| **Last reviewed** | 2026-08-01 |
+
 ---
 
 ## 3. Vendors NOT in use — legacy, removed, or never integrated

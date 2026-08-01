@@ -586,7 +586,10 @@ entitlement-lapsed users.
       (`account_holdings.source='plaid'`) or any `recurring_streams` rows and
       emails the admin (alert key `plaid_product_ratchet`, metric
       `cost.plaid_product_ratchet`) — detect-only, no auto-remediation; the fix
-      is a manual item remove/re-link. `checkHouseholdMargin` is also
+      is a manual item remove/re-link. Users whose `plaid_items` are ALL
+      `disconnected` are skipped (2026-08-01): disconnect calls `/item/remove`
+      first, so leftover ledger rows are residue, not billing evidence
+      (`needs_reauth` still counts as live). `checkHouseholdMargin` is also
       tier-aware (2026-07-10): it resolves each household's Plus grant and
       applies per-tier Base/Plus rates instead of the old uniform
       $0.15/account assumption.
@@ -686,7 +689,9 @@ entitlement-lapsed users.
   billing as long as the Item exists, even after our code stops calling it
   (e.g. a Plus→Base downgrade). `detectPlaidProductRatchet` (cost-alerts,
   detect-only) lists non-Plus users with leftover Plaid-sourced
-  holdings/streams so the admin can detach via Plaid support or a relink.
+  holdings/streams so the admin can detach via Plaid support or a relink —
+  skipping users whose Items are all `disconnected`, whose rows are
+  post-revoke residue (2026-08-01).
 
 ## Implemented by
 

@@ -1,5 +1,32 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-08-01 — Apple IAP LIVE (build 68 approved + released) · Play
+> Billing G4 IN TREE (Android purchase UI).** Build 68 shipped after a
+> 3.1.2 metadata-only rejection (Terms-of-Use link added to the App
+> Description — the in-app PlanPicker links were already compliant).
+> Production Server API + webhook round-trip verified same day. The Android
+> side now mirrors iOS: `lib/iap.ts` is dual-platform (`isIapAvailable` =
+> ios OR android; Android purchase = `requestPurchase` with
+> `subscriptionOffers:[{sku, offerToken}]` + `obfuscatedAccountId` = user id
+> → POST `/api/billing/google/verify` with the unified
+> `purchase.purchaseToken` → finishTransaction, failures swallowed since the
+> SERVER acknowledges), `PlanOption` carries the Play base-plan `offerToken`
+> (from `subscriptionOffers[].offerTokenAndroid`, classified by
+> `(productId, basePlanIdAndroid)` via `classifyGooglePlayProduct` — Play
+> products are `base`/`plus` × `monthly`/`annual`), PlanPicker/Paywall/
+> settings/PlusUpsell all show purchase UI on Android with store-appropriate
+> copy, and store-billed google rows get the policy-MANDATORY "Manage in
+> Google Play" deep link (`play.google.com/store/account/subscriptions?sku=…`).
+> Paddle-billed rows on Android keep the URL-free G0 copy. **All Part 2
+> mobile changes are PURE JS** — expo-iap's native module + the BILLING
+> permission are already in the build-68 Android AAB (uploaded to Internal
+> testing 2026-08-01 to unlock Play Console subscriptions), so this ships to
+> installed apps via EAS Update; no new native build needed. Server stays
+> dark until `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is set (then G5
+> license-tester matrix). New stable codes in `messages.ts`:
+> `google_not_configured`/`google_unavailable`/`purchase_pending` (pending →
+> INFO toast, not error).
+
 > **2026-07-28 — iOS build 67 (the native expo-iap build required below)
 > archived + submitted to TestFlight.** Builds 66 (2026-07-27, Xcode-direct 65
 > in between) preceded it after a failed first 66 attempt: `expo-iap` was

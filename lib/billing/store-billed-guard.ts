@@ -19,7 +19,7 @@ import { apiError } from "@/lib/api-error";
 const LIVE_STATUSES = new Set(["active", "trialing", "past_due", "paused"]);
 
 export const STORE_BILLED_MESSAGE =
-  "Your subscription is billed through the app store on your phone. Manage it there — in the App Store on iPhone — not on the web.";
+  "Your subscription is billed through the app store on your phone. Manage it there — the App Store on iPhone, or Google Play on Android — not on the web.";
 
 export async function storeBilledGuard(userId: string): Promise<Response | null> {
   const env = await getEnvAsync();

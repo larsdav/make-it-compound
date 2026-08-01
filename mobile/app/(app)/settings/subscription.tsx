@@ -15,17 +15,18 @@ const PLAN_LABEL: Record<string, string> = {
   legacy_free: "Free (Legacy)",
 };
 
-/** Subscription status + (iOS) the in-app purchase surface
- *  (docs/apple-iap-plan.md):
- *  - ANDROID (live on Play): Netflix-style read-only — states that
- *    subscriptions can't be purchased or managed in the app, with NO website
- *    mention (Play anti-steering, G0 2026-07-22); never reintroduce a URL
- *    into an Android-visible string here. Changes when Play Billing ships.
- *  - iOS (Phase 4, 2026-07-27): purchasable users get the "Choose Your Plan"
- *    PlanPicker card (ALSO how App Review finds the IAP — fresh review
- *    accounts sit on the free trial and never hit the Paywall); Apple-billed
- *    rows get "Manage in App Store"; only web-billed (Paddle) rows keep the
- *    makeitcompound.com management copy.
+/** Subscription status + the in-app purchase surface
+ *  (docs/apple-iap-plan.md; Part 2 G4 made Android purchasable too):
+ *  - Purchasable users on BOTH platforms get the "Choose Your Plan"
+ *    PlanPicker card (ALSO how store review finds the IAP — fresh review
+ *    accounts sit on the free trial and never hit the Paywall).
+ *  - Store-billed rows get their store's manage affordance: Apple → "Manage
+ *    in App Store", Google → "Manage in Google Play" (the in-app cancel path
+ *    Play policy REQUIRES once Play Billing ships — never remove it).
+ *  - Web-billed (Paddle) rows: iOS keeps the makeitcompound.com management
+ *    copy; ANDROID stays Netflix-style read-only with NO website mention
+ *    (Play anti-steering, G0 2026-07-22) — never reintroduce a URL into an
+ *    Android-visible string here.
  *
  *  Also hosts the read-only ClientInvoicesCard (coach-issued bills — the
  *  `coach_invoice` notification's /app/settings/billing actionUrl routes
@@ -34,10 +35,14 @@ const PLAN_LABEL: Record<string, string> = {
 export default function SubscriptionSettingsScreen() {
   const { subscription, sponsorship, householdCovered, planTier, refetch } = useCurrentUser();
 
-  const appleBilled = subscription?.billingProvider === "apple" && subscription.status !== "cancelled";
-  // "Choose your plan" — the organic iOS conversion surface AND how App
-  // Review finds the IAP (fresh review accounts sit on the free trial and
-  // never hit the Paywall). Hidden for covered/paying/Android users.
+  const appleBilled  = subscription?.billingProvider === "apple"  && subscription.status !== "cancelled";
+  const googleBilled = subscription?.billingProvider === "google" && subscription.status !== "cancelled";
+  // Deep link into Play's subscription center for OUR product (policy-required
+  // in-app cancel path). Product id follows the tier (base/plus).
+  const playManageUrl = `https://play.google.com/store/account/subscriptions?sku=${planTier === "plus" ? "plus" : "base"}&package=com.makeitcompound.app`;
+  // "Choose your plan" — the organic conversion surface AND how store review
+  // finds the IAP (fresh review accounts sit on the free trial and never hit
+  // the Paywall). Hidden for covered/paying users.
   const showPlans = canPurchaseSubscription({ subscription, sponsorship, householdCovered });
 
   const statusBadge = (status: string): "success" | "warning" | "danger" | "default" => {
@@ -94,12 +99,7 @@ export default function SubscriptionSettingsScreen() {
               No subscription on file.
             </Text>
           )}
-          {Platform.OS === "android" ? (
-            <Text className="mt-4 font-sans text-sm text-muted-foreground">
-              Compound subscriptions can&apos;t be purchased or managed in the
-              app.
-            </Text>
-          ) : appleBilled ? (
+          {appleBilled ? (
             <>
               <Text className="mt-4 font-sans text-sm text-muted-foreground">
                 Your subscription is billed through the App Store. Change your
@@ -115,7 +115,29 @@ export default function SubscriptionSettingsScreen() {
                 </Button>
               </View>
             </>
-          ) : showPlans ? null : (
+          ) : googleBilled ? (
+            <>
+              <Text className="mt-4 font-sans text-sm text-muted-foreground">
+                Your subscription is billed through Google Play. Change your
+                plan, update your payment method, or cancel there — changes
+                show up here automatically.
+              </Text>
+              <View className="mt-3">
+                <Button
+                  variant="secondary"
+                  onPress={() => void Linking.openURL(playManageUrl)}
+                >
+                  Manage in Google Play
+                </Button>
+              </View>
+            </>
+          ) : showPlans ? null : Platform.OS === "android" ? (
+            // Web-billed (Paddle) on Android: read-only, NO website mention
+            // (Play anti-steering, G0) — never reintroduce a URL here.
+            <Text className="mt-4 font-sans text-sm text-muted-foreground">
+              Compound subscriptions can&apos;t be managed in the app.
+            </Text>
+          ) : (
             <>
               <Text className="mt-4 font-sans text-sm text-muted-foreground">
                 Your plan, payment method, and cancellation are managed on our

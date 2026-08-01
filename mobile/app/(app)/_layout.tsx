@@ -51,7 +51,7 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
   const signOut = useAuthStore((s) => s.signOut);
   // Same boot query the layout reads (cached) — provider/coverage decide the
   // purchase UI, and refetch flips the gate in place after a purchase.
-  const { subscription, sponsorship, householdCovered, refetch } = useCurrentUser();
+  const { subscription, sponsorship, householdCovered, planTier, refetch } = useCurrentUser();
 
   // no_subscription should be transient (boot starts the card-free trial
   // before computing the gate, 2026-07-07) — kept for the bootstrap-failure
@@ -61,38 +61,45 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
   const trialEnded = reason === "trial_expired" && !isCoach;
 
   const android = Platform.OS === "android";
-  // iOS consumers on the trial-ended / lapsed walls buy IN-APP (Phase 4 of
-  // docs/apple-iap-plan.md). past_due stays copy-only: the fix is the
-  // EXISTING sub's payment method, never a second purchase.
-  const applePastDue = reason === "past_due" && subscription?.billingProvider === "apple";
+  // Consumers on the trial-ended / lapsed walls buy IN-APP on both platforms
+  // (Phase 4 iOS, Part 2 G4 Android — docs/apple-iap-plan.md). past_due
+  // stays copy-only: the fix is the EXISTING sub's payment method, never a
+  // second purchase.
+  const applePastDue  = reason === "past_due" && subscription?.billingProvider === "apple";
+  const googlePastDue = reason === "past_due" && subscription?.billingProvider === "google";
+  const playManageUrl = `https://play.google.com/store/account/subscriptions?sku=${planTier === "plus" ? "plus" : "base"}&package=com.makeitcompound.app`;
   const showPicker =
     isIapAvailable &&
     !isCoach &&
     (trialEnded || (!needsTrial && reason !== "past_due")) &&
     canPurchaseSubscription({ subscription, sponsorship, householdCovered });
 
+  // Android fallback strings stay URL-FREE (Play anti-steering, G0) — never
+  // reintroduce a website mention into an Android-visible branch here.
   let body: string;
   if (needsTrial) {
     body = android
       ? "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once on the web, then come back here."
       : "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once at makeitcompound.com, then come back here.";
   } else if (trialEnded) {
-    body = android
-      ? "Everything you set up is saved and will be here whenever your subscription is active. Compound subscriptions can't be purchased in the app."
-      : showPicker
-        ? "Everything you set up is saved. Choose a plan below to pick up right where you left off."
+    body = showPicker
+      ? "Everything you set up is saved. Choose a plan below to pick up right where you left off."
+      : android
+        ? "Everything you set up is saved and will be here whenever your subscription is active."
         : "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here.";
   } else if (reason === "past_due") {
-    body = android
-      ? "Your last payment didn't go through. Once your payment method is updated, you'll pick up right where you left off — payment methods can't be updated in the app."
-      : applePastDue
-        ? "Your last payment didn't go through. Update your payment method in your App Store settings, then return here."
-        : "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here.";
+    body = applePastDue
+      ? "Your last payment didn't go through. Update your payment method in your App Store settings, then return here."
+      : googlePastDue
+        ? "Your last payment didn't go through. Update your payment method in Google Play, then return here."
+        : android
+          ? "Your last payment didn't go through. Once your payment method is updated, you'll pick up right where you left off — payment methods can't be updated in the app."
+          : "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here.";
   } else {
-    body = android
-      ? "An active subscription is required to use Compound. Subscriptions can't be purchased or managed in the app."
-      : showPicker
-        ? "An active subscription is required to use Compound. Choose a plan below to continue."
+    body = showPicker
+      ? "An active subscription is required to use Compound. Choose a plan below to continue."
+      : android
+        ? "An active subscription is required to use Compound. Subscriptions can't be purchased or managed in the app."
         : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here.";
   }
 
@@ -121,6 +128,13 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
           <View className="mt-6">
             <Button onPress={() => void Linking.openURL("https://apps.apple.com/account/subscriptions")}>
               Manage in App Store
+            </Button>
+          </View>
+        )}
+        {googlePastDue && (
+          <View className="mt-6">
+            <Button onPress={() => void Linking.openURL(playManageUrl)}>
+              Manage in Google Play
             </Button>
           </View>
         )}

@@ -374,7 +374,11 @@ runs off the request path so user requests never block.
   NOT Plaid's per-account charge on already-initialized Items — this sweep
   lists non-Plus users with leftover `account_holdings.source='plaid'` or
   `recurring_streams` rows (via `allLedgerShards`) for the admin to resolve
-  with Plaid support or a relink; monthly dedup),
+  with Plaid support or a relink; monthly dedup. **Residue guard 2026-08-01:**
+  users whose `plaid_items` are ALL `disconnected` are skipped — disconnect
+  runs `/item/remove` first, so nothing is billing and their leftover ledger
+  rows are pre-disconnect residue, the 2026-07-31 false positive;
+  `needs_reauth` still counts as live),
   `detectOrphanedPlaidItems` (files active Items whose owner's sub is
   cancelled/paused into `plaid_orphaned_items` — now RE-CHECKS `isEntitledToApp`
   (coach / household-owner / sponsored-seat coverage) before filing, 2026-07-08,

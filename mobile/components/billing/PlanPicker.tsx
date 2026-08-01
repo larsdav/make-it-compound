@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Button, Skeleton, useToast } from "@/components/ui";
@@ -14,21 +14,22 @@ import {
 } from "@/lib/iap";
 
 /**
- * StoreKit subscription picker — iOS ONLY (callers gate on
- * `isIapAvailable` + `canPurchaseSubscription`; Android keeps the
- * anti-steering copy until Play Billing lands).
+ * Store subscription picker — StoreKit on iOS, Play Billing on Android
+ * (callers gate on `isIapAvailable` + `canPurchaseSubscription`).
  *
- * App Review requirements carried here (3.1.1/3.1.2): store-localized
- * prices (never hardcoded dollars), a Restore Purchases affordance, the
- * auto-renewal disclosure, and Terms/Privacy links.
+ * Store-review requirements carried here (Apple 3.1.1/3.1.2; Play parity):
+ * store-localized prices (never hardcoded dollars), a Restore Purchases
+ * affordance, the auto-renewal disclosure, and Terms/Privacy links.
  *
  * Purchase analytics are deliberately NOT client-tracked — the server's
- * Apple sync emits subscription_started/cancelled (client events would
+ * store sync emits subscription_started/cancelled (client events would
  * double-count).
  */
 export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
   const { user } = useCurrentUser();
   const toast = useToast();
+  const android = Platform.OS === "android";
+  const storeName = android ? "Google Play" : "the App Store";
 
   const [options, setOptions] = useState<PlanOption[] | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -47,17 +48,21 @@ export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
 
   const busy = purchasingSku !== null || restoring;
 
-  const buy = async (sku: string) => {
+  const buy = async (option: PlanOption) => {
     if (!user?.id || busy) return;
-    setPurchasingSku(sku);
+    setPurchasingSku(option.sku + option.plan);
     try {
-      await purchaseSubscription(sku, user.id);
+      await purchaseSubscription(option.sku, user.id, option.offerToken);
       toast.show({ message: "You're all set — welcome to Compound!", variant: "success" });
       onPurchased();
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (code !== IAP_USER_CANCELLED) {
-        // `transaction_not_found` after retries = Apple-side propagation lag;
+      if (code === "purchase_pending") {
+        // Slow payment method (Android) — not a failure; access lands when
+        // Google confirms (RTDN → server sync).
+        toast.show({ message: messageForError(err), variant: "info" });
+      } else if (code !== IAP_USER_CANCELLED) {
+        // `transaction_not_found` after retries = store-side propagation lag;
         // the shared slug carries transactions-screen copy, so override here.
         const message =
           code === "transaction_not_found"
@@ -79,7 +84,12 @@ export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
         toast.show({ message: "Purchases restored.", variant: "success" });
         onPurchased();
       } else {
-        toast.show({ message: "No purchases to restore on this Apple ID.", variant: "info" });
+        toast.show({
+          message: android
+            ? "No purchases to restore on this Google account."
+            : "No purchases to restore on this Apple ID.",
+          variant: "info",
+        });
       }
     } catch (err) {
       toast.show({ message: messageForError(err), variant: "error" });
@@ -92,7 +102,7 @@ export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
     return (
       <View className="rounded-xl bg-surface p-4">
         <Text className="font-sans text-sm text-muted-foreground">
-          Plans couldn&apos;t be loaded from the App Store.
+          {`Plans couldn't be loaded from ${storeName}.`}
         </Text>
         <Button variant="secondary" onPress={load} style={{ marginTop: 12 }}>
           Try Again
@@ -141,8 +151,8 @@ export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
         </Text>
         <Text className="font-sans text-xs text-muted-foreground">{blurb}</Text>
         <Button
-          onPress={() => void buy(option.sku)}
-          loading={purchasingSku === option.sku}
+          onPress={() => void buy(option)}
+          loading={purchasingSku === option.sku + option.plan}
           disabled={busy}
         >
           {`Subscribe to ${title}`}
@@ -192,10 +202,11 @@ export function PlanPicker({ onPurchased }: { onPurchased: () => void }) {
         </Text>
       </Pressable>
 
-      {/* 3.1.2 disclosures */}
+      {/* Auto-renew disclosures (Apple 3.1.2; Play parity) */}
       <Text className="font-sans text-[11px] leading-4 text-center text-muted-foreground">
-        Subscriptions renew automatically until cancelled. Cancel anytime in your App Store
-        settings; payment is charged to your Apple Account.{" "}
+        {android
+          ? "Subscriptions renew automatically until cancelled. Cancel anytime in Google Play subscriptions; payment is charged to your Google account."
+          : "Subscriptions renew automatically until cancelled. Cancel anytime in your App Store settings; payment is charged to your Apple Account."}{" "}
         <Text
           style={{ color: colors.primary }}
           onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}

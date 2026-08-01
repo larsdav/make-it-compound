@@ -7,9 +7,10 @@
  * mobile PlanPicker requests exactly these SKUs from StoreKit. The two sides
  * MUST agree, which is why this lives in the shared package.
  *
- * Google Play Billing (Part 2) will extend this file with its
- * (productId, basePlanId) catalog — keep the Apple and Google maps separate;
- * classification keys differ per store.
+ * The Google Play catalog lives alongside the Apple one below — the maps
+ * stay separate because classification keys differ per store (Apple: flat
+ * product id; Google: `(productId, basePlanId)` pair). The server mirrors
+ * are lib/billing/apple/products.ts and lib/billing/google/products.ts.
  *
  * Price points mirror the web/Paddle prices EXACTLY (decision log #1 in
  * docs/apple-iap-plan.md): Base $9.99/mo · $99/yr, Plus $16.99/mo · $169/yr.
@@ -56,4 +57,41 @@ export function classifyAppleProduct(
 ): StoreProduct | null {
   if (!productId) return null;
   return APPLE_IAP_PRODUCTS[productId] ?? null;
+}
+
+/**
+ * Google Play subscription catalog. Play's product model is THREE-level
+ * (subscription product → base plans → offers), so the classification key is
+ * the `(productId, basePlanId)` PAIR — never a flat product id like Apple's.
+ * Two subscription products (`base`, `plus`), each carrying `monthly` +
+ * `annual` auto-renewing base plans at web-parity prices. Ids are lowercase,
+ * immutable, and never reusable once created in Play Console — the Console
+ * products MUST be created with exactly these ids.
+ */
+export const GOOGLE_PLAY_PRODUCTS: Readonly<Record<string, StoreProduct>> = {
+  "base:monthly": { plan: "monthly", tier: "base" },
+  "base:annual":  { plan: "annual",  tier: "base" },
+  "plus:monthly": { plan: "monthly", tier: "plus" },
+  "plus:annual":  { plan: "annual",  tier: "plus" },
+};
+
+/**
+ * The subscription PRODUCT ids the Android PlanPicker loads from Play
+ * Billing (each product's base plans/offers arrive on the product itself).
+ */
+export const GOOGLE_PLAY_SKUS: readonly string[] = Array.from(
+  new Set(Object.keys(GOOGLE_PLAY_PRODUCTS).map((key) => key.split(":")[0] ?? key)),
+);
+
+/**
+ * Classify a Play `(productId, basePlanId)` pair → plan/tier, or null when
+ * the pair is not ours. Same unclassified contract as Apple/Paddle: null is
+ * dropped + alerted, never guessed into a row.
+ */
+export function classifyGooglePlayProduct(
+  productId: string | null | undefined,
+  basePlanId: string | null | undefined,
+): StoreProduct | null {
+  if (!productId || !basePlanId) return null;
+  return GOOGLE_PLAY_PRODUCTS[`${productId}:${basePlanId}`] ?? null;
 }

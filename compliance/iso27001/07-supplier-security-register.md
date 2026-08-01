@@ -20,6 +20,8 @@ the public page
 | **Supabase** | Auth / identity | Email, auth identifiers, session metadata | Critical | SOC 2 Type II | Yes |
 | **Plaid** | Bank connectivity | Bank connections, balances, transactions | Critical | SOC 2 Type II, ISO 27001 | Yes (+ Plaid Developer Policy) |
 | **Paddle** | Merchant of Record, billing | Billing email, subscription metadata (card data at Paddle) | Critical | PCI-DSS Level 1, SOC 2 | Yes |
+| **Apple** | App Store billing (iOS IAP MoR — live 2026-08-01) | Store transaction/subscription metadata (payment instruments stay at Apple) | High | PCI-DSS (as MoR), ISO 27001 | Apple Developer Program License Agreement + Paid Applications Agreement |
+| **Google Play** | Play Store billing (Android IAP MoR — integration in tree, dark until console setup) | Store purchase-token/subscription metadata (payment instruments stay at Google) | High | PCI-DSS (as MoR), ISO 27001, SOC 2/3 (Google Cloud) | Google Play Developer Distribution Agreement |
 | **Resend** | Email delivery + audience | Recipient email, content, engagement events | High | SOC 2 | Yes |
 | **Sentry** | Error monitoring | Diagnostic events (may include user id, IP; scrubbed) | Medium | SOC 2 Type II, ISO 27001 | Yes |
 | **RentCast** | AVM (property valuation) | Property street address (opt-in only) | Low | (self-serve; posture reviewed) | Yes / ToS |

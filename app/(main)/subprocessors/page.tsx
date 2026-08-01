@@ -56,6 +56,20 @@ const subprocessors: Subprocessor[] = [
     location: "United Kingdom & United States",
   },
   {
+    name: "Apple Inc.",
+    href: "https://www.apple.com/legal/privacy/",
+    purpose: "Merchant of Record for subscriptions purchased in the iOS app (App Store in-app purchases).",
+    data: "Store transaction and subscription metadata. Payment details are handled by Apple and never touch our servers.",
+    location: "United States",
+  },
+  {
+    name: "Google LLC (Google Play)",
+    href: "https://policies.google.com/privacy",
+    purpose: "Merchant of Record for subscriptions purchased in the Android app (Google Play billing).",
+    data: "Store purchase-token and subscription metadata. Payment details are handled by Google and never touch our servers.",
+    location: "United States",
+  },
+  {
     name: "Resend (Plus Five Five, Inc.)",
     href: "https://resend.com/legal/privacy-policy",
     purpose: "Transactional email delivery (sign-in, billing, bank, and security notifications) plus opt-in newsletter / product-update email and subscriber-list management.",

@@ -228,6 +228,22 @@ const optionalSchema = z.object({
   APPLE_IAP_BUNDLE_ID:                z.string().optional(),
   APPLE_IAP_ENV:                      z.enum(["sandbox", "production"]).optional(),
 
+  // Google Play Billing — third billing provider, consumer tiers only
+  // (docs/apple-iap-plan.md Part 2). All optional: unset = feature dark
+  // (/api/webhooks/google-play 503s, /api/billing/google/verify returns
+  // `google_not_configured`). Main worker only.
+  //   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON  service-account key (raw or base64
+  //                                     JSON; needs androidpublisher access
+  //                                     granted in Play Console → API access)
+  //                                     — `wrangler secret put`
+  //   GOOGLE_PLAY_PACKAGE_NAME          defaults to com.makeitcompound.app
+  //   GOOGLE_PLAY_RTDN_AUDIENCE         expected OIDC `aud` on Pub/Sub push
+  //                                     deliveries (wrangler var; unset
+  //                                     disables the check)
+  GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:   z.string().optional(),
+  GOOGLE_PLAY_PACKAGE_NAME:           z.string().optional(),
+  GOOGLE_PLAY_RTDN_AUDIENCE:          z.string().optional(),
+
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404
   // (not 401/403) so probes can't even confirm the endpoint exists.

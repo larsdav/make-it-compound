@@ -27,12 +27,18 @@ jest.mock("@/lib/analytics/metric", () => ({
   writeMetric: jest.fn(),
 }));
 
+jest.mock("@/src/workers/cron/alert-email", () => ({
+  sendAdminAlert: jest.fn().mockResolvedValue(undefined),
+}));
+
 import {
   checkHouseholdMargin,
   checkAiUsage,
   checkCloudflareEmail,
   detectPlaidProductRatchet,
+  sendAlertEmail,
 } from "@/src/workers/cron/cost-alerts";
+import { sendAdminAlert } from "@/src/workers/cron/alert-email";
 import {
   isGrantingPlusTier,
   resolveNetRevenueBase,
@@ -418,8 +424,8 @@ describe("detectPlaidProductRatchet — non-Plus users still billing Investments
 
     env.DB_CORE._stmt.all.mockResolvedValue({
       results: [
-        { user_id: "base-user", status: "active", plan_tier: "base", owner_status: null, owner_plan_tier: null },
-        { user_id: "plus-user", status: "active", plan_tier: "plus", owner_status: null, owner_plan_tier: null },
+        { user_id: "base-user", status: "active", plan_tier: "base", owner_status: null, owner_plan_tier: null, has_live_item: 1 },
+        { user_id: "plus-user", status: "active", plan_tier: "plus", owner_status: null, owner_plan_tier: null, has_live_item: 1 },
       ],
       meta: {}, success: true,
     });
@@ -441,7 +447,7 @@ describe("detectPlaidProductRatchet — non-Plus users still billing Investments
 
     env.DB_CORE._stmt.all.mockResolvedValue({
       results: [
-        { user_id: "member-user", status: null, plan_tier: null, owner_status: "active", owner_plan_tier: "plus" },
+        { user_id: "member-user", status: null, plan_tier: null, owner_status: "active", owner_plan_tier: "plus", has_live_item: 1 },
       ],
       meta: {}, success: true,
     });
@@ -459,7 +465,7 @@ describe("detectPlaidProductRatchet — non-Plus users still billing Investments
       .mockResolvedValueOnce({ results: [{ user_id: "u1", n: 2 }], meta: {}, success: true }); // recurring
 
     env.DB_CORE._stmt.all.mockResolvedValue({
-      results: [{ user_id: "u1", status: "cancelled", plan_tier: "plus", owner_status: null, owner_plan_tier: null }],
+      results: [{ user_id: "u1", status: "cancelled", plan_tier: "plus", owner_status: null, owner_plan_tier: null, has_live_item: 1 }],
       meta: {}, success: true,
     });
 
@@ -470,6 +476,37 @@ describe("detectPlaidProductRatchet — non-Plus users still billing Investments
     expect(alerts[0].observed).toBe(1);
     expect(alerts[0].body).toContain("4 Plaid-synced holding row(s)");
     expect(alerts[0].body).toContain("2 recurring stream(s)");
+  });
+
+  it("skips a Base-tier user whose plaid_items are ALL disconnected — residual rows, not billing", async () => {
+    const env = createMockEnv();
+    env.DB_LEDGER._stmt.all
+      .mockResolvedValueOnce({ results: [], meta: {}, success: true }) // holdings
+      .mockResolvedValueOnce({
+        results: [
+          { user_id: "residue-user", n: 16 },
+          { user_id: "live-user",    n: 3 },
+        ],
+        meta: {}, success: true,
+      }); // recurring
+
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      results: [
+        // Cancelled Plus trial, every Item revoked via /item/remove → residue only.
+        { user_id: "residue-user", status: "cancelled", plan_tier: "plus", owner_status: null, owner_plan_tier: null, has_live_item: 0 },
+        // Same tier state but still holds a live Item → genuinely at risk of billing.
+        { user_id: "live-user",    status: "cancelled", plan_tier: "plus", owner_status: null, owner_plan_tier: null, has_live_item: 1 },
+      ],
+      meta: {}, success: true,
+    });
+
+    const alerts: any[] = [];
+    await detectPlaidProductRatchet(env as any, alerts);
+
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].observed).toBe(1);
+    expect(alerts[0].body).toContain("live-user");
+    expect(alerts[0].body).not.toContain("residue-user");
   });
 
   it("no-ops (and never queries DB_CORE) when neither table has any rows", async () => {
@@ -483,6 +520,29 @@ describe("detectPlaidProductRatchet — non-Plus users still billing Investments
 
     expect(alerts).toHaveLength(0);
     expect(env.DB_CORE._stmt.all).not.toHaveBeenCalled();
+  });
+});
+
+// ── sendAlertEmail — non-prod suppression (2026-08-01) ───────────────────────
+// Dev cost numbers are sandbox noise, not spend, so the deployed dev worker
+// must not email them. Standard outbound-guard semantics: ENVIRONMENT set and
+// ≠ production suppresses; prod always sends; jest/local (unset) unaffected.
+
+describe("sendAlertEmail — non-prod suppression", () => {
+  const alert = { metric: "m", threshold: 1, observed: 2, subject: "s", body: "<p>b</p>" };
+
+  it("suppresses the email on a deployed non-prod worker (ENVIRONMENT=development)", async () => {
+    const env = createMockEnv();
+    (env as any).ENVIRONMENT = "development";
+    await sendAlertEmail(env as any, alert as any);
+    expect(sendAdminAlert).not.toHaveBeenCalled();
+  });
+
+  it("sends on prod (ENVIRONMENT=production)", async () => {
+    const env = createMockEnv();
+    (env as any).ENVIRONMENT = "production";
+    await sendAlertEmail(env as any, alert as any);
+    expect(sendAdminAlert).toHaveBeenCalledTimes(1);
   });
 });
 

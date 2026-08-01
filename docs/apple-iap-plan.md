@@ -1,12 +1,16 @@
 # Store Billing — Apple IAP (StoreKit 2) + Google Play Billing — Implementation Plan
 
-**Status: PLANNED — Phase 0 in progress.** Drafted 2026-07-22 in response to the
-App Store rejection of build 66 under Guideline 3.1.1 (paid digital subscription
-accessible in-app but not purchasable via IAP). **2026-07-22: Paid Applications
-Agreement SIGNED; banking + tax forms still pending.** Part 1 is the Apple plan
-(the fire); Part 2 is the Google Play Billing plan (same architecture, runs
-after Apple ships). Update this doc as phases land, and fold the final behavior
-into
+**Status: Part 1 (Apple) SHIPPED — build 68 approved + released 2026-08-01**
+(after a 3.1.2 metadata-only round-trip: the Terms-of-Use link had to be added
+to the App Description; the binary was already compliant). Production App
+Store Server API auth + the webhook round-trip were live-verified the same
+day (the pre-release 401 resolved itself on release), and the first
+production Apple rows are renewing cleanly. **Part 2 (Google): G3 server +
+G4 Android purchase UI landed in tree 2026-08-01** — feature-dark until
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is set; remaining are the founder console
+steps (G1/G2) and the license-tester matrix (G5). Originally drafted
+2026-07-22 in response to the build-66 rejection under Guideline 3.1.1.
+Update this doc as phases land, and fold the final behavior into
 [specs/subscriptions-and-billing.md](../specs/subscriptions-and-billing.md) +
 [specs/mobile-and-api.md](../specs/mobile-and-api.md) as each phase ships (docs
 never lag code).
@@ -485,10 +489,12 @@ Plus $14.44/mo, Base $84.15/yr, Plus $143.65/yr.
    `acknowledgementState` as a first-class field. Missing this = every purchase
    silently refunds itself on day 3. The single most important line of Part 2.
 2. **Product model is 3-level:** subscription → base plans → offers. We create
-   TWO subscriptions (`compound.base`, `compound.plus`), each with base plans
-   `monthly` + `annual` at web-parity prices. Classification key is
-   `(productId, basePlanId)`, not a flat product id — `packages/shared/iap.ts`
-   grows a Play-shaped entry alongside the Apple SKUs.
+   TWO subscriptions (**final ids `base` and `plus`** — decided 2026-08-01,
+   superseding this doc's earlier `compound.*` draft ids; Play Console must
+   use exactly these), each with base plans `monthly` + `annual` at
+   web-parity prices. Classification key is `(productId, basePlanId)`, not a
+   flat product id — `packages/shared/iap.ts` carries the Play catalog
+   alongside the Apple SKUs (mirror: `lib/billing/google/products.ts`).
 3. **Webhook transport is Cloud Pub/Sub, not a direct POST.** Play publishes
    RTDN events to a GCP Pub/Sub topic; a *push subscription* delivers them to
    `https://makeitcompound.com/api/webhooks/google-play` as JSON with a base64
@@ -532,21 +538,39 @@ Plus $14.44/mo, Base $84.15/yr, Plus $143.65/yr.
   the next Android build (superseded by real purchase UI in G4). Enforce in
   review: no URL/website mention may enter an Android-visible purchase-context
   string.
-- **G1 — founder paperwork:** Google Payments merchant profile in Play Console
-  (bank + tax — the Play-side twin of what's being done in ASC now); a GCP
-  project with a Pub/Sub topic; a service account linked under Play Console →
-  API access with *View financial data* + *Manage orders* permissions (may be
-  the same GCP project as FCM's `make-it-compound`).
-- **G2 — Play Console products:** the two subscriptions + base plans, prices,
-  RTDN topic wired, grace/hold left at defaults, pause feature OFF.
-- **G3 — server (~2–3 days):** `lib/billing/google/` module, webhook route,
-  `POST /api/billing/google/verify`, acknowledge handling, env vars
-  (`GOOGLE_PLAY_PACKAGE_NAME=com.makeitcompound.app` var,
-  `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret — main worker only, optional/dark
-  like `APPLE_IAP_*`), tests mirroring the Apple suite + an
-  acknowledgement-always-happens tripwire.
-- **G4 — mobile (~1 day):** Android purchase path through the shared PlanPicker
-  (offerToken plumbing), G0 copy replaced by real purchase UI.
+- **G1 — founder paperwork (IN PROGRESS 2026-08-01):** Google Payments
+  merchant profile in Play Console (bank + tax); a GCP project with a Pub/Sub
+  topic (grant `google-play-developer-notifications@system.gserviceaccount.com`
+  Publisher on it, paste the topic into Monetization setup); a service
+  account linked under Play Console → API access with *View financial data* +
+  *Manage orders* permissions (may be the same GCP project as FCM's
+  `make-it-compound`) → `wrangler secret put GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+  The billing-permission gate on Monetize → Subscriptions was unlocked
+  2026-08-01 by uploading the locally-built versionCode-68 AAB
+  (`~/builds/compound-android-68.aab`) to Internal testing.
+- **G2 — Play Console products:** the two subscriptions (`base`, `plus`) +
+  base plans (`monthly`, `annual`), web-parity prices, RTDN topic wired,
+  grace/hold left at defaults, Resubscribe ON, pause feature OFF, no offers
+  (a Play free trial would double-stack the local card-free trial), no tags.
+- **G3 — server: ✅ DONE 2026-08-01.** `lib/billing/google/` module
+  (products/service-account/play-api/sync), `/api/webhooks/google-play`
+  (Pub/Sub envelope + OIDC verify + status-aware dedup;
+  ack-failure → failed event so redelivery retries the acknowledge),
+  `POST /api/billing/google/verify`, acknowledge handling, env vars, the
+  Apple sync's conflict guard widened to refuse live Google rows, web
+  billing-settings Google card + neutral store-billed copy. Tests mirror the
+  Apple suite incl. the acknowledgement tripwire (jest 134 across the
+  billing suites). `/api/webhooks/google-play` added to the Cloudflare
+  "Webhook Fix" WAF skip rule the same day.
+- **G4 — mobile: ✅ DONE 2026-08-01.** Android purchase path through the
+  shared PlanPicker (offerToken plumbing via `subscriptionOffers`,
+  `obfuscatedAccountId` = user id, unified `purchase.purchaseToken` → verify),
+  G0 copy replaced by real purchase UI on the Paywall + subscription
+  settings, policy-mandatory "Manage in Google Play" affordance
+  (settings + past_due Paywall), PlusUpsell "View plans →" enabled on
+  Android. Paddle-billed rows on Android KEEP the URL-free read-only copy.
+  Pure JS — ships to installed build-68 Androids via EAS Update (expo-iap's
+  native module + BILLING permission are already in the build-68 AAB).
 - **G5 — verification (~1 day):** license-tester matrix per the Phase 7 shape
   (purchase ×4, renewal, cancel, decline→ON_HOLD, restore, crossgrade, web
   `store_billed` guard).

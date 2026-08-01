@@ -184,12 +184,13 @@ export async function syncAppleSubscription(
   }
 
   // ── Provider-conflict guard (single-writer-per-provider) ────────────────
-  // A LIVE, ref-carrying Paddle row is owned by the Paddle webhook — never
-  // clobber it (the mobile purchase UI hides itself from covered users, so
-  // reaching here is an anomaly worth a human). The bootstrap card-free
-  // trial row (provider 'paddle' by column default, refs NULL) and any
-  // lapsed/cancelled row are takeover-able — that's the normal first-purchase
-  // and win-back path.
+  // A LIVE, ref-carrying row of ANOTHER provider (a real Paddle sub, a live
+  // Google Play sub) is owned by that provider's writer — never clobber it
+  // (the mobile purchase UI hides itself from covered users, so reaching
+  // here is an anomaly worth a human). The bootstrap card-free trial row
+  // (provider 'paddle' by column default, refs NULL) and any lapsed/
+  // cancelled row are takeover-able — that's the normal first-purchase and
+  // win-back path.
   const existing = await env.DB_CORE
     .prepare(
       "SELECT user_id, billing_provider, billing_subscription_ref, status, plan FROM subscriptions WHERE user_id = ? LIMIT 1",
@@ -199,14 +200,15 @@ export async function syncAppleSubscription(
 
   if (
     existing &&
-    existing.billing_provider === "paddle" &&
+    existing.billing_provider !== "apple" &&
     existing.billing_subscription_ref !== null &&
     LIVE_STATUSES.has(existing.status)
   ) {
     log.error("apple_provider_conflict", {
       userId,
       originalTransactionId: state.originalTransactionId,
-      paddleStatus:          existing.status,
+      otherProvider:         existing.billing_provider,
+      otherStatus:           existing.status,
       fingerprint: ["billing", "apple_provider_conflict"],
     });
     return { outcome: "provider_conflict", userId };

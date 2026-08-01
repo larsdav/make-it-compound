@@ -98,5 +98,5 @@ export const BILLING_ERRORS = {
     "We couldn't start the checkout. Nothing was charged — try again in a moment.",
   // Stable code `store_billed` (0149) — the sub is billed by an app store.
   storeBilled:
-    "Your subscription is billed through the app store on your phone, so it can't be changed here. Manage it in the App Store on your iPhone.",
+    "Your subscription is billed through the app store on your phone, so it can't be changed here. Manage it in the App Store on iPhone or Google Play on Android.",
 } as const;

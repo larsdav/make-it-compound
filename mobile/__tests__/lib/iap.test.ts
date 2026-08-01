@@ -1,8 +1,10 @@
 /**
- * lib/iap — the purchase-surface visibility rule. This is the contract that
- * keeps IAP hidden from anyone who must never see it: Android builds (Play
- * anti-steering until Play Billing ships), covered users (sponsor/household —
- * double-billing risk), and live paying subscribers on any provider.
+ * lib/iap — the purchase-surface visibility rule + the Android plan-option
+ * plumbing. The visibility contract keeps IAP hidden from anyone who must
+ * never see it: covered users (sponsor/household — double-billing risk) and
+ * live paying subscribers on any provider. Since Part 2 G4, BOTH store
+ * platforms are purchasable; Android options must carry the Play base-plan
+ * offer token or the purchase call can't be built.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -81,12 +83,49 @@ describe("canPurchaseSubscription (iOS)", () => {
 });
 
 describe("canPurchaseSubscription (Android)", () => {
-  it("is ALWAYS hidden on Android until Play Billing ships (anti-steering)", async () => {
+  it("is available on Android (Play Billing, Part 2 G4) with the same coverage rules", async () => {
     vi.resetModules();
     vi.doMock("react-native", () => ({ Platform: { OS: "android" } }));
     const mod = await import("../../lib/iap");
-    expect(mod.isIapAvailable).toBe(false);
-    expect(mod.canPurchaseSubscription({ subscription: null })).toBe(false);
+    expect(mod.isIapAvailable).toBe(true);
+    expect(mod.canPurchaseSubscription({ subscription: null })).toBe(true);
+    expect(mod.canPurchaseSubscription({ subscription: null, householdCovered: true })).toBe(false);
+    expect(
+      mod.canPurchaseSubscription({ subscription: sub({ billingProvider: "google", status: "active" }) }),
+    ).toBe(false);
+    vi.doUnmock("react-native");
+  });
+});
+
+describe("loadPlanOptions (Android)", () => {
+  it("classifies (productId, basePlanId) offers and carries the offer token", async () => {
+    vi.resetModules();
+    vi.doMock("react-native", () => ({ Platform: { OS: "android" } }));
+    const iap = await import("expo-iap");
+    vi.mocked(iap.fetchProducts).mockResolvedValue([
+      {
+        id: "base",
+        subscriptionOffers: [
+          { basePlanIdAndroid: "monthly", offerTokenAndroid: "tok-bm", displayPrice: "$9.99" },
+          { basePlanIdAndroid: "annual",  offerTokenAndroid: "tok-ba", displayPrice: "$99.00" },
+        ],
+      },
+      {
+        id: "plus",
+        subscriptionOffers: [
+          { basePlanIdAndroid: "monthly", offerTokenAndroid: "tok-pm", displayPrice: "$16.99" },
+          // Unknown base plan → dropped, never guessed.
+          { basePlanIdAndroid: "weekly", offerTokenAndroid: "tok-x", displayPrice: "$1.00" },
+        ],
+      },
+    ] as never);
+    const mod = await import("../../lib/iap");
+    const options = await mod.loadPlanOptions();
+    expect(options).toEqual([
+      { sku: "base", plan: "monthly", tier: "base", displayPrice: "$9.99",  offerToken: "tok-bm" },
+      { sku: "base", plan: "annual",  tier: "base", displayPrice: "$99.00", offerToken: "tok-ba" },
+      { sku: "plus", plan: "monthly", tier: "plus", displayPrice: "$16.99", offerToken: "tok-pm" },
+    ]);
     vi.doUnmock("react-native");
   });
 });

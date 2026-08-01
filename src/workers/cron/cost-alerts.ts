@@ -51,6 +51,7 @@
 
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { sendAdminAlert } from "./alert-email";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { resendPlanLimit } from "@/lib/email/plan-limit";
@@ -833,12 +834,21 @@ interface RatchetCandidate {
  * product at Plaid, which keeps billing per-account regardless. This sweep
  * finds non-Plus users who still have (a) Plaid-sourced investment holdings
  * (account_holdings.source = 'plaid') or (b) any recurring_streams rows — both
- * compound-ledger tables, whose mere presence is evidence the product is
+ * compound-ledger tables, whose presence is evidence the product is
  * still live on Plaid's side — and emails the admin a list so they can ask
  * Plaid support to detach the product, or have the user disconnect/relink the
  * Item. Detect-only, like detectOrphanedPlaidItems / the household-duplicate
  * detector above: picking the wrong Item to revoke is worse than a manual
  * review.
+ *
+ * Residue guard (2026-08-01): the rows only prove billing while the user
+ * still HAS an Item at Plaid. Disconnect calls /item/remove BEFORE flipping
+ * plaid_items to 'disconnected', so a user whose Items are ALL disconnected
+ * is not billing — their leftover ledger rows are pre-disconnect residue
+ * (the 2026-07-31 false positive: two cancelled Plus-trial users, all Items
+ * revoked, flagged daily on residual streams). Such users are skipped.
+ * 'needs_reauth' still counts as live: the Item exists at Plaid and bills
+ * until revoked.
  *
  * Iterates allLedgerShards(env) (lib/db/ledger.ts) rather than reading
  * env.DB_LEDGER directly — this is cross-user maintenance, exactly the case
@@ -897,7 +907,10 @@ export async function detectPlaidProductRatchet(env: CostAlertEnv, alerts: Alert
       .prepare(
         `SELECT p.id AS user_id,
                 s.status AS status, s.plan_tier AS plan_tier,
-                os.status AS owner_status, os.plan_tier AS owner_plan_tier
+                os.status AS owner_status, os.plan_tier AS owner_plan_tier,
+                EXISTS (SELECT 1 FROM plaid_items pi
+                        WHERE pi.user_id = p.id AND pi.status != 'disconnected')
+                  AS has_live_item
          FROM profiles p
          LEFT JOIN subscriptions s  ON s.user_id = p.id
          LEFT JOIN households h     ON h.id = p.household_id
@@ -908,9 +921,16 @@ export async function detectPlaidProductRatchet(env: CostAlertEnv, alerts: Alert
       .all<{
         user_id: string; status: string | null; plan_tier: string | null;
         owner_status: string | null; owner_plan_tier: string | null;
+        has_live_item: number;
       }>();
 
     for (const row of results ?? []) {
+      // All Items disconnected → /item/remove already ran → not billing;
+      // the ledger rows are residue (see the residue guard note above). A
+      // user with one live Item plus residue from an old one is still
+      // flagged — streams can't be attributed per-Item without an
+      // account→item map, and over-flagging is the safe side here.
+      if (!row.has_live_item) continue;
       const isPlus =
         isGrantingPlusTier({ status: row.status, plan_tier: row.plan_tier }) ||
         isGrantingPlusTier({ status: row.owner_status, plan_tier: row.owner_plan_tier });
@@ -1366,7 +1386,18 @@ async function recordAlertFired(
     .run();
 }
 
-async function sendAlertEmail(env: CostAlertEnv, alert: Alert): Promise<void> {
+// Exported for direct unit testing (same rationale as checkHouseholdMargin).
+export async function sendAlertEmail(env: CostAlertEnv, alert: Alert): Promise<void> {
+  // Cost alerts are prod-only signals — the dev worker runs against sandbox
+  // Plaid and dev-shaped data, so its numbers are noise, not spend
+  // (2026-08-01). This narrows the admin-alert exemption from the dev
+  // outbound guard: standard suppression incl. the ALLOW_DEV_OUTBOUND
+  // escape hatch, while heartbeat/daily/audit-integrity admin mail stays
+  // exempt. History + metrics still record so dedup behaves identically.
+  if (suppressOutboundMessaging(env.ENVIRONMENT)) {
+    log.info("cost_alert_email_suppressed_non_prod", { metric: alert.metric });
+    return;
+  }
   await sendAdminAlert(
     env,
     "cost-alert",
