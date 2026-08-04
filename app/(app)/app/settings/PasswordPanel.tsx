@@ -20,6 +20,8 @@ import { passwordMeetsPolicy } from "@/lib/auth/password-policy";
 import { setPasswordAction } from "./password-actions";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 export default function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
   const router = useRouter();
@@ -41,10 +43,18 @@ export default function PasswordPanel({ hasPassword }: { hasPassword: boolean })
       return;
     }
     startTransition(async () => {
-      const res = await setPasswordAction({
-        password,
-        ...(hasPassword ? { currentPassword } : {}),
-      });
+      let res: Awaited<ReturnType<typeof setPasswordAction>>;
+      try {
+        res = await setPasswordAction({
+          password,
+          ...(hasPassword ? { currentPassword } : {}),
+        });
+      } catch (err) {
+        // Never log the error object here — the payload holds the password.
+        logClientError("settings.set_password_failed", err, { module: "app.password-panel" });
+        toastActionError(err, "Couldn't save your password. Check your connection and try again.");
+        return;
+      }
       if (!res.ok) {
         if (res.stepUpUrl) {
           router.push(res.stepUpUrl);

@@ -7,6 +7,7 @@ import { coverFromCategory } from "@/app/(app)/actions";
 import { logClientError } from "@/lib/log-client";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 interface BudgetRow {
   id:           string;
@@ -81,7 +82,7 @@ export default function CoverFromCategoryModal({
       // so the button isn't stuck on "Moving…".
       logClientError("budget.cover_failed", e, { module: "budget.cover" });
       setSaving(false);
-      toast.error("Couldn't reach the server. Check your connection and try again.");
+      toastActionError(e, "Couldn't reach the server. Check your connection and try again.");
       return;
     }
     setSaving(false);

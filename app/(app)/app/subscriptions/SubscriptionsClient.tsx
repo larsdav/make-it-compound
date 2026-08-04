@@ -9,6 +9,7 @@ import { subscriptionAlertHintKey, type SubscriptionAlert } from "@/lib/hints";
 import Select from "@/components/ui/Select";
 import Card from "@/components/ui/Card";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 interface PriceChange {
   prevCents:   number;
@@ -287,9 +288,11 @@ export default function SubscriptionsClient({
     startTransition(async () => {
       try {
         await dismissHint(subscriptionAlertHintKey(ALERT_HINT_SLUG[key], alertMonth));
-      } catch {
+      } catch (err) {
         setLocallyDismissed((prev) => prev.filter((k) => k !== key));
-        toast.error("Couldn't save the dismissal. Please try again.");
+        // A stale tab (deploy since page load) gets the reload prompt instead
+        // of "try again", which could never work — see lib/errors/stale-deployment.
+        toastActionError(err, "Couldn't save the dismissal. Please try again.");
       }
     });
   }
@@ -339,8 +342,8 @@ export default function SubscriptionsClient({
         }
         toast.success(successMsg);
         router.refresh();
-      } catch {
-        toast.error("Couldn't reach the server. Please try again.");
+      } catch (err) {
+        toastActionError(err, "Couldn't reach the server. Please try again.");
       } finally {
         setBusyMerchant(null);
       }

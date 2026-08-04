@@ -9,6 +9,8 @@ import {
 import type { MerchantAutomapListEntry } from "@/lib/budget-methods/merchant-automap";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Manage which merchants are never auto-categorized — "everything stores"
@@ -36,12 +38,20 @@ export default function MerchantAutomapManager({
   function toggle(entry: MerchantAutomapListEntry) {
     setPendingKey(entry.merchantNormalized);
     startTransition(async () => {
-      const result = await setMerchantAutomapAction({
-        merchant: entry.merchantLabel,
-        abstain:  !entry.abstain,
-      });
-      applyResult(result);
-      setPendingKey(null);
+      try {
+        const result = await setMerchantAutomapAction({
+          merchant: entry.merchantLabel,
+          abstain:  !entry.abstain,
+        });
+        applyResult(result);
+      } catch (err) {
+        // The list is only replaced from a successful result, so the row keeps
+        // showing its real state — nothing to roll back.
+        logClientError("settings.merchant_automap_toggle_failed", err, { module: "app.merchant-automap" });
+        toastActionError(err, "Couldn't update that merchant. Check your connection and try again.");
+      } finally {
+        setPendingKey(null);
+      }
     });
   }
 
@@ -50,10 +60,16 @@ export default function MerchantAutomapManager({
     if (!merchant) return;
     setPendingKey("__add__");
     startTransition(async () => {
-      const result = await setMerchantAutomapAction({ merchant, abstain: true });
-      applyResult(result);
-      setNewMerchant("");
-      setPendingKey(null);
+      try {
+        const result = await setMerchantAutomapAction({ merchant, abstain: true });
+        applyResult(result);
+        setNewMerchant("");   // cleared only on success, so a failed add keeps the typed name
+      } catch (err) {
+        logClientError("settings.merchant_automap_add_failed", err, { module: "app.merchant-automap" });
+        toastActionError(err, "Couldn't add that merchant. Check your connection and try again — the name you typed is still here.");
+      } finally {
+        setPendingKey(null);
+      }
     });
   }
 

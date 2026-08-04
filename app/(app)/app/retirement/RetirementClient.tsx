@@ -11,6 +11,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import StatGrid from "@/components/ui/StatGrid";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -249,8 +250,8 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
         const res = await deleteHolding(holding.id);
         if (res?.error) toast.error(res.error);
         else toast.success("Holding removed");
-      } catch {
-        toast.error("Couldn't reach the server. Please try again.");
+      } catch (err) {
+        toastActionError(err, "Couldn't reach the server. Please try again.");
       }
     });
   }

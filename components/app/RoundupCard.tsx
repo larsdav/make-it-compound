@@ -7,6 +7,8 @@ import { applyRoundupToGoal } from "@/app/(app)/actions";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface GoalOption {
   id:   string;
@@ -89,19 +91,26 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
       return;
     }
     startTransition(async () => {
-      const res = await applyRoundupToGoal({ goal_id: goalId, amount_cents: weeklyRoundupCents });
-      if (res?.error) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await applyRoundupToGoal({ goal_id: goalId, amount_cents: weeklyRoundupCents });
+        if (res?.error) {
+          toast.error(res.error);
+          return;
+        }
+        setApplied(true);
+        const goalName = goals.find((g) => g.id === goalId)?.name ?? "your goal";
+        toast.success(
+          res.completed
+            ? `🎉 ${goalName} is complete!`
+            : `Added ${fmt(weeklyRoundupCents)} to ${goalName}`,
+        );
+        router.refresh();
+      } catch (err) {
+        // `applied` is only set on success, so the card stays actionable —
+        // money must never look moved when the transfer didn't record.
+        logClientError("roundup.apply_failed", err, { module: "app.roundup" });
+        toastActionError(err, "Couldn't apply the round-up. Check your connection and try again — nothing was moved.");
       }
-      setApplied(true);
-      const goalName = goals.find((g) => g.id === goalId)?.name ?? "your goal";
-      toast.success(
-        res.completed
-          ? `🎉 ${goalName} is complete!`
-          : `Added ${fmt(weeklyRoundupCents)} to ${goalName}`,
-      );
-      router.refresh();
     });
   }
 

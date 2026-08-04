@@ -16,6 +16,8 @@ import { subscribeToNewsletter } from "@/lib/marketing/audience";
 import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { HDYHAU_COOKIE, HDYHAU_COOKIE_MAX_AGE_S, isHdyhauValue } from "@/lib/attribution";
 import { logger } from "@/lib/log";
+import { parseRetryAfterSeconds, isSupabaseRateLimitError } from "@/lib/auth/rate-limit";
+import { authRateLimitMessage } from "@/lib/errors/messages";
 
 const log = logger.child({ module: "auth.sign-in.actions" });
 
@@ -102,11 +104,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   if (error) {
     const status = (error as { status?: number }).status ?? null;
     const code   = (error as { code?: string }).code ?? null;
-    const isRateLimit =
-      status === 429 ||
-      code === "over_email_send_rate_limit" ||
-      code === "over_request_rate_limit" ||
-      /for security purposes/i.test(error.message ?? "");
+    const isRateLimit = isSupabaseRateLimitError(error);
 
     // Rate limits are routine (a retry, or a burst of legitimate signups) —
     // log.warn keeps them out of Sentry Issues. Anything unclassified stays
@@ -120,14 +118,10 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     });
 
     if (isRateLimit) {
-      const secMatch = error.message?.match(/(\d+)\s*seconds?/i);
-      const minMatch = error.message?.match(/(\d+)\s*minutes?/i);
-      const retryAfterSec =
-        secMatch ? parseInt(secMatch[1]!, 10)
-        : minMatch ? parseInt(minMatch[1]!, 10) * 60
-        : null;
+      const retryAfterSec = parseRetryAfterSeconds(error.message);
       return {
-        error: error.message ?? "Too many requests. Please try again in a moment.",
+        // Our copy, Supabase's precision — never their raw string.
+        error: authRateLimitMessage(retryAfterSec),
         code:  "rate_limited",
         retryAfterSec: retryAfterSec ?? undefined,
       };
@@ -230,11 +224,7 @@ export async function signupWithPassword(input: {
   if (error) {
     const status = (error as { status?: number }).status ?? null;
     const code   = (error as { code?: string }).code ?? null;
-    const isRateLimit =
-      status === 429 ||
-      code === "over_email_send_rate_limit" ||
-      code === "over_request_rate_limit" ||
-      /for security purposes/i.test(error.message ?? "");
+    const isRateLimit = isSupabaseRateLimitError(error);
     // "Already registered" is Supabase's obfuscated-success case (masked to
     // an empty success response below, anti-enumeration) — routine, not a bug.
     const isDuplicateEmail = /already (registered|exists)/i.test(error.message ?? "");
@@ -246,14 +236,10 @@ export async function signupWithPassword(input: {
     logAt("signup_password_rejected", { message: error.message, status, code, isRateLimit, isDuplicateEmail });
 
     if (isRateLimit) {
-      const secMatch = error.message?.match(/(\d+)\s*seconds?/i);
-      const minMatch = error.message?.match(/(\d+)\s*minutes?/i);
-      const retryAfterSec =
-        secMatch ? parseInt(secMatch[1]!, 10)
-        : minMatch ? parseInt(minMatch[1]!, 10) * 60
-        : null;
+      const retryAfterSec = parseRetryAfterSeconds(error.message);
       return {
-        error: error.message ?? "Too many requests. Please try again in a moment.",
+        // Our copy, Supabase's precision — never their raw string.
+        error: authRateLimitMessage(retryAfterSec),
         code:  "rate_limited",
         retryAfterSec: retryAfterSec ?? undefined,
       };
@@ -362,11 +348,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       msg.includes("signups not allowed") ||
       code === "otp_disabled";
 
-    const isRateLimit =
-      status === 429 ||
-      code === "over_email_send_rate_limit" ||
-      code === "over_request_rate_limit" ||
-      /for security purposes/i.test(error.message ?? "");
+    const isRateLimit = isSupabaseRateLimitError(error);
 
     // Missing-user (anti-enumeration) + rate limits are routine — log.warn
     // keeps them out of Sentry Issues, consistent with the other two
@@ -393,14 +375,10 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       // Pull "X seconds" / "X minutes" out of the Supabase message so
       // the UI can show a precise countdown. Fall back to the raw text
       // if we can't parse a number.
-      const secMatch  = error.message?.match(/(\d+)\s*seconds?/i);
-      const minMatch  = error.message?.match(/(\d+)\s*minutes?/i);
-      const retryAfterSec =
-        secMatch ? parseInt(secMatch[1]!, 10)
-        : minMatch ? parseInt(minMatch[1]!, 10) * 60
-        : null;
+      const retryAfterSec = parseRetryAfterSeconds(error.message);
       return {
-        error: error.message ?? "Too many requests. Please try again in a moment.",
+        // Our copy, Supabase's precision — never their raw string.
+        error: authRateLimitMessage(retryAfterSec),
         code:  "rate_limited",
         retryAfterSec: retryAfterSec ?? undefined,
       };

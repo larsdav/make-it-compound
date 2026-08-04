@@ -352,6 +352,21 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 5. **There is NO "forgot password" email flow by design** — recovery is
    "sign in with a magic link, then set a new password in settings". Don't
    add a reset-token flow without revisiting the phishing surface.
+5b. **Supabase rate-limit copy is ours, never theirs (2026-08-04).** A
+   throttled send is classified by `isSupabaseRateLimitError` (429, the
+   `over_email_send_rate_limit` / `over_request_rate_limit` codes, or a
+   "For security purposes…" message) and rendered via
+   `authRateLimitMessage(parseRetryAfterSeconds(msg))` —
+   [lib/auth/rate-limit.ts](../lib/auth/rate-limit.ts) +
+   [lib/errors/messages.ts](../lib/errors/messages.ts). Returning
+   `error.message` is a review defect: it puts Supabase's voice (or the bare
+   "email rate limit exceeded", which states no remedy and reveals the cap is
+   on our mail sending) in front of the user. The `retryAfterSec` field stays
+   on the result for callers that want to drive a countdown; the message now
+   carries the wait either way. Applies to all four send paths —
+   signup magic link, signup-with-password, sign-in magic link, and invite
+   accept. Guard: `__tests__/lib/auth/rate-limit.test.ts` +
+   the server-action half of `__tests__/lib/errors/no-raw-error-copy.test.ts`.
 6. Mobile mirrors with `supabase.auth.signInWithPassword` on the login
    screen (no Turnstile on mobile, per the captcha architecture).
 

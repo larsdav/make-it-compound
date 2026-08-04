@@ -27,6 +27,12 @@ export const GENERIC_ERRORS = {
   network:         "Network error. Please check your connection and try again.",
   /** Client-side catch when a Server Action throws (dropped connection). */
   unreachable:     "Couldn't reach the server. Check your connection and try again.",
+  /**
+   * The tab is running an older build than the worker, so its Server Action
+   * ids no longer exist server-side (lib/errors/stale-deployment.ts).
+   * Deliberately does NOT say "try again" — retrying can never work.
+   */
+  staleDeployment: "A new version of Compound was just released, so this tab is out of date. Reload the page and try that again — nothing was lost.",
 } as const;
 
 /** Magic-link sign-in failures — rendered on /login from the error code. */
@@ -50,6 +56,29 @@ export const AUTH_ERRORS = {
   tooManyTries:  "Too many attempts. Please wait a few minutes.",
   tooManySends:  "Too many requests. Please wait a few minutes and try again.",
 } as const;
+
+/**
+ * Copy for an auth send that got rate-limited.
+ *
+ * Supabase's own message used to be returned verbatim to the user — either
+ * "For security purposes, you can only request this after 41 seconds" (their
+ * voice, not ours) or, for a plain 429, the bare "email rate limit exceeded",
+ * which is provider jargon with no guidance and leaks that the limit is on our
+ * mail sending. The retry window was already being parsed out of that string
+ * into a `retryAfterSec` field that nothing ever rendered, so the precision was
+ * paid for and thrown away. This pairs our copy with their precision.
+ *
+ * @param retryAfterSec seconds to wait (from parseRetryAfterSeconds), or null
+ *                      when the provider didn't say.
+ */
+export function authRateLimitMessage(retryAfterSec?: number | null): string {
+  if (retryAfterSec == null || retryAfterSec <= 0) return AUTH_ERRORS.tooManySends;
+  if (retryAfterSec < 60) {
+    return `Too many attempts. Try again in ${retryAfterSec} second${retryAfterSec === 1 ? "" : "s"}.`;
+  }
+  const minutes = Math.ceil(retryAfterSec / 60);
+  return `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
 
 /** Coach workspace — notes, action items, messages, proposals. */
 export const COACH_ERRORS = {

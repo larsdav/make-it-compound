@@ -13,6 +13,7 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number; logoUrl?: string | null }
 export interface IncomeRow { key: string; source:   string; icon: string; color: string; cents: number; logoUrl?: string | null }
@@ -499,9 +500,9 @@ function handleDelete(id: string, startTransition: (cb: () => void) => void) {
       const res = await deletePlannedEvent(id.split("#")[0]!);
       if (res?.error) toast.error(res.error);
       else toast.success("Removed");
-    } catch {
+    } catch (err) {
       // Without this the transition settles but the user gets no feedback.
-      toast.error("Couldn't remove it. Check your connection and try again.");
+      toastActionError(err, "Couldn't remove it. Check your connection and try again.");
     }
   });
 }
@@ -761,10 +762,10 @@ function PlanEventModal({ onClose, existing, onDelete }: {
       res = await createPlannedEvent({
         kind, label: label.trim(), amountCents: cents, occursOn, recurrence,
       });
-    } catch {
+    } catch (err) {
       // Server action threw — clear submitting so the button isn't stuck.
       setSubmitting(false);
-      toast.error("Couldn't reach the server. Check your connection and try again.");
+      toastActionError(err, "Couldn't reach the server. Check your connection and try again.");
       return;
     }
     setSubmitting(false);

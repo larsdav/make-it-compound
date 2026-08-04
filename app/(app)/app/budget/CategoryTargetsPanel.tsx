@@ -17,6 +17,7 @@ import MoneyInput from "@/components/ui/MoneyInput";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { fmtCentsRound as fmt } from "@/lib/format";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 export interface TargetItem {
   categoryId:        string;
@@ -73,10 +74,10 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
         target_cents: cents,
         target_date: date || null,
       });
-    } catch {
+    } catch (err) {
       // Server action threw — clear saving so the button isn't stuck.
       setSaving(false);
-      toast.error("Couldn't reach the server. Check your connection and try again.");
+      toastActionError(err, "Couldn't reach the server. Check your connection and try again.");
       return;
     }
     setSaving(false);
@@ -90,8 +91,8 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
     let res: Awaited<ReturnType<typeof removeCategoryTarget>>;
     try {
       res = await removeCategoryTarget(categoryId);
-    } catch {
-      toast.error("Couldn't reach the server. Please try again.");
+    } catch (err) {
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     if (res?.error) { toast.error(res.error); return; }

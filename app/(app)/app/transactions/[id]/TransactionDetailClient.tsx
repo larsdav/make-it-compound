@@ -44,6 +44,7 @@ import { logClientError } from "@/lib/log-client";
 import type { CategoryLite } from "@/lib/categories-cache";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
 import type { HsaReimbursableRow } from "@/lib/mutations/hsa";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 export interface MethodProps {
   method:       MappingMethod;
@@ -307,7 +308,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
       logClientError("transactions.detail_category_update_failed", e, { module: "transactions.detail" });
       setSaving(false);
       setCategoryId(prev);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -351,8 +352,8 @@ export default function TransactionDetailClient({ detail, categories, methodProp
                       }
                       toast.success(successMsg);
                       router.refresh();
-                    } catch {
-                      toast.error("Couldn't reach the server. Please try again.");
+                    } catch (err) {
+                      toastActionError(err, "Couldn't reach the server. Please try again.");
                     }
                   },
                 },
@@ -368,9 +369,9 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     let result: Awaited<ReturnType<typeof confirmAiCategoryAsRule>>;
     try {
       result = await confirmAiCategoryAsRule(detail.id);
-    } catch {
+    } catch (err) {
       setSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -388,9 +389,9 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     setSaving(true);
     try {
       await updateTransactionNote(detail.id, notes);
-    } catch {
+    } catch (err) {
       setSaving(false);
-      toast.error("Couldn't save the note. Please try again.");
+      toastActionError(err, "Couldn't save the note. Please try again.");
       return;
     }
     setSaving(false);
@@ -405,10 +406,10 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     let result: Awaited<ReturnType<typeof setTransactionExcludedFromRate>>;
     try {
       result = await setTransactionExcludedFromRate(detail.id, next);
-    } catch {
+    } catch (err) {
       setSaving(false);
       setExcludedFromRate(prev);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -426,9 +427,9 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     let result: Awaited<ReturnType<typeof deleteTransaction>>;
     try {
       result = await deleteTransaction(detail.id);
-    } catch {
+    } catch (err) {
       setDeleting(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setDeleting(false);
@@ -482,7 +483,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     } catch (e) {
       logClientError("transactions.detail_split_failed", e, { module: "transactions.detail" });
       setSplitSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSplitSaving(false);
@@ -504,7 +505,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     } catch (e) {
       logClientError("transactions.detail_unsplit_failed", e, { module: "transactions.detail" });
       setSplitSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSplitSaving(false);
@@ -551,7 +552,7 @@ export default function TransactionDetailClient({ detail, categories, methodProp
     } catch (e) {
       logClientError("transactions.detail_manual_edit_failed", e, { module: "transactions.detail" });
       setEditSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setEditSaving(false);

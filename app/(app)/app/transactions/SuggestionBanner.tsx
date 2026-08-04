@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { bulkUpdateTransactionCategory } from "@/app/(app)/actions";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Smart bulk-suggestion banner shown above the transaction list.
@@ -84,14 +86,21 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
 
   function applyAll() {
     startTransition(async () => {
-      const res = await bulkUpdateTransactionCategory(ids, categoryId);
-      if ((res as { error?: string } | null)?.error) {
-        toast.error((res as { error?: string }).error ?? "Could not apply");
-        return;
+      try {
+        const res = await bulkUpdateTransactionCategory(ids, categoryId);
+        if ((res as { error?: string } | null)?.error) {
+          toast.error((res as { error?: string }).error ?? "Could not apply");
+          return;
+        }
+        toast.success(`${ids.length} ${merchantLabel} transactions categorized as ${categoryName}.`);
+        dismiss();
+        router.refresh();
+      } catch (err) {
+        // dismiss() only runs on success, so the banner stays up for a retry
+        // rather than disappearing as if the bulk categorize had landed.
+        logClientError("transactions.suggestion_apply_failed", err, { module: "app.suggestion-banner", count: ids.length });
+        toastActionError(err, "Couldn't categorize those transactions. Check your connection and try again.");
       }
-      toast.success(`${ids.length} ${merchantLabel} transactions categorized as ${categoryName}.`);
-      dismiss();
-      router.refresh();
     });
   }
 

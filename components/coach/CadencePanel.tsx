@@ -17,6 +17,8 @@ import { saveCadence } from "@/app/(coach)/coach/clients/[id]/cadence.actions";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   customerId:        string;
@@ -53,15 +55,20 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
   function submit(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const res = await saveCadence({
-        customerId,
-        cadence,
-        nextSessionAt: fromLocalInput(nextAt),
-      });
-      if (!res.ok) toast.error(res.error);
-      else {
-        toast.success("Cadence saved");
-        router.refresh();
+      try {
+        const res = await saveCadence({
+          customerId,
+          cadence,
+          nextSessionAt: fromLocalInput(nextAt),
+        });
+        if (!res.ok) toast.error(res.error);
+        else {
+          toast.success("Cadence saved");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("coach.cadence_save_failed", err, { module: "coach.cadence" });
+        toastActionError(err, "Couldn't save the schedule. Check your connection and try again — your selections are still here.");
       }
     });
   }

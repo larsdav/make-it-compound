@@ -21,6 +21,8 @@ import {
 import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   customerId:   string;
@@ -71,15 +73,24 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
     setTitle(""); setDetail(""); setDueDate(""); setShowForm(false);
 
     startTransition(async () => {
-      const res = await createActionItem({
-        customerId, title: t, detail: detail.trim() || undefined, dueDate: dueDate || undefined,
-      });
-      if (!res.ok) {
+      try {
+        const res = await createActionItem({
+          customerId, title: t, detail: detail.trim() || undefined, dueDate: dueDate || undefined,
+        });
+        if (!res.ok) {
+          setItems((prev) => prev.filter((i) => i.id !== optimisticId));
+          toast.error(res.error);
+        } else {
+          toast.success("Action item assigned");
+          router.refresh();
+        }
+      } catch (err) {
+        // A THROWN failure (dropped connection, deploy skew) never reaches the
+        // `res.ok` branch, so the optimistic row has to be rolled back here too
+        // — otherwise it sits in the list looking saved until a reload.
+        logClientError("coach.action_item_create_failed", err, { module: "coach.action-items" });
         setItems((prev) => prev.filter((i) => i.id !== optimisticId));
-        toast.error(res.error);
-      } else {
-        toast.success("Action item assigned");
-        router.refresh();
+        toastActionError(err, "Couldn't assign the action item. Check your connection and try again.");
       }
     });
   }
@@ -90,10 +101,16 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
       i.id === item.id ? { ...i, status: next, completedAt: next === "done" ? new Date().toISOString() : null } : i,
     ));
     startTransition(async () => {
-      const res = await setActionItemStatusByCoach({ customerId, itemId: item.id, status: next });
-      if (!res.ok) {
+      try {
+        const res = await setActionItemStatusByCoach({ customerId, itemId: item.id, status: next });
+        if (!res.ok) {
+          setItems((prev) => prev.map((i) => i.id === item.id ? item : i));
+          toast.error(res.error);
+        }
+      } catch (err) {
+        logClientError("coach.action_item_status_failed", err, { module: "coach.action-items" });
         setItems((prev) => prev.map((i) => i.id === item.id ? item : i));
-        toast.error(res.error);
+        toastActionError(err, "Couldn't update the action item. Check your connection and try again.");
       }
     });
   }
@@ -103,12 +120,18 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
     const prev = items;
     setItems((curr) => curr.filter((i) => i.id !== item.id));
     startTransition(async () => {
-      const res = await dismissActionItem({ customerId, itemId: item.id });
-      if (!res.ok) {
+      try {
+        const res = await dismissActionItem({ customerId, itemId: item.id });
+        if (!res.ok) {
+          setItems(prev);
+          toast.error(res.error);
+        } else {
+          toast.success("Removed");
+        }
+      } catch (err) {
+        logClientError("coach.action_item_dismiss_failed", err, { module: "coach.action-items" });
         setItems(prev);
-        toast.error(res.error);
-      } else {
-        toast.success("Removed");
+        toastActionError(err, "Couldn't remove the action item. Check your connection and try again.");
       }
     });
   }

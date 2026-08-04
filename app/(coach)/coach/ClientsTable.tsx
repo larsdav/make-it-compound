@@ -21,6 +21,7 @@ import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
 import Badge from "@/components/ui/Badge";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 export interface ClientRow {
   customerId:    string;
@@ -190,8 +191,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
         } else {
           toast.error(res.error);
         }
-      } catch {
-        toast.error("Couldn't reach the server. Please try again.");
+      } catch (err) {
+        toastActionError(err, "Couldn't reach the server. Please try again.");
       } finally {
         setNudgingId(null);
       }

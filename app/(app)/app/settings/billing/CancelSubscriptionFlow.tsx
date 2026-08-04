@@ -29,6 +29,7 @@ import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Textarea from "@/components/ui/Textarea";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
@@ -109,11 +110,13 @@ export default function CancelSubscriptionFlow({
         body:    JSON.stringify(kind === "base" ? { tier: "base" } : { plan: "annual" }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Could not update your plan.");
+      if (!res.ok) { setError(data.error ?? "Could not update your plan."); return; }
       setSavedKind(kind);
       setStep("saved");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update your plan.");
+    } catch {
+      // Network/parse failure — `e.message` here is a raw browser string
+      // ("Failed to fetch"), never something a user should read.
+      setError(GENERIC_ERRORS.unreachable);
     } finally {
       setBusy(false);
     }
@@ -129,11 +132,11 @@ export default function CancelSubscriptionFlow({
         body:    JSON.stringify({ months: pauseMonths }),
       });
       const data = (await res.json().catch(() => ({}))) as { resumesAt?: string; error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Could not pause your subscription.");
+      if (!res.ok) { setError(data.error ?? "Could not pause your subscription."); return; }
       setResumesAt(data.resumesAt ?? null);
       setStep("paused");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not pause your subscription.");
+    } catch {
+      setError(GENERIC_ERRORS.unreachable);
     } finally {
       setBusy(false);
     }
@@ -150,15 +153,15 @@ export default function CancelSubscriptionFlow({
         body:    JSON.stringify({ reason, details: details.trim() || undefined }),
       });
       const data = (await res.json().catch(() => ({}))) as { endsAt?: string | null; error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Could not cancel your subscription.");
+      if (!res.ok) { setError(data.error ?? "Could not cancel your subscription."); return; }
       if (data.endsAt) {
         setEndsAt(new Date(data.endsAt).toLocaleDateString("en-US", {
           month: "long", day: "numeric", year: "numeric",
         }));
       }
       setStep("done");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not cancel your subscription.");
+    } catch {
+      setError(GENERIC_ERRORS.unreachable);
     } finally {
       setBusy(false);
     }
@@ -463,10 +466,10 @@ export function ResumeSubscriptionButton() {
     try {
       const res = await fetch("/api/billing/resume", { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Could not resume your subscription.");
+      if (!res.ok) { setError(data.error ?? "Could not resume your subscription."); setBusy(false); return; }
       router.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not resume your subscription.");
+    } catch {
+      setError(GENERIC_ERRORS.unreachable);
       setBusy(false);
     }
   }

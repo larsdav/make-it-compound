@@ -25,6 +25,7 @@ import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
 import { formatHomeValueAddress } from "@/lib/home-value/provider";
 import { isLiabilityAccount, TAX_TREATMENTS, type TaxTreatment } from "@/schemas/domain/account";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 import {
   type AccountFormConfig,
   type AddKind,
@@ -574,7 +575,7 @@ export default function AccountsManager({
       logClientError("accounts.create_failed", e, { module: "accounts.manager" });
       setSaving(false);
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg); setServerError(msg);
+      setServerError(toastActionError(e, msg));
       return;
     }
     setSaving(false);
@@ -606,7 +607,7 @@ export default function AccountsManager({
       logClientError("accounts.update_failed", e, { module: "accounts.manager" });
       setSaving(false);
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg); setServerError(msg);
+      setServerError(toastActionError(e, msg));
       return;
     }
     setSaving(false);
@@ -641,7 +642,7 @@ export default function AccountsManager({
       } catch (e) {
         logClientError("accounts.delete_failed", e, { module: "accounts.manager" });
         setDeletingId(null);
-        toast.error("Couldn't delete the account. Check your connection and try again.");
+        toastActionError(e, "Couldn't delete the account. Check your connection and try again.");
         router.refresh();
       }
     });
@@ -701,7 +702,7 @@ export default function AccountsManager({
       router.refresh();
     } catch (e) {
       logClientError("accounts.purge_removed_failed", e, { module: "accounts.manager" });
-      toast.error("Couldn't delete the transactions. Check your connection and try again.");
+      toastActionError(e, "Couldn't delete the transactions. Check your connection and try again.");
     } finally {
       setPurgingRemoved(false);
     }

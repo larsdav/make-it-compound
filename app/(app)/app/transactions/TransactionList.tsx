@@ -21,6 +21,8 @@ import {
   deleteTransaction,
   type TransactionInput,
 } from "@/app/(app)/actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Category {
   id: string;
@@ -206,10 +208,20 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   async function handleBulkCategorize() {
     if (!bulkCategoryId) return;
     setBulkSaving(true);
-    const result = await bulkUpdateTransactionCategory(
-      Array.from(selectedIds),
-      bulkCategoryId || null
-    );
+    let result: Awaited<ReturnType<typeof bulkUpdateTransactionCategory>>;
+    try {
+      result = await bulkUpdateTransactionCategory(
+        Array.from(selectedIds),
+        bulkCategoryId || null
+      );
+    } catch (err) {
+      // Selection is deliberately KEPT on failure so the same bulk action can be
+      // retried without re-picking every row.
+      setBulkSaving(false);
+      logClientError("transactions.bulk_categorize_failed", err, { module: "app.transactions", count: selectedIds.size });
+      toastActionError(err, "Couldn't categorize those transactions. Check your connection and try again — your selection is still here.");
+      return;
+    }
     setBulkSaving(false);
     if (result?.error) {
       toast.error(result.error);
@@ -225,7 +237,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     setBulkDeleteConfirmOpen(false);
     const ids = Array.from(selectedIds);
     setBulkDeleting(true);
-    const result = await bulkDeleteTransactions(ids);
+    let result: Awaited<ReturnType<typeof bulkDeleteTransactions>>;
+    try {
+      result = await bulkDeleteTransactions(ids);
+    } catch (err) {
+      setBulkDeleting(false);
+      logClientError("transactions.bulk_delete_failed", err, { module: "app.transactions", count: ids.length });
+      toastActionError(err, "Couldn't delete those transactions. Check your connection and try again — nothing was deleted.");
+      return;
+    }
     setBulkDeleting(false);
     if (result?.error) {
       toast.error(result.error);
@@ -239,7 +259,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   async function handleBulkMarkOneOff() {
     const ids = Array.from(selectedIds);
     setBulkExcluding(true);
-    const result = await bulkSetExcludedFromRate(ids, true);
+    let result: Awaited<ReturnType<typeof bulkSetExcludedFromRate>>;
+    try {
+      result = await bulkSetExcludedFromRate(ids, true);
+    } catch (err) {
+      setBulkExcluding(false);
+      logClientError("transactions.bulk_one_off_failed", err, { module: "app.transactions", count: ids.length });
+      toastActionError(err, "Couldn't mark those as one-offs. Check your connection and try again — your selection is still here.");
+      return;
+    }
     setBulkExcluding(false);
     if (result?.error) {
       toast.error(result.error);
@@ -274,7 +302,17 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     }
     setAddSaving(true);
     setAddError(null);
-    const result = await createTransaction(addForm);
+    let result: Awaited<ReturnType<typeof createTransaction>>;
+    try {
+      result = await createTransaction(addForm);
+    } catch (err) {
+      // Form stays open and populated — this surface reports inline, so the
+      // banner copy tracks whatever the toast said.
+      setAddSaving(false);
+      logClientError("transactions.create_failed", err, { module: "app.transactions" });
+      setAddError(toastActionError(err, "Couldn't save the transaction. Check your connection and try again — your entries are still here."));
+      return;
+    }
     setAddSaving(false);
     if (result?.error) { setAddError(result.error); return; }
     setShowAddForm(false);
@@ -284,7 +322,14 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
 
   async function handleDeleteTransaction(id: string) {
     setSingleDeleteConfirm(null);
-    const result = await deleteTransaction(id);
+    let result: Awaited<ReturnType<typeof deleteTransaction>>;
+    try {
+      result = await deleteTransaction(id);
+    } catch (err) {
+      logClientError("transactions.delete_failed", err, { module: "app.transactions" });
+      toastActionError(err, "Couldn't delete the transaction. Check your connection and try again — it's still there.");
+      return;
+    }
     if (result?.error) {
       toast.error(result.error);
       return;

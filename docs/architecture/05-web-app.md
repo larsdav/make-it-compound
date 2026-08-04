@@ -66,6 +66,38 @@ Request ─► middleware (gate) ─► RSC page.tsx (server)
   best-effort (failure → generic page) and applies only to completed setups.
 - **Writes** go through Server Actions (`actions.ts` / `_actions/`) → `lib/mutations/`
   (see [03-request-lifecycle-and-auth.md](03-request-lifecycle-and-auth.md) §4).
+- **Deploy skew is a real client failure mode.** A tab loaded before a deploy still
+  holds the previous build's Server Action ids; posting one after the worker is
+  replaced gets a 404 + `x-nextjs-action-not-found`, Next logs `Failed to find Server
+  Action "<id>"`, and the client promise rejects with `UnrecognizedActionError`.
+  Retrying can never work — only reloading can, so three layers cover the three places
+  a rejected action lands (`lib/errors/stale-deployment.ts`):
+  1. **call site `catch`** → `toastActionError(err, fallbackCopy)` swaps the generic
+     "please try again" for a persistent reload prompt, and returns the copy it showed
+     so inline error text stays in sync (`setError(toastActionError(e, msg))`). Use
+     `isStaleDeploymentError(err)` where the surface has its own non-toast recovery.
+  2. **error boundary** (an un-`catch`ed call in an async transition) → every portal
+     `error.tsx` short-circuits skew to `components/errors/StaleDeploymentFallback`,
+     because their "Try Again" `reset()` re-runs the same dead id.
+  3. **unhandled rejection** → `components/portal/StaleDeploymentWatcher`, mounted in
+     the `(app)`, `(coach)`, and `(admin)` layouts.
+
+  Web-only — mobile calls `/api/*` and has no action ids.
+- **Every client action call catches.** A Server Action can fail two ways: it *returns*
+  `{ error }` (validation, business rules) or it *throws* (dropped connection, deploy
+  skew, worker crash). Handling only the first leaves the second silently broken — the
+  `if (res.error)` recovery never runs. Each `catch` therefore does three things:
+  1. `logClientError(event, err, { module })` — a caught error is invisible to Sentry.
+  2. **The same rollback its `!res.ok` branch does.** Optimistic row removed → put it
+     back; `setBusy(true)` → clear it (otherwise the button spins forever); optimistic
+     wipe → `router.refresh()` to re-sync from the server.
+  3. `toastActionError(err, copy)` — never a raw `err.message` (tripwire:
+     `__tests__/lib/errors/no-raw-error-copy.test.ts`).
+
+  Copy states what did **not** happen ("nothing was moved", "your draft is still here"),
+  because after a failed write the user's next question is whether it half-landed.
+  Deliberately fire-and-forget calls (`void action()`) carry an explicit
+  `.catch(logClientError)` so they log instead of floating as unhandled rejections.
 
 ---
 

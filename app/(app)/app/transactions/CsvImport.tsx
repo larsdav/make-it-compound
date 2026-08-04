@@ -9,6 +9,8 @@ import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 type Category = { id: string; name: string; icon: string | null };
 type AccountOption = { id: string; name: string; mask?: string | null };
@@ -140,7 +142,16 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
       account_id: selectedAccountId,
       category_id: r.category_id || undefined,
     }));
-    const result = await importTransactions(validRows);
+    let result: Awaited<ReturnType<typeof importTransactions>>;
+    try {
+      result = await importTransactions(validRows);
+    } catch (err) {
+      // Parsed rows stay in state, so the user re-imports without re-uploading.
+      setImporting(false);
+      logClientError("transactions.csv_import_failed", err, { module: "app.csv-import", rows: validRows.length });
+      toastActionError(err, "Couldn't import the file. Check your connection and try again — your parsed rows are still here.");
+      return;
+    }
     setImporting(false);
     if ("error" in result && result.error) { toast.error(result.error); return; }
     toast.success(`Imported ${(result as { imported: number }).imported} transaction${(result as { imported: number }).imported !== 1 ? "s" : ""}`);

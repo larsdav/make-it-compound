@@ -44,6 +44,7 @@ import CategoryOptions from "@/components/app/CategoryOptions";
 import { logClientError } from "@/lib/log-client";
 import type { CategoryLite } from "@/lib/categories-cache";
 import type { TransactionDetailResponse } from "@/schemas/api/responses";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 type AttachmentItem = NonNullable<TransactionDetailResponse["attachments"]>[number];
 type Extraction = NonNullable<AttachmentItem["extraction"]>;
@@ -146,11 +147,16 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
   // clock is client-side (from when this component first saw the pending
   // row), which is close enough: the queue picks work up within seconds.
   const [pendingElapsed, setPendingElapsed] = useState(0);
+  // Reset during render (not in the effect below) when a pending run just
+  // ended, so a fresh run always starts its label at "Reading receipt…"
+  // instead of the previous run's stale elapsed value.
+  const [prevHasPending, setPrevHasPending] = useState(hasPending);
+  if (hasPending !== prevHasPending) {
+    setPrevHasPending(hasPending);
+    if (!hasPending) setPendingElapsed(0);
+  }
   useEffect(() => {
-    if (!hasPending) {
-      setPendingElapsed(0);
-      return;
-    }
+    if (!hasPending) return;
     const started = Date.now();
     const tick = setInterval(() => setPendingElapsed(Date.now() - started), 3_000);
     return () => clearInterval(tick);
@@ -254,7 +260,7 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     } catch (e) {
       logClientError("transactions.receipt_split_apply_failed", e, { module: "transactions.detail" });
       setApplyingSplitId(null);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setApplyingSplitId(null);
@@ -305,7 +311,7 @@ export default function AttachmentsCard({ transactionId, initial, txnAmountCents
     } catch (e) {
       logClientError("transactions.receipt_set_category_failed", e, { module: "transactions.detail" });
       setSettingCategoryId(null);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSettingCategoryId(null);

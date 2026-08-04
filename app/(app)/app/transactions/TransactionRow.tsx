@@ -25,6 +25,7 @@ import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
 import { logClientError } from "@/lib/log-client";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 /** Mirrors ATTACHMENT_MAX_BYTES in lib/transactions/attachments.ts. Duplicated
  *  (not imported) so this client bundle never pulls in the server-only
@@ -235,9 +236,9 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     let result: Awaited<ReturnType<typeof confirmAiCategoryAsRule>>;
     try {
       result = await confirmAiCategoryAsRule(t.id);
-    } catch {
+    } catch (err) {
       setSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -262,7 +263,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       logClientError("transactions.category_update_failed", e, { module: "transactions.row" });
       setSaving(false);
       setCategoryId(prev); // rollback the optimistic change
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -321,8 +322,8 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     }
                     toast.success(successMsg);
                     router.refresh();
-                  } catch {
-                    toast.error("Couldn't reach the server. Please try again.");
+                  } catch (err) {
+                    toastActionError(err, "Couldn't reach the server. Please try again.");
                   }
                 },
               },
@@ -338,9 +339,9 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     setSaving(true);
     try {
       await updateTransactionNote(t.id, notes);
-    } catch {
+    } catch (err) {
       setSaving(false);
-      toast.error("Couldn't save the note. Please try again.");
+      toastActionError(err, "Couldn't save the note. Please try again.");
       return;
     }
     setSaving(false);
@@ -355,10 +356,10 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     let result: Awaited<ReturnType<typeof setTransactionExcludedFromRate>>;
     try {
       result = await setTransactionExcludedFromRate(t.id, next);
-    } catch {
+    } catch (err) {
       setSaving(false);
       setExcludedFromRate(prev); // rollback
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);
@@ -397,7 +398,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     } catch (e) {
       logClientError("transactions.split_failed", e, { module: "transactions.row" });
       setSplitSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSplitSaving(false);
@@ -420,7 +421,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     } catch (e) {
       logClientError("transactions.unsplit_failed", e, { module: "transactions.row" });
       setSplitSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(e, "Couldn't reach the server. Please try again.");
       return;
     }
     setSplitSaving(false);

@@ -17,6 +17,7 @@ import Alert from "@/components/ui/Alert";
 import Checkbox from "@/components/ui/Checkbox";
 import Select from "@/components/ui/Select";
 import TextLink from "@/components/ui/TextLink";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 interface Props {
   email: string;
@@ -134,7 +135,14 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
    */
   function goToStep(next: number) {
     setStep(next);
-    startTransition(() => { void setOnboardingStep({ step: next }); });
+    startTransition(() => {
+      // Deliberately non-blocking (a lost step just means resuming a step back),
+      // but the rejection is handled rather than left floating so it reaches
+      // Sentry instead of the window's unhandled-rejection path.
+      void setOnboardingStep({ step: next }).catch((err) => {
+        logClientError("onboarding.step_persist_failed", err, { module: "app.onboarding", step: next });
+      });
+    });
   }
 
   function validateProfile(): FieldErrors {
@@ -174,6 +182,10 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
         monthlyTakeHome:     isFinite(incomeVal) ? Math.round(incomeVal * 100) : 0,
         biggestStress,
         emergencyFundStatus: emergencyFund,
+      }).catch((err) => {
+        // Survey answers are optional analytics — a failure must never block
+        // the wizard, but it shouldn't vanish silently either.
+        logClientError("onboarding.survey_save_failed", err, { module: "app.onboarding" });
       });
     }
 
@@ -551,7 +563,15 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     size="sm"
                     fullWidth
                     onClick={() => {
-                      void skipOnboardingPlaid().then(() => finishOnboarding());
+                      // Not fire-and-forget: finishOnboarding() is chained off
+                      // this, so a rejection used to strand the user on the last
+                      // step with a dead button and no message.
+                      void skipOnboardingPlaid()
+                        .then(() => finishOnboarding())
+                        .catch((err) => {
+                          logClientError("onboarding.skip_plaid_failed", err, { module: "app.onboarding" });
+                          toastActionError(err, "Couldn't skip that step. Check your connection and try again.");
+                        });
                     }}
                     disabled={saving}
                     aria-disabled={saving}

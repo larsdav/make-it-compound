@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { adminApproveCoach, adminRejectCoach, type AdminActionResult } from "./actions";
 import Button from "@/components/ui/Button";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Approve / Reject controls for a pending coach application.
@@ -24,14 +25,26 @@ type ActionState = AdminActionResult | null;
 async function approveAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const coachId = String(formData.get("coachId") ?? "");
   if (!coachId) return { ok: false, error: "Missing coach id" };
-  return adminApproveCoach(coachId);
+  // useActionState surfaces a thrown action to the error boundary, blanking the
+  // whole applications table; return the failure as state so only this row shows it.
+  try {
+    return await adminApproveCoach(coachId);
+  } catch (e) {
+    logClientError("admin.coach_approve_failed", e, { module: "admin.coach-applications" });
+    return { ok: false, error: "Couldn't approve this coach. Check your connection and try again — nothing was changed." };
+  }
 }
 
 async function rejectAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const coachId = String(formData.get("coachId") ?? "");
   const reason  = String(formData.get("reason") ?? "").trim();
   if (!coachId || !reason) return { ok: false, error: "A reason is required." };
-  return adminRejectCoach(coachId, reason);
+  try {
+    return await adminRejectCoach(coachId, reason);
+  } catch (e) {
+    logClientError("admin.coach_reject_failed", e, { module: "admin.coach-applications" });
+    return { ok: false, error: "Couldn't reject this application. Check your connection and try again — nothing was changed." };
+  }
 }
 
 export function ApproveButton({ coachId }: { coachId: string }) {

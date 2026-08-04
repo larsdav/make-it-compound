@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { adminSetAiOptOut } from "./actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Per-user AI opt-out toggle on the admin users table (Privacy Policy §9).
@@ -17,10 +19,18 @@ export function AiOptOutToggle({ userId, initialOptedOut }: { userId: string; in
     setOptedOut(next);
     setError(null);
     startTransition(async () => {
-      const result = await adminSetAiOptOut(userId, next);
-      if (!result.ok) {
+      try {
+        const result = await adminSetAiOptOut(userId, next);
+        if (!result.ok) {
+          setOptedOut(!next);
+          setError(result.error);
+        }
+      } catch (err) {
+        // Roll the switch back: an AI opt-out that only flipped in the UI would
+        // read as honoured while the user's data still reaches the model.
+        logClientError("admin.ai_opt_out_failed", err, { module: "admin.users" });
         setOptedOut(!next);
-        setError(result.error);
+        setError(toastActionError(err, "Couldn't save that. Check your connection and try again — the setting is unchanged."));
       }
     });
   };

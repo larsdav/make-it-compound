@@ -9,6 +9,8 @@ import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import TextLink from "@/components/ui/TextLink";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   enrolled:           boolean;
@@ -76,7 +78,17 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
   async function handleRegenerate() {
     setError(null);
     setRegenerating(true);
-    const result = await regenerateRecoveryCodesAction();
+    let result: Awaited<ReturnType<typeof regenerateRecoveryCodesAction>>;
+    try {
+      result = await regenerateRecoveryCodesAction();
+    } catch (err) {
+      // Leave the confirm dialog open: the old codes are still the valid ones,
+      // and a stuck "Regenerating…" button would imply they had been replaced.
+      setRegenerating(false);
+      logClientError("settings.recovery_codes_regen_failed", err, { module: "app.mfa-panel" });
+      setError(toastActionError(err, "Couldn't regenerate your recovery codes. Check your connection and try again — your existing codes still work."));
+      return;
+    }
     setRegenerating(false);
     setConfirmRegen(false);
     if (!result.ok) {

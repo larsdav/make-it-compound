@@ -10,6 +10,8 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { isSupabaseCaptchaError, CAPTCHA_RETRY_MESSAGE } from "@/lib/turnstile";
 import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/log";
+import { parseRetryAfterSeconds, isSupabaseRateLimitError } from "@/lib/auth/rate-limit";
+import { authRateLimitMessage } from "@/lib/errors/messages";
 
 const log = logger.child({ module: "auth.accept-invite.actions" });
 
@@ -118,14 +120,13 @@ export async function requestInviteMagicLink(input: {
   if (error) {
     const status = (error as { status?: number }).status ?? null;
     const code = (error as { code?: string }).code ?? null;
-    const isRateLimit =
-      status === 429 ||
-      code === "over_email_send_rate_limit" ||
-      code === "over_request_rate_limit" ||
-      /for security purposes/i.test(error.message ?? "");
+    const isRateLimit = isSupabaseRateLimitError(error);
     log.warn("invite_otp_rejected", { message: error.message, status, code, isRateLimit });
     if (isRateLimit) {
-      return { error: error.message ?? "Too many requests. Please try again in a moment." };
+      // This branch never parsed the wait, so it showed Supabase's raw string
+      // ("email rate limit exceeded") with no retry guidance at all.
+      const retryAfterSec = parseRetryAfterSeconds(error.message);
+      return { error: authRateLimitMessage(retryAfterSec) };
     }
     if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE };
     return { error: "Couldn't send the sign-in link. Please try again or contact support." };

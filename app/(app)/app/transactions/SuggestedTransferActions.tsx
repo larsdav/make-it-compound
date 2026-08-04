@@ -4,6 +4,8 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { confirmTransferPair, rejectTransferPair } from "./transfer-actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 export default function SuggestedTransferActions({ pairId }: { pairId: string }) {
   const [pending, start] = useTransition();
@@ -11,22 +13,32 @@ export default function SuggestedTransferActions({ pairId }: { pairId: string })
 
   function onConfirm() {
     start(async () => {
-      const res = await confirmTransferPair(pairId);
-      if (res?.error) toast.error(res.error);
-      else {
-        toast.success("Marked as transfer");
-        router.refresh();
+      try {
+        const res = await confirmTransferPair(pairId);
+        if (res?.error) toast.error(res.error);
+        else {
+          toast.success("Marked as transfer");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("transactions.transfer_confirm_failed", err, { module: "app.transfer-suggestions" });
+        toastActionError(err, "Couldn't mark it as a transfer. Check your connection and try again.");
       }
     });
   }
 
   function onReject() {
     start(async () => {
-      const res = await rejectTransferPair(pairId);
-      if (res?.error) toast.error(res.error);
-      else {
-        toast.success("Not a transfer — kept in spending");
-        router.refresh();
+      try {
+        const res = await rejectTransferPair(pairId);
+        if (res?.error) toast.error(res.error);
+        else {
+          toast.success("Not a transfer — kept in spending");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("transactions.transfer_reject_failed", err, { module: "app.transfer-suggestions" });
+        toastActionError(err, "Couldn't save that. Check your connection and try again.");
       }
     });
   }

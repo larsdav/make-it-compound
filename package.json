@@ -42,7 +42,8 @@
     "e2e:visual": "playwright test --project=visual",
     "e2e:update-snapshots": "playwright test --project=visual --update-snapshots",
     "e2e:perf": "playwright test --project=performance --workers=1",
-    "prepare": "husky"
+    "prepare": "husky",
+    "postinstall": "node scripts/patch-opennext.mjs"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",

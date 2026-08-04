@@ -17,6 +17,8 @@ import { claimSlug, releaseSlug } from "@/app/(coach)/coach/settings/slug.action
 import { validateSlug, SLUG_MIN_LENGTH, SLUG_MAX_LENGTH } from "@/lib/coach/slug";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   initialSlug: string | null;
@@ -45,13 +47,20 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
     e.preventDefault();
     if (!validation.ok) return;
     startTransition(async () => {
-      const res = await claimSlug(slug);
-      if (!res.ok) {
-        toast.error(res.error);
-      } else {
-        toast.success("Your link is live");
-        setActiveSlug(res.slug ?? slug);
-        router.refresh();
+      try {
+        const res = await claimSlug(slug);
+        if (!res.ok) {
+          toast.error(res.error);
+        } else {
+          toast.success("Your link is live");
+          setActiveSlug(res.slug ?? slug);
+          router.refresh();
+        }
+      } catch (err) {
+        // activeSlug is only advanced on success, so the card still shows the
+        // real state — no rollback needed, just say the claim didn't land.
+        logClientError("coach.slug_claim_failed", err, { module: "coach.public-slug" });
+        toastActionError(err, "Couldn't claim that link. Check your connection and try again.");
       }
     });
   }
@@ -59,14 +68,19 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
   function onRelease() {
     if (!confirm(`Remove your public link? Anyone who has /c/${activeSlug} bookmarked will get a 404.`)) return;
     startTransition(async () => {
-      const res = await releaseSlug();
-      if (!res.ok) {
-        toast.error(res.error);
-      } else {
-        toast.success("Link released");
-        setActiveSlug(null);
-        setSlug("");
-        router.refresh();
+      try {
+        const res = await releaseSlug();
+        if (!res.ok) {
+          toast.error(res.error);
+        } else {
+          toast.success("Link released");
+          setActiveSlug(null);
+          setSlug("");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("coach.slug_release_failed", err, { module: "coach.public-slug" });
+        toastActionError(err, "Couldn't release the link. Check your connection and try again — your link is still live.");
       }
     });
   }

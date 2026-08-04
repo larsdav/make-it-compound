@@ -13,6 +13,7 @@ import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import OmniSearch from "@/components/app/OmniSearch";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import StaleDeploymentWatcher from "@/components/portal/StaleDeploymentWatcher";
 import TimezoneSync from "@/components/portal/TimezoneSync";
 import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
@@ -146,6 +147,7 @@ export default async function AppLayout({
           full-document navigations, not Next's client-side Link nav, so they
           did nothing for in-app sidebar clicks while masking this delay. */}
       <IdleWatcher />
+      <StaleDeploymentWatcher />
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <SessionFollowListener />
       <ServiceWorkerRegister />

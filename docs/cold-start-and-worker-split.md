@@ -166,6 +166,33 @@ real first visits hit the slow path constantly. Two changes shipped:
   overwriting the homepage's `revalidate = 3600` since 2026-05-20; `/` now has
   its own `homeCache` (s-maxage=3600) matching the page's actual ISR window.
 
+- **Root-path patch** ([scripts/patch-opennext.mjs](../scripts/patch-opennext.mjs),
+  wired as `postinstall`). Interception worked for every route EXCEPT the bare
+  `/`: upstream strips the trailing slash (`"/"` → `""`) and then defaults with
+  `??`, which never substitutes for an empty string, so the homepage never
+  matched the prerender manifest nor got a cache lookup. Two `??` → `||`. The
+  cache key was verified against the live R2 bucket (the homepage entry is
+  stored under `"/index"`, `sha256 = 3f750c64…`). Still unfixed upstream in
+  `@opennextjs/aws` 4.1.0; delete the script once it lands there. A silently
+  unapplied patch is invisible (correct, just slower), so
+  `__tests__/build/opennext-root-interception.test.ts` fails CI if it stops
+  applying. `patch-package` was NOT used: this tree can't resolve a new install
+  (`@sanity/table` peer-conflicts with `sanity@6`), so adding it would force
+  `--legacy-peer-deps` and a lockfile churn.
+
 This partially satisfies the "measured cold-start latency" revisit trigger
 above — the fix chosen was serving cached pages below the NextServer instead
 of Split B's bundle shrink, which remains deferred.
+
+**Measured 2026-08-01 (what is and isn't worth chasing next).** Tail latency is
+COLD ISOLATES, not routing: 10 homepage samples all returned
+`cf-placement: local-ORD`, and the slow ones showed high `cfWorker`
+(1650–2190 ms), not high `cfEdge` — Smart Placement is exonerated. Warm numbers
+are healthy (`/api/mobile/version` ≈ 120–150 ms; intercepted marketing pages
+≈ 250–300 ms), and a 45 s idle gap did NOT go cold, so Split B still isn't
+justified. Also checked and found already-optimal: the portal dashboard
+(`Promise.all` + Suspense streaming), mobile (`PersistQueryClientProvider`
+persistence + per-query `staleTime`), middleware excluding `/api/*`, `noModule`
+polyfills, no render-blocking scripts, per-route JS chunks at 7–19 KB (the
+704 KB/547 KB vendor chunks are Sanity Studio, only loaded at `/studio`), and
+`/blog` at 22 KB gzip over the wire despite 134 KB raw.

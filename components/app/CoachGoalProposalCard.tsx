@@ -18,6 +18,8 @@ import type { GoalProposal } from "@/lib/coach/goal-proposals";
 import { acceptGoalProposal, declineGoalProposal } from "@/app/(app)/app/coach-goal-proposals.actions";
 import Button from "@/components/ui/Button";
 import { fmtCentsRound as fmt } from "@/lib/format";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   initialProposals: GoalProposal[];
@@ -33,13 +35,21 @@ export default function CoachGoalProposalCard({ initialProposals }: Props) {
   function accept(p: GoalProposal) {
     setProposals((prev) => prev.filter((x) => x.id !== p.id));
     startTransition(async () => {
-      const res = await acceptGoalProposal({ proposalId: p.id });
-      if (!res.ok) {
+      try {
+        const res = await acceptGoalProposal({ proposalId: p.id });
+        if (!res.ok) {
+          setProposals((prev) => [p, ...prev]);
+          toast.error(res.error);
+        } else {
+          toast.success("Goal added — find it on the Goals page");
+          router.refresh();
+        }
+      } catch (err) {
+        // Put the proposal back: a silently-vanished proposal reads as accepted,
+        // but no goal was created.
+        logClientError("coach.goal_accept_failed", err, { module: "app.coach-goal-proposals" });
         setProposals((prev) => [p, ...prev]);
-        toast.error(res.error);
-      } else {
-        toast.success("Goal added — find it on the Goals page");
-        router.refresh();
+        toastActionError(err, "Couldn't accept the goal. Check your connection and try again.");
       }
     });
   }
@@ -48,12 +58,18 @@ export default function CoachGoalProposalCard({ initialProposals }: Props) {
     if (!confirm(`Decline "${p.title}"? Your coach will see this was declined.`)) return;
     setProposals((prev) => prev.filter((x) => x.id !== p.id));
     startTransition(async () => {
-      const res = await declineGoalProposal({ proposalId: p.id });
-      if (!res.ok) {
+      try {
+        const res = await declineGoalProposal({ proposalId: p.id });
+        if (!res.ok) {
+          setProposals((prev) => [p, ...prev]);
+          toast.error(res.error);
+        } else {
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("coach.goal_decline_failed", err, { module: "app.coach-goal-proposals" });
         setProposals((prev) => [p, ...prev]);
-        toast.error(res.error);
-      } else {
-        router.refresh();
+        toastActionError(err, "Couldn't decline the goal. Check your connection and try again.");
       }
     });
   }

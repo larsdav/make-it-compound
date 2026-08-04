@@ -512,6 +512,55 @@ in the linked spec.
 - **User-facing error copy in [lib/errors/messages.ts](lib/errors/messages.ts).** Never return
   raw `err.message` or a code slug to a user — log detail, return a constant (*what happened →
   what it means → what to do*). Plaid copy stays in `USER_MESSAGES` (`lib/plaid.ts`).
+  **Enforced by `__tests__/lib/errors/no-raw-error-copy.test.ts`** (2026-08-04): it fails if any
+  `"use client"` file passes `err.message` / `String(err)` into `setError`/`toast.error`/siblings,
+  AND if any `"use server"` file returns `error: <caught>.message` (the leak can be created
+  server-side and only rendered later — that's how the auth one survived). Read `error.message`
+  into a local first when parsing it; the tripwire has no exemption list by design.
+  **Auth rate limits (2026-08-04):** Supabase's own text was returned verbatim — "For security
+  purposes, you can only request this after 41 seconds" (their voice) or a bare
+  "email rate limit exceeded" (jargon, no guidance, advertises that the cap is on our mail
+  sending). The wait was already parsed into a `retryAfterSec` field NOTHING rendered. Now
+  `parseRetryAfterSeconds` ([lib/auth/rate-limit.ts](lib/auth/rate-limit.ts), with
+  `isSupabaseRateLimitError` replacing three copies of the same sniff) feeds
+  `authRateLimitMessage` ([lib/errors/messages.ts](lib/errors/messages.ts)) — our copy, their
+  precision, `AUTH_ERRORS.tooManySends` when they give none.
+  The pattern it caught: `throw new Error(data.error ?? "…")` then `catch (e) =>
+  setError(e.message)` — the curated fallback only applies when the throw ISN'T an Error, which a
+  fetch failure always is, so users saw "Failed to fetch" (and, post-deploy, Next's
+  `Server Action "…" was not found on the server.`) in the billing cancel flows. Handle the API's
+  own curated `data.error` inline; reserve the `catch` for constants (`GENERIC_ERRORS.unreachable`).
+- **Every client Server-Action call needs a `catch` (2026-08-04).** A THROWN action never reaches
+  the `if (res.error)` branch, so anything that branch would have undone stays undone: optimistic
+  rows sit there looking saved, `setBusy(false)` never runs and the button spins forever,
+  `router.refresh()` never re-syncs an optimistic wipe. Every call site now catches, and the catch
+  does three things — `logClientError` (a caught error is invisible to Sentry otherwise), the same
+  rollback its `!res.ok` branch does, and `toastActionError(err, copy)`. Genuinely fire-and-forget
+  calls (`void action()`) take an explicit `.catch(logClientError)` rather than floating. Guard
+  rails only; the recovery itself is per-surface — see the shapes in
+  [docs/architecture/05-web-app.md](docs/architecture/05-web-app.md) §2.
+- **Server-Action deploy skew (2026-08-03).** A browser tab loaded BEFORE a deploy keeps the
+  old build's Server Action ids; after the worker is replaced those ids 404
+  (`x-nextjs-action-not-found` → Next warns `Failed to find Server Action "<id>"` → the client
+  promise rejects with `UnrecognizedActionError`). **Retrying can never succeed — only a reload
+  can**, so a client `catch` that toasts "please try again" is wrong advice and reads as a
+  broken feature (the 2026-08-03 `/app/subscriptions` dismissal report: prod deployed 13:20 UTC,
+  the stale tab's clicks failed at 13:25/13:26 with no server-side trace but that Next warning).
+  Three layers, one per place a rejected action can land
+  ([lib/errors/stale-deployment.ts](lib/errors/stale-deployment.ts)): **(1)** every client `catch`
+  around a Server Action goes through `toastActionError(err, fallbackCopy)` — persistent toast +
+  Reload button on skew, the surface's own copy otherwise; it RETURNS the copy shown, so a surface
+  that also renders inline text uses `setServerError(toastActionError(e, msg))` rather than
+  contradicting the toast. `isStaleDeploymentError(err)` for non-toast recovery (e.g.
+  `ProactiveHint`'s rollback). **(2)** un-`catch`ed calls escape to the route boundary, so every
+  portal `error.tsx` short-circuits skew to `components/errors/StaleDeploymentFallback` — their
+  "Try Again" calls `reset()`, which re-runs the same dead id. **(3)**
+  `components/portal/StaleDeploymentWatcher` (mounted in the `(app)`/`(coach)`/`(admin)` layouts)
+  catches the leftover unhandled rejections. Never auto-reload (other surfaces hold unsaved
+  input). `isStaleDeploymentError` runs inside `catch` blocks, so it must degrade to `false`,
+  never throw — it name-checks first and only then calls Next's `instanceof` predicate, guarded
+  by `typeof`. Web-only — mobile calls `/api/*` and has no action ids, so this needs no REST
+  mirror. Guard: `__tests__/lib/errors/stale-deployment.test.ts`.
 - **Email provider split (2026-07-07).** Cloudflare Email Sending (`EMAIL_SEND` binding on both
   workers; wrapper [lib/email/cloudflare-send.ts](lib/email/cloudflare-send.ts)) carries ONLY the
   consumer queue's five deferrable digest types (`MARKETING_TYPES` — KV-idempotent, since the
@@ -687,6 +736,23 @@ in the linked spec.
 - **Docs & specs never lag code.** See Development Guidelines below.
 
 **Known issues:**
+- **OpenNext root-path cache interception needs a postinstall patch (2026-08-01).**
+  `enableCacheInterception: true` ([open-next.config.ts](open-next.config.ts))
+  serves cached ISR/SSG pages straight from R2 without invoking the Next server.
+  It works for every route EXCEPT the bare `/`: upstream `@opennextjs/aws`
+  strips the trailing slash (`"/"` → `""`) then defaults with `??`, which never
+  substitutes for an empty string, so the HOMEPAGE alone would never be
+  intercepted. [scripts/patch-opennext.mjs](scripts/patch-opennext.mjs) (wired
+  as `postinstall` in package.json) rewrites the two `??` to `||`; it is
+  idempotent and never fails an install. **An install run with
+  `--ignore-scripts` silently loses this** — the site stays correct and just
+  gets slower, which is why
+  `__tests__/build/opennext-root-interception.test.ts` fails CI if the patch
+  stops applying. Still unfixed upstream in 4.1.0 (checked 2026-08-01) — delete
+  the script once it lands there, keep the test. NOT done via `patch-package`:
+  this tree can't resolve a new install (`@sanity/table` peer-conflicts with
+  `sanity@6`), so plain `npm install -D <pkg>` fails and would need
+  `--legacy-peer-deps` plus a lockfile churn.
 - **Next.js 16.2.6 `isAbsoluteUrl` browser hydration.** Every page load emits
   `TypeError: (0 , _utils.isAbsoluteUrl) is not a function` from
   `next/dist/client/app-dir/link.js` in the browser bundle — a CJS lazy-getter

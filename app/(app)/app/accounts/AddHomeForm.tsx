@@ -18,6 +18,8 @@ import Input from "@/components/ui/Input";
 import StateSelect from "@/components/ui/StateSelect";
 import Button from "@/components/ui/Button";
 import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface PreviewEstimate {
   valueCents: number;
@@ -63,7 +65,15 @@ export default function AddHomeForm({
       return;
     }
     setBusy(true);
-    const res = await previewHomeValue(addr);
+    let res: Awaited<ReturnType<typeof previewHomeValue>>;
+    try {
+      res = await previewHomeValue(addr);
+    } catch (err) {
+      setBusy(false);   // never reached the old setBusy(false) → button spun forever
+      logClientError("home_value.preview_failed", err, { module: "app.add-home" });
+      toastActionError(err, "Couldn't get an estimate. Check your connection and try again.");
+      return;
+    }
     setBusy(false);
     if ("error" in res && res.error) { toast.error(res.error); return; }
     if ("estimate" in res && res.estimate) {
@@ -78,7 +88,15 @@ export default function AddHomeForm({
   async function handleAddTracked() {
     if (name.trim().length < 1) { toast.error("Give the home a name."); return; }
     setBusy(true);
-    const res = await addHomeWithValue({ name, ...addr });
+    let res: Awaited<ReturnType<typeof addHomeWithValue>>;
+    try {
+      res = await addHomeWithValue({ name, ...addr });
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.add_tracked_failed", err, { module: "app.add-home" });
+      toastActionError(err, "Couldn't add the home. Check your connection and try again — what you entered is still here.");
+      return;
+    }
     setBusy(false);
     if ("error" in res && res.error) { toast.error(res.error); return; }
     toast.success("Home added — its value will refresh automatically each month.");
@@ -93,16 +111,24 @@ export default function AddHomeForm({
       return;
     }
     setBusy(true);
-    const res = await createAccount({
-      name,
-      institution_name: "",
-      mask: "",
-      type: "other",
-      subtype: "property",
-      current_balance: manualValue,
-      available_balance: "",
-      address: manualAddress,
-    });
+    let res: Awaited<ReturnType<typeof createAccount>>;
+    try {
+      res = await createAccount({
+        name,
+        institution_name: "",
+        mask: "",
+        type: "other",
+        subtype: "property",
+        current_balance: manualValue,
+        available_balance: "",
+        address: manualAddress,
+      });
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.add_manual_failed", err, { module: "app.add-home" });
+      toastActionError(err, "Couldn't add the home. Check your connection and try again — what you entered is still here.");
+      return;
+    }
     setBusy(false);
     if (res?.error) { toast.error(res.error); return; }
     toast.success("Home added.");

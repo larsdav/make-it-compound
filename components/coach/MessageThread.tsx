@@ -26,6 +26,8 @@ import {
 } from "@/app/(app)/app/coach-messages.actions";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   viewer:           "coach" | "client";
@@ -85,17 +87,27 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
     setDraft("");
 
     startTransition(async () => {
-      const action = viewer === "coach"
-        ? sendCoachMessage({ customerId, body })
-        : sendClientMessage({ body });
-      const res = await action;
-      if (!res.ok) {
+      try {
+        const action = viewer === "coach"
+          ? sendCoachMessage({ customerId, body })
+          : sendClientMessage({ body });
+        const res = await action;
+        if (!res.ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== tmpId));
+          setDraft(body);                                                     // restore draft
+          toast.error(res.error);
+          return;
+        }
+        router.refresh();
+      } catch (err) {
+        // Same recovery as the !res.ok path — a thrown send must not leave the
+        // optimistic bubble sitting there as if it had been delivered, and the
+        // typed message goes back in the box rather than being lost.
+        logClientError("coach.message_send_failed", err, { module: "coach.messages", viewer });
         setMessages((prev) => prev.filter((m) => m.id !== tmpId));
-        setDraft(body);                                                       // restore draft
-        toast.error(res.error);
-        return;
+        setDraft(body);
+        toastActionError(err, "Couldn't send the message. Check your connection and try again — your message is back in the box.");
       }
-      router.refresh();
     });
   }
 

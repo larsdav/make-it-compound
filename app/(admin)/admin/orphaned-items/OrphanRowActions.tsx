@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { revokeOrphan, dismissOrphan } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Revoke / Dismiss controls for one orphaned-Plaid-item row.
@@ -37,7 +38,9 @@ async function runRevoke(_prev: ActionState, formData: FormData): Promise<Action
     return { ok: true };
   } catch (e) {
     rethrowIfRedirect(e);
-    return { ok: false, error: e instanceof Error ? e.message : "Revoke failed" };
+    // Raw throw text (DB/Plaid internals) never goes on screen — even here.
+    logClientError("admin.orphan_revoke_failed", e, { module: "admin.orphaned-items" });
+    return { ok: false, error: "Couldn't revoke that item. Check the worker logs and try again." };
   }
 }
 
@@ -47,7 +50,8 @@ async function runDismiss(_prev: ActionState, formData: FormData): Promise<Actio
     return { ok: true };
   } catch (e) {
     rethrowIfRedirect(e);
-    return { ok: false, error: e instanceof Error ? e.message : "Dismiss failed" };
+    logClientError("admin.orphan_dismiss_failed", e, { module: "admin.orphaned-items" });
+    return { ok: false, error: "Couldn't dismiss that item. Check the worker logs and try again." };
   }
 }
 

@@ -20,6 +20,8 @@ import { COACH_PLAN_BY_KEY } from "@/lib/coach/plans";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   isPro:          boolean;
@@ -36,11 +38,16 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
     e.preventDefault();
     if (!isPro) return;
     startTransition(async () => {
-      const res = await updateBranding({ brandTagline: tagline });
-      if (!res.ok) toast.error(res.error);
-      else {
-        toast.success("Branding saved");
-        router.refresh();
+      try {
+        const res = await updateBranding({ brandTagline: tagline });
+        if (!res.ok) toast.error(res.error);
+        else {
+          toast.success("Branding saved");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("coach.branding_save_failed", err, { module: "coach.branding" });
+        toastActionError(err, "Couldn't save your branding. Check your connection and try again — your tagline is still here.");
       }
     });
   }

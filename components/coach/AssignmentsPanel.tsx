@@ -18,6 +18,8 @@ import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   customerId:         string;
@@ -36,32 +38,44 @@ export default function AssignmentsPanel({ customerId, initialAssignments, readO
 
   function create() {
     startTransition(async () => {
-      const res = await createAssignmentAction({
-        customerId,
-        title,
-        body: body.trim() || undefined,
-        dueDate: dueDate || null,
-      });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await createAssignmentAction({
+          customerId,
+          title,
+          body: body.trim() || undefined,
+          dueDate: dueDate || null,
+        });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success("Homework assigned — it's on their dashboard now.");
+        setComposing(false);
+        setTitle("");
+        setBody("");
+        setDueDate("");
+        router.refresh();
+      } catch (err) {
+        // Composer stays open with the draft intact — the coach retypes nothing.
+        logClientError("coach.assignment_create_failed", err, { module: "coach.assignments" });
+        toastActionError(err, "Couldn't assign the homework. Check your connection and try again — your draft is still here.");
       }
-      toast.success("Homework assigned — it's on their dashboard now.");
-      setComposing(false);
-      setTitle("");
-      setBody("");
-      setDueDate("");
-      router.refresh();
     });
   }
 
   function dismiss(assignment: Assignment) {
     setItems((prev) => prev.filter((i) => i.id !== assignment.id));
     startTransition(async () => {
-      const res = await dismissAssignmentAction({ customerId, assignmentId: assignment.id });
-      if (!res.ok) {
+      try {
+        const res = await dismissAssignmentAction({ customerId, assignmentId: assignment.id });
+        if (!res.ok) {
+          setItems((prev) => [assignment, ...prev]);
+          toast.error(res.error);
+        }
+      } catch (err) {
+        logClientError("coach.assignment_dismiss_failed", err, { module: "coach.assignments" });
         setItems((prev) => [assignment, ...prev]);
-        toast.error(res.error);
+        toastActionError(err, "Couldn't remove the homework. Check your connection and try again.");
       }
     });
   }

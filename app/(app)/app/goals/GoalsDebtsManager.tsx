@@ -23,6 +23,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import Alert from "@/components/ui/Alert";
 import LearnMoreLink from "@/components/ui/LearnMoreLink";
 import type { TransactionLink } from "@/lib/transaction-links";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 type Goal = {
   id: string; user_id?: string; name: string; type: string;
@@ -518,7 +519,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       logClientError("goals.save_failed", e, { module: "goals.manager" });
       setSaving(false);
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg); setServerError(msg);
+      setServerError(toastActionError(e, msg));
       return;
     }
     setSaving(false);
@@ -563,7 +564,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         // optimistic removal reverts when the transition settles + refresh.
         logClientError("goals.delete_failed", e, { module: "goals.manager" });
         setDeletingGoalId(null);
-        toast.error("Couldn't delete the goal. Check your connection and try again.");
+        toastActionError(e, "Couldn't delete the goal. Check your connection and try again.");
         router.refresh();
       }
     });
@@ -596,7 +597,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       logClientError("debts.save_failed", e, { module: "goals.manager" });
       setSaving(false);
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg); setServerError(msg);
+      setServerError(toastActionError(e, msg));
       return;
     }
     setSaving(false);
@@ -635,7 +636,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       } catch (e) {
         logClientError("debts.delete_failed", e, { module: "goals.manager" });
         setDeletingDebtId(null);
-        toast.error("Couldn't delete the debt. Check your connection and try again.");
+        toastActionError(e, "Couldn't delete the debt. Check your connection and try again.");
         router.refresh();
       }
     });

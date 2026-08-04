@@ -9,6 +9,7 @@ import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import StaleDeploymentWatcher from "@/components/portal/StaleDeploymentWatcher";
 import { Skeleton } from "@/components/ui/skeleton";
 import { logger } from "@/lib/log";
 
@@ -70,6 +71,7 @@ export default async function AdminLayout({
           html class (removed 2026-07-08; it forced the whole app dynamic). */}
       <PortalThemeScript />
       <IdleWatcher />
+      <StaleDeploymentWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-ink-900">
         <PortalSidebar
           isAdmin

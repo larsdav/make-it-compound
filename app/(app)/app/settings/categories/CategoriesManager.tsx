@@ -9,6 +9,7 @@ import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 interface Category {
   id: string;
@@ -283,11 +284,10 @@ export default function CategoriesManager({ categories }: { categories: Category
       result = editId
         ? await updateCategory(editId, payload)
         : await createCategory(payload);
-    } catch {
+    } catch (err) {
       // Server action threw — clear saving so the button isn't stuck.
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg);
-      setError(msg);
+      setError(toastActionError(err, msg));
       setSaving(false);
       return;
     }
@@ -310,11 +310,11 @@ export default function CategoriesManager({ categories }: { categories: Category
     setSaving(true);
     try {
       await archiveCategory(id, archive);
-    } catch {
+    } catch (err) {
       // Server action threw — clear saving so the row's buttons aren't stuck
       // disabled.
       setSaving(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setSaving(false);

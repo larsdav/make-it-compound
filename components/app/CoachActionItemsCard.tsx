@@ -16,6 +16,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ActionItem } from "@/lib/coach/action-items";
 import { clientSetActionItemStatus } from "@/app/(app)/app/coach-action-items.actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   initialItems: ActionItem[];
@@ -44,13 +46,21 @@ export default function CoachActionItemsCard({ initialItems }: Props) {
       i.id === item.id ? { ...i, status: next, completedAt: next === "done" ? new Date().toISOString() : null } : i,
     ));
     startTransition(async () => {
-      const res = await clientSetActionItemStatus({ itemId: item.id, status: next });
-      if (!res.ok) {
+      try {
+        const res = await clientSetActionItemStatus({ itemId: item.id, status: next });
+        if (!res.ok) {
+          setItems((prev) => prev.map((i) => i.id === item.id ? item : i));
+          toast.error(res.error);
+        } else if (next === "done") {
+          toast.success("Nice — your coach can see this is done");
+          router.refresh();
+        }
+      } catch (err) {
+        // Un-tick it: a checkbox that stays checked after a failed save tells
+        // the client their coach can see it done when the coach cannot.
+        logClientError("coach.client_action_item_status_failed", err, { module: "app.coach-action-items" });
         setItems((prev) => prev.map((i) => i.id === item.id ? item : i));
-        toast.error(res.error);
-      } else if (next === "done") {
-        toast.success("Nice — your coach can see this is done");
-        router.refresh();
+        toastActionError(err, "Couldn't save that. Check your connection and try again.");
       }
     });
   }

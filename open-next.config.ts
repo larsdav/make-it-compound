@@ -21,6 +21,11 @@ export default defineCloudflareConfig({
 	//     normal NextServer path unchanged.
 	//   - MUST stay false if PPR/cacheComponents is ever enabled
 	//     (next.config.ts pins cacheComponents: false).
+	//   - The bare "/" needs scripts/patch-opennext.mjs (postinstall): an
+	//     upstream @opennextjs/aws bug strips "/" to "" and then uses `??`,
+	//     which never substitutes for an empty string, so the homepage alone
+	//     would never be intercepted. Guarded by
+	//     __tests__/build/opennext-root-interception.test.ts.
 	enableCacheInterception: true,
 	// ISR background-revalidation queue. Without this, `queue` defaults to
 	// "dummy" whose send() throws "Dummy queue is not implemented" — every

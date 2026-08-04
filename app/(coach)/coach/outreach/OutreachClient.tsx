@@ -23,6 +23,8 @@ import { BULK_SEND_MAX_RECIPIENTS, BULK_TEMPLATE_MAX_LENGTH } from "@/lib/coach/
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface CohortOption {
   key:         CohortKey;
@@ -53,14 +55,19 @@ export default function OutreachClient({ cohorts }: Props) {
 
   function runPreview() {
     startTransition(async () => {
-      const res = await previewCohort({ cohort, template, personalize });
-      if (!res.ok) { toast.error(res.error); return; }
-      setPreview(res);
-      if (res.members.length === 0) {
-        toast("Cohort is empty — nobody matches right now");
-      } else {
-        // Give React a tick to paint the preview, then scroll it into view.
-        setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      try {
+        const res = await previewCohort({ cohort, template, personalize });
+        if (!res.ok) { toast.error(res.error); return; }
+        setPreview(res);
+        if (res.members.length === 0) {
+          toast("Cohort is empty — nobody matches right now");
+        } else {
+          // Give React a tick to paint the preview, then scroll it into view.
+          setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+        }
+      } catch (err) {
+        logClientError("coach.outreach_preview_failed", err, { module: "coach.outreach", cohort });
+        toastActionError(err, "Couldn't build the preview. Check your connection and try again — nothing was sent.");
       }
     });
   }
@@ -73,13 +80,20 @@ export default function OutreachClient({ cohorts }: Props) {
       `You can only send one bulk message per day. Individual follow-ups still work via the per-client Nudge.`,
     )) return;
     startTransition(async () => {
-      const res = await sendBulkOutreach({
-        cohort, subject, template, personalize, confirm: true,
-      });
-      if (!res.ok) { toast.error(res.error); return; }
-      toast.success(`Sent ${res.sent} of ${res.attempted}${res.failed > 0 ? ` (${res.failed} failed)` : ""}`);
-      setPreview(null);
-      router.refresh();
+      try {
+        const res = await sendBulkOutreach({
+          cohort, subject, template, personalize, confirm: true,
+        });
+        if (!res.ok) { toast.error(res.error); return; }
+        toast.success(`Sent ${res.sent} of ${res.attempted}${res.failed > 0 ? ` (${res.failed} failed)` : ""}`);
+        setPreview(null);
+        router.refresh();
+      } catch (err) {
+        // Deliberately ambiguous copy: a throw can land either side of the send,
+        // and the one-bulk-send-per-day limit makes "just try again" bad advice.
+        logClientError("coach.bulk_outreach_failed", err, { module: "coach.outreach", cohort });
+        toastActionError(err, "We lost the connection before confirming the send. Reload this page and check your outreach history before sending again.");
+      }
     });
   }
 

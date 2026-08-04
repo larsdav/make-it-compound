@@ -12,3 +12,4 @@ export { default as HouseholdInviteError } from "./HouseholdInviteError";
 export { default as CoachManagedMethod } from "./CoachManagedMethod";
 export { default as TemplateUnavailable } from "./TemplateUnavailable";
 export { default as SetupExpired } from "./SetupExpired";
+export { default as StaleDeploymentFallback } from "./StaleDeploymentFallback";

@@ -21,6 +21,8 @@ import {
   clientSetAssignmentStatus,
   clientSetAssignmentNote,
 } from "@/app/(app)/app/homework.actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   initialAssignments: Assignment[];
@@ -41,12 +43,18 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
       i.id === item.id ? { ...i, status: next, completedAt: next === "done" ? new Date().toISOString() : null } : i,
     ));
     startTransition(async () => {
-      const res = await clientSetAssignmentStatus({ assignmentId: item.id, status: next });
-      if (!res.ok) {
+      try {
+        const res = await clientSetAssignmentStatus({ assignmentId: item.id, status: next });
+        if (!res.ok) {
+          setItems((prev) => prev.map((i) => (i.id === item.id ? item : i)));
+          toast.error(res.error);
+        } else if (next === "done") {
+          toast.success("Done — your coach can see it");
+        }
+      } catch (err) {
+        logClientError("coach.homework_status_failed", err, { module: "app.homework" });
         setItems((prev) => prev.map((i) => (i.id === item.id ? item : i)));
-        toast.error(res.error);
-      } else if (next === "done") {
-        toast.success("Done — your coach can see it");
+        toastActionError(err, "Couldn't save that. Check your connection and try again.");
       }
     });
   }
@@ -54,13 +62,20 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
   function saveNote(item: Assignment) {
     const note = noteDraft;
     startTransition(async () => {
-      const res = await clientSetAssignmentNote({ assignmentId: item.id, note });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await clientSetAssignmentNote({ assignmentId: item.id, note });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, clientNote: note.trim() || null } : i)));
+        toast.success("Note saved for your coach");
+      } catch (err) {
+        // The item list is only updated on success, so there's nothing to roll
+        // back — the draft stays in the open editor for a retry.
+        logClientError("coach.homework_note_failed", err, { module: "app.homework" });
+        toastActionError(err, "Couldn't save the note. Check your connection and try again — your text is still here.");
       }
-      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, clientNote: note.trim() || null } : i)));
-      toast.success("Note saved for your coach");
     });
   }
 

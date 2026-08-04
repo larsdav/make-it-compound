@@ -24,6 +24,7 @@ import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Checkbox from "@/components/ui/Checkbox";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
+import { GENERIC_ERRORS } from "@/lib/errors/messages";
 
 type Step = "impact" | "reason" | "confirm" | "done";
 
@@ -75,15 +76,16 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { endsAt?: string | null; error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Could not cancel your subscription.");
+      if (!res.ok) { setError(data.error ?? "Could not cancel your subscription."); return; }
       if (data.endsAt) {
         setEndsAt(new Date(data.endsAt).toLocaleDateString("en-US", {
           month: "long", day: "numeric", year: "numeric",
         }));
       }
       setStep("done");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not cancel your subscription.");
+    } catch {
+      // Raw throw text (e.g. "Failed to fetch") must never reach the user.
+      setError(GENERIC_ERRORS.unreachable);
     } finally {
       setBusy(false);
     }

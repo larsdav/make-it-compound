@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { adminSetComp } from "./actions";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Per-user comp (complimentary subscription) control on the admin users
@@ -35,14 +37,21 @@ export function CompToggle({
     }
     setError(null);
     startTransition(async () => {
-      const result = await adminSetComp(userId, true, trimmed);
-      if (result.ok) {
-        setComped(true);
-        setReason(trimmed);
-        setEditing(false);
-        setDraft("");
-      } else {
-        setError(result.error);
+      try {
+        const result = await adminSetComp(userId, true, trimmed);
+        if (result.ok) {
+          setComped(true);
+          setReason(trimmed);
+          setEditing(false);
+          setDraft("");
+        } else {
+          setError(result.error);
+        }
+      } catch (err) {
+        // Editor stays open with the typed reason — grantComp is audited even on
+        // refusal, so a silent failure here would hide a real access change.
+        logClientError("admin.comp_grant_failed", err, { module: "admin.users" });
+        setError(toastActionError(err, "Couldn't save the comp. Check your connection and try again — the account is unchanged."));
       }
     });
   };
@@ -51,12 +60,17 @@ export function CompToggle({
     if (!window.confirm("Revoke this comp? The user loses app access unless another source covers them.")) return;
     setError(null);
     startTransition(async () => {
-      const result = await adminSetComp(userId, false);
-      if (result.ok) {
-        setComped(false);
-        setReason(null);
-      } else {
-        setError(result.error);
+      try {
+        const result = await adminSetComp(userId, false);
+        if (result.ok) {
+          setComped(false);
+          setReason(null);
+        } else {
+          setError(result.error);
+        }
+      } catch (err) {
+        logClientError("admin.comp_revoke_failed", err, { module: "admin.users" });
+        setError(toastActionError(err, "Couldn't revoke the comp. Check your connection and try again — the account is unchanged."));
       }
     });
   };

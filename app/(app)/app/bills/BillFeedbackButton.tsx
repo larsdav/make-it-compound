@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { markBillNotRecurring, undoMarkNotRecurring, setBillFrequency } from "./actions";
 import { usePortalMenu } from "@/lib/hooks/usePortalMenu";
 import type { FrequencyValue } from "@/lib/recurring-overrides";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 interface Props {
   merchantKey: string;
@@ -48,9 +49,9 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
     let result: { error?: string };
     try {
       result = await markBillNotRecurring(merchantKey);
-    } catch {
+    } catch (err) {
       setBusy(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setBusy(false);
@@ -65,8 +66,8 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
             if (r.error) { toast.error(r.error); return; }
             setExcluded(false);
             router.refresh();
-          } catch {
-            toast.error("Couldn't undo — please try again.");
+          } catch (err) {
+            toastActionError(err, "Couldn't undo — please try again.");
           }
         },
       },
@@ -80,9 +81,9 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
     let result: { error?: string };
     try {
       result = await setBillFrequency(merchantKey, freq);
-    } catch {
+    } catch (err) {
       setBusy(false);
-      toast.error("Couldn't reach the server. Please try again.");
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     setBusy(false);

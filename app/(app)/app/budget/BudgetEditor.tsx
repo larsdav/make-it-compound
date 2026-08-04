@@ -17,6 +17,8 @@ import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
 import CollapsibleSection from "@/components/ui/CollapsibleSection";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 type BudgetRow = {
   id: string;
@@ -108,11 +110,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
     let result: Awaited<ReturnType<typeof getBudgetCategoryTransactions>>;
     try {
       result = await getBudgetCategoryTransactions(categoryId, monthStart, monthEnd);
-    } catch {
+    } catch (err) {
       // Server action threw — clear the loading flag so the drill-down doesn't
       // spin on "Loading transactions…" forever.
       setDrillLoading(p => ({ ...p, [categoryId]: false }));
-      toast.error("Couldn't load transactions. Please try again.");
+      toastActionError(err, "Couldn't load transactions. Please try again.");
       return;
     }
     setDrillLoading(p => ({ ...p, [categoryId]: false }));
@@ -124,7 +126,16 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   // just persists + revalidates and bubbles any error string back so the field
   // can revert.
   async function handleSaveAmount(categoryId: string, amountCents: number): Promise<string | void> {
-    const result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+    let result: Awaited<ReturnType<typeof upsertBudgets>>;
+    try {
+      result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+    } catch (err) {
+      // Returning a string is what makes <InlineAmount> revert the field — a
+      // thrown save previously returned undefined, so the row kept showing the
+      // new amount as though it had persisted.
+      logClientError("budget.save_amount_failed", err, { module: "app.budget-editor" });
+      return toastActionError(err, "Couldn't save that amount. Check your connection and try again.");
+    }
     if (result.error) { toast.error(result.error); return result.error; }
     router.refresh();
   }
@@ -133,8 +144,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
     let result: Awaited<ReturnType<typeof deleteBudget>>;
     try {
       result = await deleteBudget(id);
-    } catch {
-      toast.error("Couldn't reach the server. Please try again.");
+    } catch (err) {
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     if (result.error) { toast.error(result.error); setError(result.error); return; }
@@ -146,8 +157,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
     let result: Awaited<ReturnType<typeof toggleBudgetRollover>>;
     try {
       result = await toggleBudgetRollover(id, !current);
-    } catch {
-      toast.error("Couldn't reach the server. Please try again.");
+    } catch (err) {
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     if (result?.error) { toast.error(result.error); return; }
@@ -247,7 +258,13 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                   amountLabel="Expected income amount"
                   disabled={saving}
                   onAdd={async (categoryId, amountCents) => {
-                    const result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+                    let result: Awaited<ReturnType<typeof upsertBudgets>>;
+                    try {
+                      result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+                    } catch (err) {
+                      logClientError("budget.add_income_row_failed", err, { module: "app.budget-editor" });
+                      return toastActionError(err, "Couldn't add that income line. Check your connection and try again.");
+                    }
                     if (result.error) { toast.error(result.error); return result.error; }
                     router.refresh();
                   }}
@@ -356,7 +373,15 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             amountLabel="Budget amount"
             disabled={saving}
             onAdd={async (categoryId, amountCents) => {
-              const result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+              let result: Awaited<ReturnType<typeof upsertBudgets>>;
+              try {
+                result = await upsertBudgets([{ category_id: categoryId, month: monthStart, amount_cents: amountCents }]);
+              } catch (err) {
+                logClientError("budget.add_category_row_failed", err, { module: "app.budget-editor" });
+                const msg = toastActionError(err, "Couldn't add that budget line. Check your connection and try again.");
+                setError(msg);
+                return msg;
+              }
               if (result.error) { toast.error(result.error); setError(result.error); return result.error; }
               router.refresh();
             }}
@@ -375,10 +400,10 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               let result: Awaited<ReturnType<typeof copyLastMonthBudget>>;
               try {
                 result = await copyLastMonthBudget(monthStart);
-              } catch {
+              } catch (err) {
                 setSaving(false);
                 const msg = "Couldn't reach the server. Please try again.";
-                toast.error(msg); setError(msg);
+                setError(toastActionError(err, msg));
                 return;
               }
               setSaving(false);

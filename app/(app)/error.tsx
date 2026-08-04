@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { logClientError } from "@/lib/log-client";
 import Button from "@/components/ui/Button";
+import { isStaleDeploymentError } from "@/lib/errors/stale-deployment";
+import { StaleDeploymentFallback } from "@/components/errors";
 
 export default function AppError({
   error,
@@ -14,6 +16,10 @@ export default function AppError({
   useEffect(() => {
     logClientError("boundary_caught", error, { module: "app.error", digest: error.digest });
   }, [error]);
+
+  // A tab older than the running deployment can't recover via reset() —
+  // its Server Action ids are gone. Offer a reload instead.
+  if (isStaleDeploymentError(error)) return <StaleDeploymentFallback />;
 
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-8">

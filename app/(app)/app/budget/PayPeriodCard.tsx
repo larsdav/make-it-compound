@@ -26,6 +26,7 @@ import {
   type PayFrequency,
 } from "@/lib/budget/pay-periods";
 import { fmtCents as fmt } from "@/lib/format";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 function fmtDate(iso: string): string {
   // Midday avoids any TZ rollover when formatting a date-only string.
@@ -74,8 +75,8 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
         setEditing(false);
         toast.success("Paycheck Cadence saved");
         router.refresh();
-      } catch {
-        toast.error("Couldn't reach the server. Please try again.");
+      } catch (err) {
+        toastActionError(err, "Couldn't reach the server. Please try again.");
       }
     });
   }
@@ -89,8 +90,8 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
         setEditing(false);
         toast.success("Paycheck Cadence removed");
         router.refresh();
-      } catch {
-        toast.error("Couldn't reach the server. Please try again.");
+      } catch (err) {
+        toastActionError(err, "Couldn't reach the server. Please try again.");
       }
     });
   }

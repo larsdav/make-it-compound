@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Notification } from "@/lib/types/db";
 import { useNotificationStream } from "@/lib/hooks/useNotificationStream";
+import { toastActionError, isStaleDeploymentError, toastStaleDeployment } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 import {
   markNotificationRead,
   markAllNotificationsRead,
@@ -113,7 +115,13 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   }, [open]);
 
   async function handleMarkAll() {
-    await markAllNotificationsRead();
+    try {
+      await markAllNotificationsRead();
+    } catch (err) {
+      logClientError("notifications.mark_all_read_failed", err, { module: "portal.notifications-bell" });
+      toastActionError(err, "Couldn't mark those as read. Check your connection and try again.");
+      return;
+    }
     router.refresh();
   }
 
@@ -121,7 +129,17 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
     // Optimistically wipe the list — drop every current id into the dismissed
     // set so the merged `live` array empties immediately.
     dispatchWs({ type: "dismissedMany", ids: items.map((n) => n.id) });
-    await dismissAllNotifications();
+    try {
+      await dismissAllNotifications();
+    } catch (err) {
+      // The optimistic wipe already emptied the panel and the old code's
+      // router.refresh() never ran on a throw — so the list stayed visually
+      // cleared while every notification was still there. Refresh to re-sync.
+      logClientError("notifications.dismiss_all_failed", err, { module: "portal.notifications-bell" });
+      toastActionError(err, "Couldn't clear your notifications. Check your connection and try again.");
+      router.refresh();
+      return;
+    }
     router.refresh();
   }
 
@@ -130,7 +148,14 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
       removeOptimistically(id);
       const fd = new FormData();
       fd.set("id", id);
-      await dismissNotification(fd);
+      try {
+        await dismissNotification(fd);
+      } catch (err) {
+        logClientError("notifications.dismiss_failed", err, { module: "portal.notifications-bell" });
+        toastActionError(err, "Couldn't dismiss that notification. Check your connection and try again.");
+        router.refresh();   // undo the optimistic removal from server state
+        return;
+      }
       router.refresh();
     });
   }
@@ -138,7 +163,15 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   async function handleClick(id: string, actionUrl: string | null) {
     const fd = new FormData();
     fd.set("id", id);
-    await markNotificationRead(fd);
+    try {
+      await markNotificationRead(fd);
+    } catch (err) {
+      // Opening the notification is the user's actual intent and the read flag
+      // is cosmetic, so a failed mark-read logs and still navigates rather than
+      // trapping the click. Skew still surfaces via the global watcher.
+      logClientError("notifications.mark_read_failed", err, { module: "portal.notifications-bell" });
+      if (isStaleDeploymentError(err)) toastStaleDeployment();
+    }
     setOpen(false);
     if (actionUrl) router.push(actionUrl);
     else router.refresh();

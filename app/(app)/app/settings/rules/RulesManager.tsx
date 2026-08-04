@@ -18,6 +18,7 @@ import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Dialog from "@/components/ui/Dialog";
+import { toastActionError } from "@/lib/errors/stale-deployment";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -80,10 +81,10 @@ export default function RulesManager({
         category_id: categoryId,
         amount_cents: amountCents,
       });
-    } catch {
+    } catch (err) {
       // Server action threw — clear saving so the Add button isn't stuck.
       setSaving(false);
-      toast.error("Couldn't reach the server. Check your connection and try again.");
+      toastActionError(err, "Couldn't reach the server. Check your connection and try again.");
       return;
     }
     setSaving(false);
@@ -98,8 +99,8 @@ export default function RulesManager({
     let result: Awaited<ReturnType<typeof deleteCategoryRule>>;
     try {
       result = await deleteCategoryRule(id);
-    } catch {
-      toast.error("Couldn't reach the server. Please try again.");
+    } catch (err) {
+      toastActionError(err, "Couldn't reach the server. Please try again.");
       return;
     }
     if (result?.error) toast.error(result.error);
@@ -114,9 +115,9 @@ export default function RulesManager({
           description: r.applied === 0 ? "No uncategorized transactions matched." : undefined,
         });
         router.refresh();
-      } catch {
+      } catch (err) {
         // Without this the transition settles but the user gets no feedback.
-        toast.error("Couldn't apply rules. Check your connection and try again.");
+        toastActionError(err, "Couldn't apply rules. Check your connection and try again.");
       }
     });
   }

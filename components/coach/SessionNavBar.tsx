@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { pushSessionNavAction } from "@/app/(coach)/coach/clients/[id]/session-nav.actions";
 import { SESSION_NAV_TARGETS } from "@/lib/coach/session-nav";
 import Card from "@/components/ui/Card";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   customerId: string;
@@ -29,13 +31,20 @@ export default function SessionNavBar({ customerId, readOnly }: Props) {
 
   function push(path: string, label: string) {
     startTransition(async () => {
-      const res = await pushSessionNavAction({ customerId, path });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await pushSessionNavAction({ customerId, path });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        setLastPushed(path);
+        toast.success(`Sent — if they're in Compound, ${label} opens on their screen.`);
+      } catch (err) {
+        // lastPushed is only stamped on success — the bar must never claim it
+        // moved the client's screen when the push never left.
+        logClientError("coach.session_nav_push_failed", err, { module: "coach.session-nav" });
+        toastActionError(err, "Couldn't send them there. Check your connection and try again.");
       }
-      setLastPushed(path);
-      toast.success(`Sent — if they're in Compound, ${label} opens on their screen.`);
     });
   }
 

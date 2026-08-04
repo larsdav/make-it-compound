@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { dismissHint } from "@/app/(app)/actions";
+import { isStaleDeploymentError, toastStaleDeployment } from "@/lib/errors/stale-deployment";
 
 interface Props {
   /** Stable key from `HINT_KEYS` in lib/hints.ts. Determines dismiss persistence. */
@@ -40,10 +41,13 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
     startTransition(async () => {
       try {
         await dismissHint(hintKey);
-      } catch {
+      } catch (err) {
         // Network/server failed — roll back so the hint reappears on the
         // next render. The user can try again.
         setHidden(false);
+        // …except under deploy skew, where retrying can never work: the card
+        // silently popping back looks like a dead button, so say why.
+        if (isStaleDeploymentError(err)) toastStaleDeployment();
       }
     });
   }

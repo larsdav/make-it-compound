@@ -23,6 +23,8 @@ import Input from "@/components/ui/Input";
 import StateSelect from "@/components/ui/StateSelect";
 import Button from "@/components/ui/Button";
 import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 export interface HomeValueState {
   provider: string;
@@ -95,7 +97,18 @@ export default function HomeValuePanel({
       return;
     }
     setBusy(true);
-    const res = await previewHomeValue(addr);
+    // Every handler here assigns into a pre-declared `res` and clears `busy` in
+    // the catch: on a throw the old code never reached its `setBusy(false)`, so
+    // the button spun forever with no message.
+    let res: Awaited<ReturnType<typeof previewHomeValue>>;
+    try {
+      res = await previewHomeValue(addr);
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.preview_failed", err, { module: "app.home-value" });
+      toastActionError(err, "Couldn't get an estimate. Check your connection and try again.");
+      return;
+    }
     setBusy(false);
     if ("error" in res && res.error) {
       toast.error(res.error);
@@ -112,7 +125,15 @@ export default function HomeValuePanel({
 
   async function handleLink() {
     setBusy(true);
-    const res = await linkHomeValue(accountId, addr);
+    let res: Awaited<ReturnType<typeof linkHomeValue>>;
+    try {
+      res = await linkHomeValue(accountId, addr);
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.link_failed", err, { module: "app.home-value" });
+      toastActionError(err, "Couldn't link the address. Check your connection and try again — the address you entered is still here.");
+      return;
+    }
     setBusy(false);
     if (res?.error) {
       toast.error(res.error);
@@ -184,7 +205,15 @@ export default function HomeValuePanel({
 
   async function handleRefresh() {
     setBusy(true);
-    const res = await refreshHomeValue(accountId);
+    let res: Awaited<ReturnType<typeof refreshHomeValue>>;
+    try {
+      res = await refreshHomeValue(accountId);
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.refresh_failed", err, { module: "app.home-value" });
+      toastActionError(err, "Couldn't refresh the value. Check your connection and try again — the stored value is unchanged.");
+      return;
+    }
     setBusy(false);
     if (res?.error) {
       toast.error(res.error);
@@ -200,7 +229,18 @@ export default function HomeValuePanel({
 
   async function handleToggle(settings: { autoSync?: boolean; manualOverride?: boolean }) {
     setBusy(true);
-    const res = await updateHomeValueSettings(accountId, settings);
+    let res: Awaited<ReturnType<typeof updateHomeValueSettings>>;
+    try {
+      res = await updateHomeValueSettings(accountId, settings);
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.settings_failed", err, { module: "app.home-value" });
+      toastActionError(err, "Couldn't save that setting. Check your connection and try again.");
+      // Re-read from the server so the toggle snaps back to its real state
+      // rather than sitting on the value the user just clicked.
+      refresh();
+      return;
+    }
     setBusy(false);
     if (res?.error) {
       toast.error(res.error);
@@ -212,7 +252,15 @@ export default function HomeValuePanel({
   async function handleDetach() {
     if (!confirm("Stop auto-valuing this property? Its value becomes manual again. History is kept.")) return;
     setBusy(true);
-    const res = await detachHomeValue(accountId);
+    let res: Awaited<ReturnType<typeof detachHomeValue>>;
+    try {
+      res = await detachHomeValue(accountId);
+    } catch (err) {
+      setBusy(false);
+      logClientError("home_value.detach_failed", err, { module: "app.home-value" });
+      toastActionError(err, "Couldn't stop tracking this property. Check your connection and try again — it's still being auto-valued.");
+      return;
+    }
     setBusy(false);
     if (res?.error) {
       toast.error(res.error);

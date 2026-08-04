@@ -13,6 +13,8 @@ import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import AvatarUpload from "@/components/app/AvatarUpload";
 import type { ComboboxOption } from "@/components/ui/Combobox";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 // ── Timezone options ──────────────────────────────────────────────────────────
 // Derived from Intl.supportedValuesOf at build time would be ideal but that API
@@ -231,7 +233,11 @@ export default function SettingsForm({
 
     // Fire timezone save in parallel (best-effort, separate action).
     if (timezone) {
-      void saveTimezone(timezone);
+      void saveTimezone(timezone).catch((err) => {
+        // Best-effort and parallel to the profile save — the timezone re-syncs
+        // on the next portal load (TimezoneSync), so this never blocks or toasts.
+        logClientError("settings.timezone_save_failed", err, { module: "app.settings-form" });
+      });
     }
 
     let result: Awaited<ReturnType<typeof updateProfile>>;
@@ -245,11 +251,10 @@ export default function SettingsForm({
         pretax_hsa: centsToStr(hsaCents),
         gross_income: centsToStr(grossCents),
       });
-    } catch {
+    } catch (err) {
       setSaving(false);
       const msg = "Couldn't reach the server. Check your connection and try again.";
-      toast.error(msg);
-      setServerError(msg);
+      setServerError(toastActionError(err, msg));
       return;
     }
     setSaving(false);

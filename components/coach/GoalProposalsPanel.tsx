@@ -18,6 +18,8 @@ import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
 import { fmtCentsRound as fmt } from "@/lib/format";
+import { toastActionError } from "@/lib/errors/stale-deployment";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   customerId:       string;
@@ -62,17 +64,23 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
     setProposals((prev) => [optimistic, ...prev]);
     setTitle(""); setAmount(""); setTargetDate(""); setRationale(""); setShow(false);
     startTransition(async () => {
-      const res = await proposeGoal({
-        customerId, title: t, targetAmount: amount,
-        targetDate: targetDate || undefined,
-        rationale: rationale.trim() || undefined,
-      });
-      if (!res.ok) {
+      try {
+        const res = await proposeGoal({
+          customerId, title: t, targetAmount: amount,
+          targetDate: targetDate || undefined,
+          rationale: rationale.trim() || undefined,
+        });
+        if (!res.ok) {
+          setProposals((prev) => prev.filter((p) => p.id !== tmpId));
+          toast.error(res.error);
+        } else {
+          toast.success("Proposal sent to client");
+          router.refresh();
+        }
+      } catch (err) {
+        logClientError("coach.goal_propose_failed", err, { module: "coach.goal-proposals" });
         setProposals((prev) => prev.filter((p) => p.id !== tmpId));
-        toast.error(res.error);
-      } else {
-        toast.success("Proposal sent to client");
-        router.refresh();
+        toastActionError(err, "Couldn't send the proposal. Check your connection and try again.");
       }
     });
   }
@@ -82,10 +90,16 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
     const prev = proposals;
     setProposals((curr) => curr.map((x) => x.id === p.id ? { ...x, status: "withdrawn" as const } : x));
     startTransition(async () => {
-      const res = await withdrawGoalProposal({ customerId, proposalId: p.id });
-      if (!res.ok) {
+      try {
+        const res = await withdrawGoalProposal({ customerId, proposalId: p.id });
+        if (!res.ok) {
+          setProposals(prev);
+          toast.error(res.error);
+        }
+      } catch (err) {
+        logClientError("coach.goal_withdraw_failed", err, { module: "coach.goal-proposals" });
         setProposals(prev);
-        toast.error(res.error);
+        toastActionError(err, "Couldn't withdraw the proposal. Check your connection and try again.");
       }
     });
   }
