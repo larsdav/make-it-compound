@@ -422,7 +422,14 @@
       "Bash(curl -s -o /dev/null -D /tmp/hh.txt -H 'User-Agent: Mozilla/5.0 \\(X11; Linux x86_64\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/126.0.0.0 Safari/537.36' -H 'Accept: text/html' https://makeitcompound.com/ -w '  ttfb=%{time_starttransfer}s')",
       "Bash(python3 /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/2d28a768-c0d1-4e46-8c5a-5965fd336940/scratchpad/analyze.py /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/2d28a768-c0d1-4e46-8c5a-5965fd336940/scratchpad/sites.json)",
       "Bash(grep -vE \"haste|rootDir|^\\\\s*\\\\*|^$\")",
-      "Bash(grep -vE \"haste|rootDir|^\\\\s*\\\\*|^$|Experimental|trace-warn\")"
+      "Bash(grep -vE \"haste|rootDir|^\\\\s*\\\\*|^$|Experimental|trace-warn\")",
+      "Bash(awk -F'\\\\t' '{printf \"%7.2f MiB %s\\\\n\", $1/1048576, $2}')",
+      "Bash(awk -F'\\\\t' '{printf \"%7.2f MiB  %s\\\\n\", $1/1048576, $2}')",
+      "Bash(awk '{s+=$1} END {printf \"%.2f MiB across %d files\\\\n\", s/1048576, NR}')",
+      "Bash(bash /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/2d28a768-c0d1-4e46-8c5a-5965fd336940/scratchpad/measure-admin.sh)",
+      "Bash(echo \"SCRIPT_EXIT=$?\")",
+      "Bash(echo \"---TSC EXIT: $?\")",
+      "Bash(echo \"TSC:$?\")"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

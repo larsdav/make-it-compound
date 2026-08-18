@@ -23,6 +23,43 @@ be confused.
 - **Aggregates exclude only `kind='transfer'`.** Transfer-like categories seeded
   as `expense` silently inflate spending. New transfer categories MUST be
   `kind='transfer'`.
+- **"Money saved" is DIRECTION-AWARE, not just a positive leg (2026-08-18).**
+  Both surfaces that sum wealth-building money — the savings-rate breakdown
+  (`resolveGrossSavings`) and the dashboard rollup (`getWealthBuildingTotals`) —
+  go through the single shared helper `sumEarmarkedContributions`
+  ([lib/savings/earmarked.ts](../lib/savings/earmarked.ts)). Never re-implement
+  the aggregation at a call site; the two surfaces are contractually forbidden
+  from drifting.
+  - Counting only positive legs (`amount_cents > 0`) is REQUIRED but NOT
+    SUFFICIENT. It exists so a fully-connected transfer whose both legs carry
+    the saving category can't net itself to $0. But positive means "money left
+    SOME account" — it is account-agnostic, so a **withdrawal out of a linked
+    savings/investment account is also positive**, and tagging it with the same
+    saving category credits it as saving. Found in production 2026-08-18: $5,500
+    withdrawn read as $5,500 saved, inflating a household's gross rate 21% → 28%.
+  - The **destination** decides, never the source. A leg out of a wealth account
+    counts only when its counterpart lands in another wealth account (savings →
+    brokerage is real investing). Destination resolves from a `confirmed`
+    `transfer_pairs` row, else an opposing leg (exact negative amount, ±3 days,
+    different account); pairing only began 2026-05-26, so the fallback is what
+    covers historical rows. No counterpart found → counted (fails to the prior
+    behaviour, never to silently zeroing a real transfer).
+  - **Do NOT "fix" this by excluding savings/investment accounts.** That was
+    tried and reverted — it deletes real funding legs that merely ORIGINATE in a
+    wealth account. Guard: `__tests__/lib/savings/rate-earmarked-outflow.test.ts`
+    pins all three bugs (netting, the withdrawal over-credit, and this wrong fix).
+  - Withdrawals are DROPPED, not NETTED. This measures money moved toward
+    savings, not the change in savings balances.
+- **Income deposited straight into a wealth account counts as saved (2026-08-18).**
+  A paycheck direct-deposit split into a linked savings account is income (it
+  belongs in the rate's denominator) AND saved (numerator), but it carries an
+  income category and a negative amount, so the transfer-shaped aggregation
+  can't see it at all. `sumEarmarkedContributions({ includeIncomeDeposits })`
+  credits it, bucketed by the destination account (investment → investing, else
+  saving). No double-count with the cash surplus: callers already subtract the
+  earmarked total from surplus before crediting. A `kind='transfer'` category on
+  such an INFLOW is a data defect — it removes the money from income AND fails
+  the `amount_cents > 0` earmarked filter, so the dollars vanish from both sides.
 - **A rejected transfer pair must stay rejected.** The heuristic pairing pass
   (`findHeuristicPairs`, run every Plaid sync + daily cron via `runPairingForUser`)
   excludes legs already in a `confirmed`/`suggested` pair, but a `rejected` pair's
@@ -157,6 +194,32 @@ be confused.
   AI is the fallback. Rules are managed at `/app/settings/rules` (web) and the
   mobile rules screen via the `/api/category-rules` REST mirror (GET list +
   conflict analysis, POST, DELETE, POST `/apply`).
+- **Precedence is `system → rule → PFC → AI`, with ONE gated exception
+  (2026-08-18).** `detectSystemCategory` runs first and its matches are removed
+  from the rule pass (`afterSystem` / `afterSystemRound2`), so a user rule was
+  never even *evaluated* for a row Plaid tagged `TRANSFER_IN`/`TRANSFER_OUT`.
+  A "Fidelity → Investment Transfer" rule was therefore ignored whenever Plaid
+  supplied the PFC and honoured whenever it didn't — the same merchant landing
+  in a different category depending on invisible Plaid metadata. Found in prod
+  2026-08-18; it is why one household's SoFi/Fidelity transfers had to be
+  repaired by hand before their earmarked savings sum was right.
+  - A user rule may now override a system hit **only when the rule's target
+    category is also `kind='transfer'`** (`canRuleOverrideSystemCategory`,
+    `lib/plaid/sync.ts`). The user refines the generic "Account transfer" into
+    their own Savings/Investment Transfer; since both are transfers, every
+    cash-flow aggregate behaves identically.
+  - **Do NOT widen this to arbitrary categories.** The detector's precedence
+    guarantees a detected transfer gets a `kind='transfer'` category and is
+    excluded from spending; a rule pointing a `TRANSFER_OUT` row at a spending
+    category would make real transfers count as spending (the migration-0060
+    class of bug). An unresolvable rule target (renamed/archived category)
+    fails CLOSED for the same reason.
+  - An overridden row is handed to the normal rule path (dropped from
+    `systemHits`, added to `ruleHits`), so `category_source` reads `'rule'` not
+    `'system'`, and the Vectorize embedding gets the refined category instead
+    of the `"Other"` fallback. These rows still skip the Enrich lookup + AI pass
+    (cost), so rule matching uses raw-payload entity ids + the pattern passes.
+  - Guard: `__tests__/lib/plaid/system-rule-override.test.ts`.
 - Rule create/delete SQL + validation are shared in
   `lib/mutations/category-rules.ts`; the "apply to uncategorized" engine is
   `lib/categories/apply-rules.ts` — Server Action and REST mirror both call it,
@@ -532,6 +595,10 @@ be confused.
   `detail.ts` — the shared single-transaction detail assembly behind the web
   `[id]` page and `GET /api/transactions/[id]` (2026-07-15)
 - `lib/transfers/` — transfer pairing (0038)
+- `lib/savings/earmarked.ts` — `sumEarmarkedContributions`, the direction-aware
+  "money moved toward savings" sum + `isWealthAccount`. The ONLY implementation;
+  `lib/savings/rate.ts` (`resolveGrossSavings`) and `lib/wealth-building.ts`
+  (`getWealthBuildingTotals`) both call it so they can't drift
 - `lib/onboarding/default-category-rules.ts` — default rule seed
 - `app/api/transactions/*`, `app/api/categories/*`, `app/api/transaction-links/*`
 
@@ -543,3 +610,9 @@ be confused.
   on missing/out-of-household rows, Plus-gated stream lookup (base never
   queries `recurring_streams`), merchant-history presence/omission +
   entity-id-first matching, transfer-pair direction
+- `__tests__/lib/savings/rate-earmarked-outflow.test.ts` — the direction-aware
+  earmarked contract. Pins all three historical bugs so none can be reintroduced
+  by "fixing" another: leg netting, the withdrawal over-credit, and the
+  exclude-wealth-accounts wrong fix; plus pair-beats-heuristic precedence and
+  direct-deposit splits. Mirrored for the dashboard rollup in
+  `__tests__/lib/wealth-building{,-cache}.test.ts`

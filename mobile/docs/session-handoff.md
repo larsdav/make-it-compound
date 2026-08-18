@@ -1,5 +1,21 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-08-18 — wealth-building numbers change; NO mobile code change.** The
+> "money moved toward savings" sum is now direction-aware
+> (`sumEarmarkedContributions`, lib/savings/earmarked.ts) and additionally
+> credits paycheck splits deposited straight into a linked savings account.
+> `GET /api/wealth-building` calls the same shared helper and its
+> `WealthBuildingResponse` shape is UNCHANGED (`savingCents`/`investingCents`/
+> `totalCents`/`monthsBack`), so mobile inherits the correction with no client
+> edit and nothing is deferred. **Expect the card's value to MOVE, sometimes
+> down**: a mis-tagged WITHDRAWAL out of a linked savings/investment account
+> used to be credited as saving and no longer is (prod case: $5,500 withdrawn
+> read as $5,500 saved). A household whose only "saving" was such withdrawals
+> now correctly totals 0 and the card auto-hides on `totalCents <= 0` — that is
+> the intended outcome, not a regression. The savings-rate *breakdown*
+> (`grossRatePct`, the reveal card) remains web-only — no REST route, no mobile
+> screen — so there is nothing to mirror there.
+
 > **2026-08-01 — Apple IAP LIVE (build 68 approved + released) · Play
 > Billing G4 IN TREE (Android purchase UI).** Build 68 shipped after a
 > 3.1.2 metadata-only rejection (Terms-of-Use link added to the App

@@ -319,6 +319,38 @@ export function needsAiCategorization(
   return !alreadyCategorizedPlaidIds.has(plaidTransactionId);
 }
 
+/**
+ * May a user's own rule override a SYSTEM-detected category? (2026-08-18)
+ *
+ * `detectSystemCategory` runs before the rule pass and its matches are removed
+ * from it, so until this gate existed a user rule was never evaluated at all
+ * for a row Plaid tagged TRANSFER_IN/TRANSFER_OUT: a "Fidelity → Investment
+ * Transfer" rule was ignored whenever Plaid supplied the PFC and honoured
+ * whenever it didn't, putting the same merchant in different categories
+ * depending on invisible Plaid metadata (found in prod 2026-08-18).
+ *
+ * The detector's precedence is not arbitrary — it guarantees a detected
+ * transfer lands on a `kind='transfer'` category and is therefore excluded
+ * from spending aggregates. So the override is allowed ONLY when the rule's
+ * target is ALSO `kind='transfer'`: the user may refine the generic "Account
+ * transfer" into their own Savings/Investment Transfer (both transfers, so
+ * every cash-flow aggregate behaves identically), while a rule pointing at a
+ * spending category still loses. Letting that through would make real
+ * transfers count as spending — the migration-0060 class of bug.
+ *
+ * Returns false for an unresolvable target (a rule naming a category the user
+ * has since renamed/archived), so an unknown name can never silently strip a
+ * transfer's exclusion. Pure + exported for unit testing without the full
+ * D1-backed pipeline, mirroring the helpers above.
+ */
+export function canRuleOverrideSystemCategory(
+  ruleTargetCategoryId: string | null | undefined,
+  transferCategoryIds:  ReadonlySet<string>,
+): boolean {
+  if (!ruleTargetCategoryId) return false;
+  return transferCategoryIds.has(ruleTargetCategoryId);
+}
+
 export type DedupDecision =
   | { action: "insert" }
   | { action: "skip" }
@@ -514,11 +546,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // Active only — new transactions must never be assigned into an archived
   // (retired) category.
   const { results: catRows } = await env.DB_CORE
-    .prepare("SELECT id, name FROM categories WHERE user_id = ? AND is_archived = 0")
+    .prepare("SELECT id, name, kind FROM categories WHERE user_id = ? AND is_archived = 0")
     .bind(userId)
-    .all<{ id: string; name: string }>();
+    .all<{ id: string; name: string; kind: string }>();
   const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));
   const validCategoryNames = Array.from(categoryIdByName.keys());
+  // Transfer-category ids — gates the system-hit rule override below, which
+  // must never move a detected transfer onto a spending category.
+  const transferCategoryIds = new Set(
+    (catRows ?? []).filter((c) => c.kind === "transfer").map((c) => c.id),
+  );
 
   // ── System-category detection (interest charges + intra-account transfers) ─
   // Runs FIRST so AI never overrides an interest charge with a generic
@@ -717,6 +754,55 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     // returns — don't pay for the call.
     if (!needsAiCategorization(t.transaction_id, alreadyCategorizedPlaidIds)) continue;
     needsAI.push(t);
+  }
+
+  // ── User-rule refinement of system-detected transfers ──────────────────────
+  // The system detector runs before the rule pass and its matches are removed
+  // from it (`afterSystem`/`afterSystemRound2`), so until 2026-08-18 a user's
+  // OWN rule was never even evaluated for a row Plaid tagged TRANSFER_IN/OUT.
+  // A "Fidelity → Investment Transfer" rule was therefore silently ignored
+  // whenever Plaid supplied the PFC, and honoured whenever it didn't — the same
+  // merchant landing in a different category depending on invisible Plaid
+  // metadata (the inconsistency found in prod 2026-08-18).
+  //
+  // The detector's precedence exists for a real reason: it guarantees a
+  // transfer gets a `kind='transfer'` category so it's excluded from spending.
+  // So this override is GATED on the rule's target ALSO being kind='transfer' —
+  // the user may refine the generic "Account transfer" into their own
+  // Savings/Investment Transfer, but a rule pointing at a spending category
+  // still loses, preserving the cash-flow invariant (the migration-0060 class
+  // of bug). See specs/transactions-and-categorization.md.
+  //
+  // These rows deliberately skipped the Enrich lookup + AI pass above (cost),
+  // so entity ids come from the raw payload only; pattern passes still apply.
+  for (const t of usable) {
+    if (!systemHits.has(t.transaction_id)) continue;
+    const merchant = t.merchant_name ?? t.name;
+    const payloadIds = payloadEntityIds(t);
+    const hit = matchRule(
+      {
+        rawMerchant:           merchant,
+        amountCents:           Math.round(t.amount * 100),
+        entityId:              payloadIds.merchantEntityId,
+        counterpartyEntityId:  payloadIds.counterpartyEntityId,
+      },
+      rules,
+    );
+    if (!hit) continue;
+    // Unknown or non-transfer target → keep the detector's classification.
+    const targetId = categoryIdByName.get(hit.categoryName);
+    if (!canRuleOverrideSystemCategory(targetId, transferCategoryIds)) continue;
+    // Hand the row to the normal rule path: dropping it from systemHits makes
+    // the INSERT below resolve it through `categorized` (so category_source
+    // becomes 'rule', not 'system') and gives the Vectorize embedding the
+    // refined category instead of the "Other" fallback.
+    systemHits.delete(t.transaction_id);
+    ruleHits.set(t.transaction_id, {
+      category:     hit.categoryName,
+      merchantName: intelligence.get(merchant)?.cleanMerchantName ?? merchant,
+      confidence:   "high",
+      source:       "rule",
+    });
   }
 
   // ── AI categorization (Workers AI) for the rump unmatched set ──────────────

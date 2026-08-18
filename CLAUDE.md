@@ -598,6 +598,44 @@ in the linked spec.
   Saving/investing categories MUST be `kind='transfer'` (+ optional `flow_role`); `flow_role`
   without `kind='transfer'` double-counts as spending (0060 bug).
   ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md))
+- **Sync categorization precedence: `system → rule → PFC → AI`, one gated exception
+  (2026-08-18).** `detectSystemCategory` runs before the rule pass and its matches are REMOVED
+  from it (`afterSystem`/`afterSystemRound2` in [lib/plaid/sync.ts](lib/plaid/sync.ts)), so a
+  user rule was never *evaluated* for a row Plaid tagged `TRANSFER_IN`/`TRANSFER_OUT` — a
+  "Fidelity → Investment Transfer" rule was ignored when Plaid supplied the PFC and honoured when
+  it didn't, putting the same merchant in different categories per invisible Plaid metadata.
+  A user rule may now override a system hit **ONLY when the rule's target is also
+  `kind='transfer'`** (`canRuleOverrideSystemCategory`) — refining generic "Account transfer" into
+  the user's own Savings/Investment Transfer, where every cash-flow aggregate behaves identically.
+  **Never widen this to arbitrary categories:** the detector's precedence is what guarantees a
+  detected transfer is excluded from spending, so a rule pointing a `TRANSFER_OUT` row at a
+  spending category would make real transfers count as spending (migration-0060 class of bug).
+  An unresolvable rule target (renamed/archived category) fails CLOSED. Overridden rows move from
+  `systemHits` to `ruleHits`, so `category_source` reads `'rule'` and the Vectorize embedding gets
+  the refined category; they still skip Enrich + AI (cost), matching on raw-payload entity ids +
+  pattern passes. Guard: `__tests__/lib/plaid/system-rule-override.test.ts`.
+  ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md))
+- **"Money saved" is direction-aware (2026-08-18).** Every wealth-building sum goes through
+  `sumEarmarkedContributions` ([lib/savings/earmarked.ts](lib/savings/earmarked.ts)) — the SOLE
+  implementation, called by BOTH `resolveGrossSavings` ([lib/savings/rate.ts](lib/savings/rate.ts))
+  and `getWealthBuildingTotals` ([lib/wealth-building.ts](lib/wealth-building.ts)); never
+  re-implement it at a call site. `amount_cents > 0` is necessary (it stops a fully-connected
+  transfer netting itself to $0) but NOT sufficient: positive = "money left SOME account", so a
+  **WITHDRAWAL out of a linked savings/investment account is positive too** and, tagged with the
+  same saving category, was credited as saving — prod 2026-08-18, $5,500 withdrawn read as $5,500
+  saved and inflated a household's gross rate 21% → 28%. The DESTINATION decides, never the source:
+  a leg out of a wealth account counts only when its counterpart lands in another wealth account
+  (savings → brokerage is real investing), resolved via a `confirmed` `transfer_pairs` row else an
+  opposing leg (exact negative amount, ±3 days, different account — pairing only began 2026-05-26,
+  so the fallback covers history); no counterpart found → counted (fails to the prior behaviour).
+  **Do NOT "fix" this by excluding savings/investment accounts** — tried and reverted, it deletes
+  real funding legs that merely ORIGINATE in a wealth account. Withdrawals are DROPPED, not NETTED
+  (this measures money moved toward savings, not balance change). Income direct-deposited into a
+  wealth account (a paycheck split) IS saved and is credited via `includeIncomeDeposits` — a
+  `kind='transfer'` category on such an INFLOW is a data defect that deletes the money from BOTH
+  sides (excluded from income, and negative so it fails the earmarked filter). Guard:
+  `__tests__/lib/savings/rate-earmarked-outflow.test.ts` pins all three bugs.
+  ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md))
 - **Budget methods are first-class (full detail: [specs/budget-methods.md](specs/budget-methods.md)).**
   Never assume three-bucket. Method-specific fields go in the `method_data` JSON column on
   `budget_setup`; queryable shared concepts (sinking funds, fixed bills, zero-based categories)

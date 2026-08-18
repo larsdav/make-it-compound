@@ -18,9 +18,9 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { WEALTH_BUILDING_ROLES } from "@/lib/categories/flow-role";
+import { sumEarmarkedContributions } from "@/lib/savings/earmarked";
 import { CacheService } from "@/lib/db/cache-service";
 
 // 1h KV backstop. The window is calendar-month anchored (it only shifts at the
@@ -62,8 +62,6 @@ export interface WealthBuildingTotals {
   /** savingCents + investingCents — the headline number. */
   totalCents:     number;
 }
-
-const EMPTY: WealthBuildingTotals = { savingCents: 0, investingCents: 0, totalCents: 0 };
 
 /**
  * Sum the funding outflow into saving + investing categories over the last
@@ -112,43 +110,33 @@ export async function getWealthBuildingTotals(
   ).bind(...catSc.binds, ...WEALTH_BUILDING_ROLES).all<{ id: string; flow_role: string }>();
 
   const roleById = new Map((cats ?? []).map((c) => [c.id, c.flow_role]));
-  if (roleById.size === 0) {
-    // Cache the empty result too — a user with no wealth-building categories
-    // would otherwise re-run the categories query on every dashboard load.
-    await env.KV_CACHE.put(cacheKey, JSON.stringify(EMPTY), { expirationTtl: CACHE_TTL_SECONDS }).catch(() => undefined);
-    return EMPTY;
-  }
 
-  // 2. Sum the funding OUTFLOW leg (positive amount_cents = money leaving an
-  //    account, Plaid convention) into those categories over the window, bucketed
-  //    by category so we can split saving vs investing. Counting only the outflow
-  //    leg means a fully-connected transfer whose BOTH legs carry the category
-  //    doesn't cancel itself to 0 (the destination INFLOW leg is negative and
-  //    excluded), and we never depend on classifying the destination account —
-  //    a saving funded FROM a savings-subtype account still counts. Matches
-  //    [[lib/savings/rate]].resolveGrossSavings so the two surfaces can't drift.
+  // No early return on an empty roleById: since 2026-08-18 a paycheck split
+  // deposited straight into a linked savings account counts as saved, and that
+  // has no flow_role category to find — a user can be saving without ever
+  // having tagged one. The card still auto-hides on an all-zero result below
+  // (the contract callers rely on), it just no longer decides that before
+  // looking. resolveGrossSavings makes the same call with the same inputs, so
+  // the two surfaces can't disagree about what counts.
+
+  // 2. Sum the funding OUTFLOW leg into those categories over the window, plus
+  //    paycheck splits deposited straight into a wealth account. DIRECTION-AWARE:
+  //    counting only positive legs stops a fully-connected transfer from
+  //    cancelling itself to 0, but "positive" alone means "money left SOME
+  //    account" — a WITHDRAWAL out of a linked savings account is positive too,
+  //    and tagging it with the same saving category used to credit it as saving.
+  //    The destination decides; full rule in [[lib/savings/earmarked]], shared
+  //    with [[lib/savings/rate]].resolveGrossSavings so the two can't drift.
   const cutoff = windowStartUtc(monthsBack);
-  const txSc = householdScopeSql(useScope, "user_id");
-  const idPh = [...roleById.keys()].map(() => "?").join(",");
-  // Ledger seam — household-scoped read via the primary user's store (one shard today).
-  const { results: sums } = await ledgerForUser(userId, env).prepare(
-    `SELECT category_id, SUM(amount_cents) AS cents
-       FROM transactions
-      WHERE ${txSc.whereClause}
-        AND date >= ?
-        AND amount_cents > 0
-        AND pending = 0
-        AND category_id IN (${idPh})
-      GROUP BY category_id`,
-  ).bind(...txSc.binds, cutoff, ...roleById.keys()).all<{ category_id: string; cents: number }>();
-
-  let savingCents = 0;
-  let investingCents = 0;
-  for (const row of sums ?? []) {
-    const role = roleById.get(row.category_id);
-    if (role === "investing") investingCents += row.cents;
-    else if (role === "saving") savingCents += row.cents;
-  }
+  const { savingCents, investingCents } = await sumEarmarkedContributions({
+    userId,
+    env,
+    scope: useScope,
+    roleById,
+    start: cutoff,
+    excludePending: true,
+    includeIncomeDeposits: true,
+  });
   const totals: WealthBuildingTotals = { savingCents, investingCents, totalCents: savingCents + investingCents };
   await env.KV_CACHE.put(cacheKey, JSON.stringify(totals), { expirationTtl: CACHE_TTL_SECONDS }).catch(() => undefined);
   return totals;

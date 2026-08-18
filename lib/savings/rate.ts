@@ -15,6 +15,10 @@
  * same basis the dashboard health-score savings factor uses. All queries are
  * household-scoped ([[lib/household]]) and transfer-excluded (saving moves must
  * not read as spending — see CLAUDE.md `category.kind` vs `flow_role`).
+ *
+ * The earmarked saving/investing leg is DIRECTION-AWARE and lives in
+ * [[lib/savings/earmarked]] — shared with [[lib/wealth-building]] so the rate
+ * and the dashboard rollup can never disagree about what counts as "saved".
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
@@ -22,6 +26,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
+import { sumEarmarkedContributions } from "@/lib/savings/earmarked";
 import {
   blendedSavingsRate,
   grossSavingsBreakdown,
@@ -126,10 +131,13 @@ export async function resolveGrossSavings(
 
   const pretax = await loadHouseholdPretax(userId, env);
 
-  // Earmarked wealth-building transfers (flow_role 'saving'/'investing'), credited
-  // explicitly so deliberate savings/investing show even when net cash flow is flat
-  // or negative. Net cents per role over the window, monthly-averaged on the same
-  // active-month basis as the net flow.
+  // Earmarked wealth-building contributions (flow_role 'saving'/'investing' plus
+  // paycheck splits deposited straight into a wealth account), credited explicitly
+  // so deliberate savings/investing show even when net cash flow is flat or
+  // negative. Direction-aware — a mis-tagged WITHDRAWAL out of a linked savings
+  // account is not credited as saving. The full rule (and why a blanket
+  // account-type filter is wrong) lives in [[lib/savings/earmarked]], which
+  // [[lib/wealth-building]] also calls so the two surfaces can't drift.
   const scCat = householdScopeSql(scope, "user_id");
   const ewbCatsRes = await env.DB_CORE
     .prepare(
@@ -139,36 +147,16 @@ export async function resolveGrossSavings(
     .bind(...scCat.binds)
     .all<{ id: string; flow_role: string }>();
   const ewbCats = ewbCatsRes.results ?? [];
-  let savingNetCents = 0;
-  let investNetCents = 0;
-  if (ewbCats.length > 0) {
-    const roleById = new Map(ewbCats.map((c) => [c.id, c.flow_role]));
-    const scLed = householdScopeSql(scope, "user_id");
-    const ph = ewbCats.map(() => "?").join(",");
-    const ewbSums = await ledger
-      .prepare(
-        // Count only the funding OUTFLOW leg (positive cents in Plaid convention =
-        // money leaving an account). When both sides of an internal transfer are
-        // connected and BOTH legs carry the category, the destination INFLOW leg
-        // (negative cents) is excluded by `amount_cents > 0`, so the pair doesn't
-        // cancel itself to $0. This deliberately does NOT key off account type: a
-        // saving funded FROM a savings-subtype account still counts (an earlier
-        // "exclude savings/investment destination accounts" approach wrongly
-        // deleted those funding legs). Trade-off: a withdrawal mis-tagged with the
-        // same category isn't subtracted — fine for a "money moved toward savings"
-        // signal, and it matches [[lib/wealth-building]] so the two can't drift.
-        `SELECT category_id, SUM(amount_cents) AS net FROM transactions
-         WHERE ${scLed.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0 AND category_id IN (${ph})
-         GROUP BY category_id`,
-      )
-      .bind(...scLed.binds, start, earmarkedEnd, ...ewbCats.map((c) => c.id))
-      .all<{ category_id: string; net: number }>();
-    for (const r of ewbSums.results ?? []) {
-      const net = Math.max(0, r.net); // defensive; the SQL already restricts to > 0
-      if (roleById.get(r.category_id) === "saving") savingNetCents += net;
-      else investNetCents += net;
-    }
-  }
+  const { savingCents: savingNetCents, investingCents: investNetCents } =
+    await sumEarmarkedContributions({
+      userId,
+      env,
+      scope,
+      roleById: new Map(ewbCats.map((c) => [c.id, c.flow_role])),
+      start,
+      end: earmarkedEnd,
+      includeIncomeDeposits: true,
+    });
   const div = months > 0 ? months : 1;
   const earmarked = {
     savingCents: Math.round(savingNetCents / div),
