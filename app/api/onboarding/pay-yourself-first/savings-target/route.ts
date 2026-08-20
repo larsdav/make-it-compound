@@ -27,6 +27,9 @@ import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { payYourselfFirstTargetCents, PYF_TARGET_TYPES } from "@/lib/budget-methods/types";
+import {
+  SAVINGS_BASES, availableToSpendCents, resolveSavingsBasisContext, type SavingsBasis,
+} from "@/lib/budget-methods/savings-basis";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import type { PayYourselfFirstSetupStateResponse } from "@/schemas/api/responses";
@@ -36,6 +39,9 @@ const log = logger.child({ module: "api.onboarding.pay-yourself-first.savings-ta
 const bodySchema = z.object({
   savings_target_type:  z.enum(PYF_TARGET_TYPES),
   savings_target_value: z.number().int().min(1),
+  /** Which income a PERCENTAGE target is a share of. Optional so existing
+   *  clients keep the take-home meaning they were built against. */
+  savings_target_basis: z.enum(SAVINGS_BASES).optional(),
 });
 
 export async function GET() {
@@ -81,6 +87,11 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
   const { savings_target_type: targetType, savings_target_value: targetValue } = parsed.data;
+  // A fixed dollar target is basis-free — it isn't a share of anything, so
+  // storing 'gross' against one would be a meaningless (and misleading) flag.
+  const basis: SavingsBasis = targetType === "percentage"
+    ? (parsed.data.savings_target_basis ?? "take_home")
+    : "take_home";
 
   const env  = await getEnvAsync();
   const core = openWriteSession(env.DB_CORE);
@@ -99,14 +110,26 @@ export async function POST(req: NextRequest) {
       return apiError(400, "Your savings target can't exceed your income", { code: "target_exceeds_income" });
     }
 
-    const targetCents = payYourselfFirstTargetCents(income, targetType, targetValue)!;
+    // On the gross basis the percentage is a share of DECLARED GROSS, and the
+    // employee's own deferrals already cover part of it — so only the remainder
+    // is subtracted from take-home. `resolveSavingsBasisContext` falls back to
+    // take-home (reporting `grossMissing`) when no gross is declared, rather
+    // than resolving a target of "25% of nothing" to $0.
+    const basisCtx = await resolveSavingsBasisContext(user.id, env, basis, income);
+    if (basis === "gross" && basisCtx.grossMissing) {
+      return apiError(409, "Add your gross (pre-tax) pay in Settings before setting a target as a share of gross", {
+        code: "gross_income_missing",
+      });
+    }
+    const targetCents = payYourselfFirstTargetCents(basisCtx.basisIncomeCents, targetType, targetValue)!;
     await dbUpsertBudgetSetup(core, user.id, {
       budgetMethod: "pay_yourself_first",
       methodData: {
         savings_target_type:      targetType,
         savings_target_value:     targetValue,
+        savings_target_basis:     basis,
         savings_target_cents:     targetCents,
-        available_to_spend_cents: income - targetCents,
+        available_to_spend_cents: availableToSpendCents(income, targetCents, basisCtx.pretaxOwnCents),
       },
     });
 

@@ -730,6 +730,9 @@ type PyfDetail = NonNullable<ClientBudgetSetupResponse["payYourselfFirst"]>;
 
 const PYF_TRANSFER_COPY: Record<PyfDetail["transferStatus"], string> = {
   detected:     "Transfer recorded",
+  // 'partial' is rendered with the running total below; this is the fallback
+  // when the additive savedCents field is absent (older payload).
+  partial:      "Saving in progress this month",
   not_detected: "Transfer not recorded yet",
   untrackable:  "Transfer status unknown — no savings account connected",
 };
@@ -816,7 +819,9 @@ function PayYourselfFirstDetailSection({
           : "text-gray-500 dark:text-ink-50/65"
       }`}>
         {pyf.transferStatus === "detected" ? "✓ " : ""}
-        {PYF_TRANSFER_COPY[pyf.transferStatus]}
+        {pyf.transferStatus === "partial" && pyf.transferSavedCents != null
+          ? `${fmtCentsRound(pyf.transferSavedCents)} of ${fmtCentsRound(pyf.savingsTargetCents)} saved so far`
+          : PYF_TRANSFER_COPY[pyf.transferStatus]}
         {pyf.transferStatus === "detected" && pyf.transferDetectedDate ? ` — ${pyf.transferDetectedDate}` : ""}
       </p>
 

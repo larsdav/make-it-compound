@@ -289,6 +289,7 @@ with an error — add the comment before running. Files already recorded in
 - **Always** `Remove-Item -Recurse -Force .open-next` before switching deploy targets (dev↔prod). The OpenNext build appends to `.open-next/cloudflare/next-env.mjs`; stale files from a previous target cause a "Multiple exports with the same name" esbuild error.
 - **Always** deploy the consumer worker after the main worker for the same env — `lib/plaid/sync.ts` runs in the consumer.
 - If `npm run deploy` (prod) fails with exit code `3221226505` (Windows 0xC0000409 worker crash during static gen), retry once with a fresh `Remove-Item -Recurse -Force .open-next` — it's transient memory pressure, not a code error.
+- **`Failed to provision remote R2 bucket "make-it-compound-opennext-cache" … 401` is TRANSIENT — do NOT rebuild (2026-08-20).** Only the prod script runs `opennextjs-cloudflare deploy`, which populates the R2 incremental cache before uploading; `deploy:dev` is a plain `wrangler deploy --env dev` and never exercises this path, so a green dev deploy says nothing about it. The 401 comes from the bucket-existence check and looks exactly like a missing R2 scope — **it usually isn't**. Confirm with `npx wrangler r2 bucket list` (lists the bucket = auth is fine; note `wrangler whoami` does NOT enumerate an R2 scope even when access works, so its output is not evidence either way). The failure happens AFTER the build and BEFORE the worker upload, so the prod build in `.open-next` is still good: retry with **`npx opennextjs-cloudflare deploy` alone** — it reuses that build and skips the ~20-minute rebuild `npm run deploy` would redo. Don't clean `.open-next` first; that's what forces the rebuild.
 - Warnings about `duplicate-case` in `handler.mjs` and `suspicious-nullish-coalescing` are harmless pre-existing minified-bundle noise — ignore them.
 - **`"minify": true` in `wrangler.jsonc` is load-bearing (2026-07-21).** The main worker crossed Cloudflare's 10 MiB compressed upload limit (error 10027); wrangler's minify pass brings it to ~7.7 MiB gzipped (+ ~0.75 MiB wasm/fonts). Never remove it, and if a deploy fails with 10027 again the bundle has genuinely outgrown the headroom — trim before deploying.
 - Use PowerShell syntax (`Remove-Item`, not `rm -rf`) since the shell is PowerShell on Windows.
@@ -635,6 +636,16 @@ in the linked spec.
   `kind='transfer'` category on such an INFLOW is a data defect that deletes the money from BOTH
   sides (excluded from income, and negative so it fails the earmarked filter). Guard:
   `__tests__/lib/savings/rate-earmarked-outflow.test.ts` pins all three bugs.
+  **Pre-tax is added PRORATED, never raw (2026-08-20).** 401k/match/HSA are declared MONTHLY and
+  never appear as transactions, so the transfer rollup structurally can't see them (a payroll-only
+  saver read $0 on the dashboard card). `proratePretaxForWindow`
+  ([lib/wealth-building.ts](lib/wealth-building.ts)) scales them onto the card's month-TO-DATE
+  window first — a raw add overstates every day but the last of the month, the same basis mismatch
+  `savingsRateBasis` exists to prevent; same convention as the health score's `prorateMonthlyCents`,
+  so card and score agree. Employer match stays a SEPARATE field + UI row (counts toward the future,
+  is not the user's own saving). REST `totalCents` stays TRANSFERS-ONLY (older mobile builds read it
+  as the headline + auto-hide on `<= 0`); `pretaxOwnCents`/`pretaxMatchCents`/`combinedCents` are
+  optional additions. Guard: `__tests__/lib/wealth-building-pretax.test.ts`.
   ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md))
 - **Budget methods are first-class (full detail: [specs/budget-methods.md](specs/budget-methods.md)).**
   Never assume three-bucket. Method-specific fields go in the `method_data` JSON column on
@@ -697,10 +708,43 @@ in the linked spec.
     immune by construction. Restore = un-archive (only completed `method_change`, <12mo else
     `setup_expired`; `coach_reset` → `not_restorable`). `budget_method_history` append-only.
     Gap-period txns flagged (`gap_review_from/to`), never auto-remapped.
+  - **Savings-target BASIS — `take_home` (default) vs `gross` (2026-08-20).** A target that is a
+    % of TAKE-HOME cannot count 401(k)/HSA (that money isn't in take-home) — crediting it anyway is
+    the `savingsRateBasis` mismatch AND silently RAISES the spending allowance. The coherent fix is
+    to move the BASIS: `savings_target_basis:'gross'` on PYF `method_data` puts the % on declared
+    gross pay, counts the employee's own deferrals toward it, and subtracts only the REMAINDER from
+    take-home (`availableToSpendCents`, [lib/budget-methods/savings-basis.ts](lib/budget-methods/savings-basis.ts)).
+    **Employer match is excluded from BOTH sides** (own saving ÷ own pay); the `/app/analytics`
+    Real Savings Rate card is the one that counts match, against a matching "gross pay + match"
+    denominator — don't unify them. Default is `take_home` and the zod default is load-bearing: an
+    existing row has no basis key, and any other default restates every current user's target.
+    `gross` requested with no declared gross FALLS BACK to take-home and reports `grossMissing`
+    (409 `gross_income_missing` on write) — never a target of "25% of nothing" resolving to $0.
+    A `fixed_amount` target is basis-free (it's a share of nothing) and always stores `take_home`.
+    **ONLY PYF may use `gross`.** Methods that PARTITION SPENDING cannot: 50/30/20's percentages
+    must total exactly 100 of ONE income figure (`percentages_invalid`), and on gross the
+    needs+wants share alone can exceed take-home — an unbalanceable budget; zero-based and envelope
+    likewise can't allocate the taxes/deferrals that never reach the account. Those methods stay on
+    take-home and credit pre-tax to their savings PROGRESS, never their targets. The basis lives in
+    the read-time overlay (`applyProfileTakeHome`), so a caller that skips the basis context gets
+    the take-home meaning — pass it wherever a gross target must resolve. Guard:
+    `__tests__/lib/budget-methods/savings-basis.test.ts` (pins the rejected mixed basis too).
   - **PYF:** no transaction categories (Vectorize `bucketOrCategory: null`); per-category surfaces
     must method-gate PYF out (anomaly detector skips it). Available-to-spend is always
     `income − savings_target_cents` (nothing else subtracted); derived values recomputed every save.
-    Savings-transfer detection best-effort ("not yet recorded"). On-ramp: 60-day upgrade prompt +
+    **Savings-transfer detection (rewritten 2026-08-18)** sums the WHOLE month, not one txn in the
+    first 5 days — the old shape assumed a monthly lump sum and silently reported `not_detected`
+    for biweekly, split, and direct-deposit savers. Two paths: inflows into a wealth account
+    (category-free — PYF assigns no categories; catches paycheck splits) + checking outflows with a
+    saving/investing `flow_role` whose destination isn't connected (catches unconnected brokerages).
+    Dedup via CONFIRMED `transfer_pairs` ONLY — an amount+date heuristic collapses two different
+    same-amount transfers days apart (a real pattern). Four states now: `detected`/`partial`/
+    `not_detected`/`untrackable`, with `savedCents` present in EVERY state so UI shows
+    "$1,083 of $1,531", never a bare boolean. **Pre-tax 401k/HSA is EXCLUDED** — the target is a %
+    of take-home, so crediting pre-tax against it is the `savingsRateBasis` mismatch; move the
+    target BASIS to gross instead of widening the numerator. Copy stays best-effort and never
+    accuses ("not yet recorded", never "missed"); `partial` is facts-only. Guard:
+    `__tests__/lib/budget-methods/pyf-transfer-detection.test.ts`. On-ramp: 60-day upgrade prompt +
     `pyf.method_upgraded` event — don't remove without discussion.
   - **Envelope:** negative carry rolls forward (no floor); `carry_out` never stored (always
     `funded + carry_in − netSpend`); month roll is lazy (`ensureEnvelopeMonth`, no cron, `carry_in`

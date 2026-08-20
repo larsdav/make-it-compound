@@ -13,7 +13,8 @@ import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
-import { getWealthBuildingTotals } from "@/lib/wealth-building";
+import { getWealthBuildingTotals, proratePretaxForWindow } from "@/lib/wealth-building";
+import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import { isPlusTier } from "@/lib/billing/tier";
 import { getDashboardCashflowAgg, getDashboardPrevAgg, getDashboardChannelAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
@@ -45,6 +46,7 @@ import {
   type BudgetSetupRow,
 } from "@/lib/budget-methods/setup";
 import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
+import { resolveSavingsBasisContext } from "@/lib/budget-methods/savings-basis";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import { computeMonthPace, type MonthPace } from "@/lib/budget/month-pace";
 import { MonthPaceMeter } from "@/components/app/MonthPaceMeter";
@@ -192,13 +194,13 @@ export default async function AppDashboard({
         resolveProfileTakeHomeCents(env.DB_CORE, budgetView.budgetOwnerId),
       ]);
       if (!row) return null;
-      const setup = applyProfileTakeHome({
+      const draft = {
         id:                    row.id,
         userId:                row.user_id,
         budgetMethod:          row.budget_method,
         setupVersion:          row.setup_version,
         monthlyIncomeCents:    row.monthly_income_cents,
-        incomeSource:          row.monthly_income_cents !== null ? "setup" : null,
+        incomeSource:          (row.monthly_income_cents !== null ? "setup" : null) as "setup" | null,
         methodData:            parseMethodData(row.method_data),
         zeroBasedData:         parseZeroBasedMethodData(row.method_data),
         fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
@@ -208,7 +210,15 @@ export default async function AppDashboard({
         completedAt:           row.completed_at,
         createdAt:             row.created_at,
         updatedAt:             row.updated_at,
-      }, profileTakeHomeCents);
+      };
+      // A PYF target on the GROSS basis needs the declared gross + pre-tax to
+      // resolve; every other method (and the take-home basis) skips the read.
+      const pyfBasis = draft.payYourselfFirstData.savings_target_basis;
+      const basisCtx = pyfBasis === "gross"
+        ? await resolveSavingsBasisContext(budgetView.budgetOwnerId, env, "gross", profileTakeHomeCents)
+            .catch(() => null)
+        : null;
+      const setup = applyProfileTakeHome(draft, profileTakeHomeCents, basisCtx);
       return { ...setup, rawMethodData: row.method_data };
     })();
 
@@ -294,6 +304,14 @@ export default async function AppDashboard({
   // Wealth-building rollup (saving + investing transfers this month). Reuses the
   // already-resolved household scope; auto-hides when nothing was set aside.
   const wealthBuildingP = getWealthBuildingTotals(userId, 1, env, scope).catch(() => null);
+
+  // The pre-tax half of the same card — 401(k)/match/HSA never appear as
+  // transactions, so the transfer rollup above structurally cannot see them.
+  // Prorated onto the card's month-to-date window at render (both figures must
+  // share a basis). Best-effort: a failure just renders the transfers-only card.
+  const wealthPretaxP = loadHouseholdPretax(userId, env)
+    .then((p) => (p.hasData ? proratePretaxForWindow(p, 1) : null))
+    .catch(() => null);
 
   const winRowP = winWeekStart
     ? env.DB_CORE.prepare(
@@ -786,6 +804,7 @@ export default async function AppDashboard({
           channelAggP={channelAggP}
           roundupWindowTxnsP={roundupWindowTxnsP}
           wealthBuildingP={wealthBuildingP}
+          wealthPretaxP={wealthPretaxP}
           coachConnectionRowP={coachConnectionRowP}
           coachNudgeDismissedP={coachNudgeDismissedP}
           hasCategoryRuleRowP={hasCategoryRuleRowP}

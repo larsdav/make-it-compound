@@ -224,8 +224,11 @@ account** CTA → `/app/accounts`. Once data exists it renders a stack of cards
 (all in `components/app/`):
 
 - **FreedomHeroCard** — the headline "financial freedom / safe-to-spend" figure.
-- **WealthBuildingCard** — "money moved toward your future" (saving + investing
-  `flow_role` transfers; KV-cached, see contract in CLAUDE.md).
+- **WealthBuildingCard** — "money moved toward your future": saving + investing
+  `flow_role` transfers (KV-cached) **plus** declared 401(k)/match/HSA prorated
+  onto the same month-to-date window, since pre-tax money never lands in a bank
+  account and so can't appear in the transfer rollup. Employer match is its own
+  row. See contract in CLAUDE.md.
 - **RealSavingsRateCard** — savings rate (keys off `kind='transfer'` exclusion).
 - **BudgetHealthScore** + **BudgetAlertsCard** — weekly score + threshold alerts;
   alerts link to `/app/budget`.

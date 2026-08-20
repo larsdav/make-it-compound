@@ -112,7 +112,12 @@ export interface ScoreInputs {
    *  available-to-spend so spendingVsBudget grades spend against the
    *  method's own ceiling. */
   payYourselfFirst?: {
-    transferStatus: "detected" | "not_detected" | "untrackable";
+    transferStatus: "detected" | "partial" | "not_detected" | "untrackable";
+    /** Running total moved toward savings + the target, so 'partial' scores
+     *  proportionally instead of flat-neutral. Optional: a caller with only
+     *  the status still scores at the neutral floor. */
+    savedCents?:  number;
+    targetCents?: number;
   };
 }
 
@@ -161,7 +166,7 @@ export interface ScoreExplanation {
   /** Framed budget method slug at scoring time (null = classic/none). */
   method: string | null;
   /** PYF only: what the categoryConsistency factor was graded on. */
-  pyfTransferStatus?: "detected" | "not_detected" | "untrackable";
+  pyfTransferStatus?: "detected" | "partial" | "not_detected" | "untrackable";
   loggedIn:     boolean;
   manualAction: boolean;
 }
@@ -236,10 +241,24 @@ function scoreEngagement(loggedIn: boolean, manual: boolean): number {
 }
 
 /** PYF replacement for the category sub-score: the savings transfer landing
- *  is the method's whole adherence signal. Detected = full marks; everything
- *  else is neutral (best-effort detection must never punish). */
-function scorePyfTransfer(status: "detected" | "not_detected" | "untrackable"): number {
-  return status === "detected" ? 25 : 12;
+ *  is the method's whole adherence signal. Detected = full marks; 'partial'
+ *  scales between the neutral floor and full marks by how much of the target
+ *  actually landed; 'not_detected'/'untrackable' stay NEUTRAL (best-effort
+ *  detection must never punish — the client may save where we can't see).
+ *
+ *  `savedCents`/`targetCents` are optional so a caller that only has the
+ *  status still scores 'partial' at the neutral floor rather than throwing. */
+function scorePyfTransfer(
+  status: "detected" | "partial" | "not_detected" | "untrackable",
+  savedCents?: number,
+  targetCents?: number,
+): number {
+  if (status === "detected") return 25;
+  if (status === "partial" && savedCents != null && targetCents != null && targetCents > 0) {
+    const pct = Math.min(1, Math.max(0, savedCents / targetCents));
+    return Math.round(12 + pct * (25 - 12));
+  }
+  return 12;
 }
 
 export function computeHealthScore(input: ScoreInputs): ScoreResult {
@@ -248,7 +267,11 @@ export function computeHealthScore(input: ScoreInputs): ScoreResult {
     spendingVsBudget:    scoreSpending(input.spentCents, input.budgetedCents),
     savingsRate:         savings.points,
     categoryConsistency: input.payYourselfFirst
-      ? scorePyfTransfer(input.payYourselfFirst.transferStatus)
+      ? scorePyfTransfer(
+          input.payYourselfFirst.transferStatus,
+          input.payYourselfFirst.savedCents,
+          input.payYourselfFirst.targetCents,
+        )
       : scoreCategory(input.topCategories),
     engagement:          scoreEngagement(input.loggedIn, input.manualAction),
   };

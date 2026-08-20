@@ -21,7 +21,7 @@ function setupRow(overrides: Partial<BudgetSetupRow> = {}): BudgetSetupRow {
     zeroBasedData: { category_count: 0, income_assigned_cents: 0 },
     fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },
     customData: { template_id: null, bucket_count: 0 },
-    payYourselfFirstData: { savings_target_type: "percentage", savings_target_value: 10, savings_target_cents: 50_000, available_to_spend_cents: 450_000 },
+    payYourselfFirstData: { savings_target_type: "percentage", savings_target_value: 10, savings_target_cents: 50_000, available_to_spend_cents: 450_000 , savings_target_basis: "take_home" as const},
     envelopeData: { envelope_count: 3, funded_total_cents: 300_000, unfunded_income_cents: 200_000 },
     completedAt: "2026-06-01T00:00:00Z",
     createdAt: "2026-05-01T00:00:00Z",
@@ -64,7 +64,7 @@ describe("applyProfileTakeHome", () => {
   it("keeps a fixed PYF target but recomputes available-to-spend", () => {
     const out = applyProfileTakeHome(
       setupRow({
-        payYourselfFirstData: { savings_target_type: "fixed_amount", savings_target_value: 75_000, savings_target_cents: 75_000, available_to_spend_cents: 425_000 },
+        payYourselfFirstData: { savings_target_type: "fixed_amount", savings_target_value: 75_000, savings_target_cents: 75_000, available_to_spend_cents: 425_000 , savings_target_basis: "take_home" as const},
       }),
       800_000,
     );

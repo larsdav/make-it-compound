@@ -1,5 +1,39 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-08-20 — PYF savings-target BASIS (take_home | gross); mobile MIRRORED.**
+> `GET /api/pay-yourself-first/summary` gained two optional fields:
+> `savingsTargetBasis` (absent = `take_home`, the only meaning older builds
+> have) and `transferPretaxCents`. On the `gross` basis the target is a share of
+> declared GROSS pay and `transferSavedCents` **includes** the employee's own
+> prorated 401(k)/HSA — so a client showing a "you moved $X" figure must
+> subtract `transferPretaxCents` rather than relabel the total. Employer match
+> is never included. `PayYourselfFirstSection` mirrors the web card: "of gross
+> pay" next to the target plus an "includes $X from your 401(k)/HSA · $Y to move
+> from checking" line. An older build degrades correctly — it ignores both
+> fields and shows the combined total against the target, which is still true,
+> just unattributed. **Only PYF has a basis**: 50/30/20, zero-based and envelope
+> partition spending and are mathematically stuck on take-home (their
+> allocations must sum to money that actually arrives), so there is no basis
+> field to mirror for them.
+
+> **2026-08-20 — pre-tax added to the wealth-building card; NO mobile code
+> change needed.** Declared 401(k)/employer-match/HSA never appear as
+> transactions, so the transfer rollup structurally could not see them — a
+> household saving purely through payroll deferral read $0. `GET
+> /api/wealth-building` now also returns `pretaxOwnCents`, `pretaxMatchCents`
+> and `combinedCents`, all **optional** and absent when the household declared
+> no pre-tax buckets. They are prorated onto the same month-to-date window as
+> the transfer sums (`proratePretaxForWindow`) — the monthly declared figures
+> must never be added raw to a month-to-date total. **`totalCents` is
+> deliberately UNCHANGED (transfers only)** so an older build's headline and its
+> `totalCents <= 0` auto-hide keep their exact current meaning. A client that
+> renders the new fields should auto-hide on `combinedCents ?? totalCents <= 0`
+> and keep the employer match on its own row — it counts toward the future but
+> is not the user's own saving. **Nothing is deferred here in the parity sense:
+> mobile has no wealth-building screen at all** — `api.wealthBuilding()` and
+> `queryKeys.wealthBuilding` are wired but unconsumed, so there is no UI to
+> mirror. Whoever builds that screen gets the pre-tax fields for free.
+
 > **2026-08-18 — wealth-building numbers change; NO mobile code change.** The
 > "money moved toward savings" sum is now direction-aware
 > (`sumEarmarkedContributions`, lib/savings/earmarked.ts) and additionally

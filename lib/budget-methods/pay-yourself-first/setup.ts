@@ -11,11 +11,14 @@
  *   1. Month activity — total cash-flow spend + the transaction feed, with
  *      each row's coach-review flag (pyf_flagged_transactions, compound-core;
  *      same cross-DB shape as the 50/30/20 mappings).
- *   2. Savings-transfer detection — BEST-EFFORT (CLAUDE.md rule): an outbound
- *      checking transaction matching the target ±5% in the first 5 days of
- *      the month. 'untrackable' (no savings account connected) is a distinct
- *      state from 'not_detected' — never present a non-detected transfer as
- *      confirmed missing; the client may save to an unconnected account.
+ *   2. Savings-transfer detection — BEST-EFFORT (CLAUDE.md rule): the total
+ *      moved toward savings across the WHOLE month, from both directions
+ *      (inflows to a wealth account + categorized checking outflows to
+ *      untracked destinations), vs the target ±5%. 'partial' carries a running
+ *      total so a month with real saving never reads as "you did nothing";
+ *      'untrackable' (nothing observable) is a distinct state from
+ *      'not_detected' — never present a non-detected transfer as confirmed
+ *      missing; the client may save to an unconnected account.
  *   3. Flag helpers — client flags/unflags, coach marks reviewed.
  *
  * Behavioral contract: specs/budget-methods.md.
@@ -26,6 +29,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
+import { isWealthAccount } from "@/lib/savings/earmarked";
 
 export interface PayYourselfFirstTxn {
   id: string;
@@ -104,18 +108,30 @@ export async function householdSavingsTransfer(
     new Map(scope.userIds.map((uid) => [uid, targetCents])),
   );
   const all = scope.userIds.map((uid) => map.get(uid)).filter((t): t is SavingsTransferDetection => !!t);
-  const detected = all.filter((t) => t.status === "detected");
-  if (detected.length > 0) {
-    return {
-      status: "detected",
-      detectedDate: detected.map((t) => t.detectedDate).filter((d): d is string => !!d).sort()[0] ?? null,
-      detectedAmountCents: detected.reduce((s, t) => s + (t.detectedAmountCents ?? 0), 0),
-    };
+  const trackable = all.filter((t) => t.status !== "untrackable");
+  if (trackable.length === 0) {
+    return { status: "untrackable", detectedDate: null, detectedAmountCents: null, savedCents: 0 };
   }
-  if (all.some((t) => t.status === "not_detected")) {
-    return { status: "not_detected", detectedDate: null, detectedAmountCents: null };
-  }
-  return { status: "untrackable", detectedDate: null, detectedAmountCents: null };
+
+  // SUM across members, then compare to the shared household target ONCE.
+  // Merging per-member statuses instead would report two 'partial's for a
+  // couple who each moved half the target — the household did hit it.
+  const savedCents = trackable.reduce((s, t) => s + t.savedCents, 0);
+  const threshold = targetCents * (1 - TRANSFER_TOLERANCE);
+  const status: SavingsTransferStatus =
+    savedCents >= threshold ? "detected" : savedCents > 0 ? "partial" : "not_detected";
+
+  return {
+    status,
+    // Earliest member date when one exists. Null is expected (and fine) when
+    // the target was only reached by summing members — no single leg crossed
+    // it, so there is no honest "the transfer landed on" date.
+    detectedDate: status === "detected"
+      ? trackable.map((t) => t.detectedDate).filter((d): d is string => !!d).sort()[0] ?? null
+      : null,
+    detectedAmountCents: status === "detected" ? savedCents : null,
+    savedCents,
+  };
 }
 
 /** 'YYYY-MM-01' → 'YYYY-MM-<last day>' for that month. */
@@ -196,31 +212,83 @@ export async function computePayYourselfFirstActivityForUsers(
 
 // ── Savings-transfer detection ───────────────────────────────────────────────
 
-export type SavingsTransferStatus = "detected" | "not_detected" | "untrackable";
+export type SavingsTransferStatus = "detected" | "partial" | "not_detected" | "untrackable";
 
 export interface SavingsTransferDetection {
   status: SavingsTransferStatus;
-  /** Set when status === 'detected'. */
+  /** Date the running total first reached the target. Set when 'detected'. */
   detectedDate: string | null;
+  /** Total at the moment the target was reached. Set when 'detected'. */
   detectedAmountCents: number | null;
+  /** Running total moved toward savings this month, ALWAYS present (0 when
+   *  nothing was found). Surfaces "$1,083 of $1,531" in every state — a bare
+   *  'not_detected' on a month with real saving reads as "you did nothing",
+   *  which is the opposite of what this method should tell someone. */
+  savedCents: number;
 }
 
-const TRANSFER_WINDOW_DAYS = 5;
-const TRANSFER_TOLERANCE = 0.05;
-
-function addDays(isoDate: string, days: number): string {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+/** ±band on the target that still counts as "hit". Exported so the summary
+ *  route's household merge uses the SAME threshold as the per-user detector. */
+export const PYF_TRANSFER_TOLERANCE = 0.05;
+const TRANSFER_TOLERANCE = PYF_TRANSFER_TOLERANCE;
+/** Last calendar day of the month containing `monthStart` (YYYY-MM-DD). */
+function monthEndFrom(monthStart: string): string {
+  const d = new Date(`${monthStart}T00:00:00Z`);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
 }
 
 /**
- * Best-effort savings-transfer detection: an outbound transaction from a
- * checking account matching the user's target ±5% within the first 5 days of
- * the month. ALL connected checking accounts are scanned (a client with
- * multiple savings destinations still transfers out of checking). Users
- * without a connected savings account are 'untrackable' — the UI copy for
- * that state is "Transfer status unknown", never "not recorded".
+ * Best-effort savings-transfer detection — how much the user moved toward
+ * savings this month, and whether it reached their target.
+ *
+ * ── Why this is not "one checking outflow matching the target" (2026-08-18) ──
+ *
+ * It used to be exactly that: a single outbound checking transaction within
+ * ±5% of the full target, inside the first 5 days of the month. That shape
+ * assumes one monthly lump sum out of checking, and it silently reported
+ * `not_detected` for anyone who saves any other way. Four independent misses,
+ * all hit by one real household:
+ *
+ *   1. NO SUMMING — it matched each transaction against the WHOLE target, so
+ *      someone saving $250 × 4 never matched anything.
+ *   2. FIRST-5-DAYS WINDOW — it assumes a monthly paycheck. A biweekly earner
+ *      transfers around each payday (the 12th–14th, the 29th–31st), entirely
+ *      outside the window. "First" for them means first relative to a
+ *      PAYCHECK, not to the calendar month.
+ *   3. CHECKING-OUTFLOW ONLY — a paycheck DIRECT-DEPOSIT SPLIT lands straight
+ *      in savings and never appears as a checking outflow at all.
+ *   4. Pre-tax 401k/HSA never exist as transactions (by design — those belong
+ *      to the savings RATE, not to a target defined as a % of take-home;
+ *      mixing bases is the bug `savingsRateBasis` exists to prevent).
+ *
+ * Now: sum everything that reached savings across the WHOLE month, from both
+ * directions, and report progress rather than a boolean.
+ *
+ * ── What counts ─────────────────────────────────────────────────────────────
+ *
+ *   A. INFLOWS into a wealth account (destination-based, category-free — works
+ *      for a pure PYF user who has no categories at all). Catches the
+ *      direct-deposit split and any transfer whose destination is connected.
+ *   B. OUTFLOWS from checking tagged with a saving/investing `flow_role`,
+ *      whose destination is NOT a connected account (no opposing leg found).
+ *      Catches contributions to an UNCONNECTED destination — e.g. a manual
+ *      brokerage — which have no inflow leg to observe.
+ *
+ * B skips anything already counted by A (opposing leg: exact negative amount,
+ * ±3 days), so a fully-connected transfer is counted once, not twice.
+ * Withdrawals OUT of a wealth account are never counted — they are neither an
+ * inflow to wealth nor an outflow from checking (same direction-awareness rule
+ * as [[lib/savings/earmarked]]).
+ *
+ * 'untrackable' (nothing observable) stays a distinct state from
+ * 'not_detected' — the UI copy is "status unknown", never "not recorded", and
+ * never "missed" (CLAUDE.md rule: detection is best-effort; the client may
+ * save somewhere we cannot see).
+ *
+ * KNOWN PROPERTY: A counts any income-categorised inflow to a wealth account,
+ * including interest posted there — same deliberate trade-off documented in
+ * [[lib/savings/earmarked]] (no structural signal separates a payroll deposit
+ * from interest, and matching on description would be fragile).
  */
 export async function detectSavingsTransferForUsers(
   userIds: string[],
@@ -230,70 +298,162 @@ export async function detectSavingsTransferForUsers(
 ): Promise<Map<string, SavingsTransferDetection>> {
   const out = new Map<string, SavingsTransferDetection>();
   if (userIds.length === 0) return out;
-  for (const uid of userIds) {
-    out.set(uid, { status: "untrackable", detectedDate: null, detectedAmountCents: null });
-  }
+  const untrackable = (): SavingsTransferDetection => ({
+    status: "untrackable", detectedDate: null, detectedAmountCents: null, savedCents: 0,
+  });
+  for (const uid of userIds) out.set(uid, untrackable());
 
   const ph = userIds.map(() => "?").join(",");
-  const accounts = await env.DB_CORE
-    .prepare(
-      `SELECT id, user_id, type, subtype FROM accounts
-       WHERE user_id IN (${ph})
-         AND (plaid_item_id IS NULL
-              OR plaid_item_id NOT IN (
-                SELECT id FROM plaid_items WHERE user_id IN (${ph}) AND status = 'disconnected'
-              ))`,
-    )
-    .bind(...userIds, ...userIds)
-    .all<{ id: string; user_id: string; type: string; subtype: string | null }>();
+  const [accounts, cats] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT id, user_id, type, subtype, is_manual FROM accounts
+         WHERE user_id IN (${ph})
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id IN (${ph}) AND status = 'disconnected'
+                ))`,
+      )
+      .bind(...userIds, ...userIds)
+      .all<{ id: string; user_id: string; type: string; subtype: string | null; is_manual: number }>(),
+    // Saving/investing categories — may legitimately be EMPTY for a pure PYF
+    // user (the method assigns no categories), which is why path A above is
+    // category-free and this only powers path B.
+    env.DB_CORE
+      .prepare(
+        `SELECT id, user_id FROM categories
+         WHERE user_id IN (${ph}) AND kind = 'transfer' AND flow_role IN ('saving','investing')`,
+      )
+      .bind(...userIds)
+      .all<{ id: string; user_id: string }>(),
+  ]);
 
   const checkingByUser = new Map<string, Set<string>>();
-  const hasSavingsByUser = new Set<string>();
+  const wealthByUser = new Map<string, Set<string>>();
+  const hasConnectedWealth = new Set<string>();
   for (const a of accounts.results ?? []) {
-    if (a.type !== "depository") continue;
-    if (a.subtype === "checking") {
+    const isChecking = a.type === "depository" && a.subtype === "checking";
+    if (isChecking) {
       const set = checkingByUser.get(a.user_id) ?? new Set<string>();
       set.add(a.id);
       checkingByUser.set(a.user_id, set);
-    } else {
-      // savings / money market / CD — any non-checking depository counts as a
-      // trackable savings destination.
-      hasSavingsByUser.add(a.user_id);
+      continue;
     }
+    if (!isWealthAccount(a.type, a.subtype ?? "")) continue;
+    const set = wealthByUser.get(a.user_id) ?? new Set<string>();
+    set.add(a.id);
+    wealthByUser.set(a.user_id, set);
+    // A manual account produces no transactions, so it can never yield an
+    // inflow — it does not by itself make the user trackable.
+    if (a.is_manual === 0) hasConnectedWealth.add(a.user_id);
   }
 
+  const ewbCatIds = new Set((cats.results ?? []).map((c) => c.id));
+  const hasEwbCats = new Set((cats.results ?? []).map((c) => c.user_id));
+
+  // Trackable when there is SOMETHING observable: a connected wealth account
+  // (path A) or tagged categories to read checking outflows through (path B).
   const trackable = userIds.filter(
-    (uid) => hasSavingsByUser.has(uid) && (checkingByUser.get(uid)?.size ?? 0) > 0 && (targetCentsByUser.get(uid) ?? 0) > 0,
+    (uid) =>
+      (checkingByUser.get(uid)?.size ?? 0) > 0 &&
+      (targetCentsByUser.get(uid) ?? 0) > 0 &&
+      (hasConnectedWealth.has(uid) || hasEwbCats.has(uid)),
   );
   if (trackable.length === 0) return out;
-  for (const uid of trackable) {
-    out.set(uid, { status: "not_detected", detectedDate: null, detectedAmountCents: null });
-  }
 
-  // Raw first-window outflows — deliberately NO transfer exclusion here: the
-  // savings transfer IS a transfer. Amount/account filtering happens in JS
-  // (the ±5% band differs per user).
-  const windowEnd = addDays(monthStart, TRANSFER_WINDOW_DAYS);
+  // Whole month. Account/category filtering happens in JS: the sets differ per
+  // user, and pushing them into SQL would blow D1's 100-bind cap on the
+  // coach-roster path (which chunks users, not accounts).
+  const monthEnd = monthEndFrom(monthStart);
   const tph = trackable.map(() => "?").join(",");
   const txns = await ledgerForUser(trackable[0]!, env)
     .prepare(
-      `SELECT user_id, account_id, amount_cents, date FROM transactions
-       WHERE user_id IN (${tph}) AND date >= ? AND date <= ? AND amount_cents > 0
+      `SELECT id, user_id, account_id, category_id, amount_cents, date FROM transactions
+       WHERE user_id IN (${tph}) AND date >= ? AND date <= ? AND amount_cents != 0
        ORDER BY date ASC`,
     )
-    .bind(...trackable, monthStart, windowEnd)
-    .all<{ user_id: string; account_id: string; amount_cents: number; date: string }>();
+    .bind(...trackable, monthStart, monthEnd)
+    .all<{ id: string; user_id: string; account_id: string; category_id: string | null; amount_cents: number; date: string }>();
+
+  interface Leg { id: string; cents: number; date: string }
+  const inflows = new Map<string, Leg[]>();          // path A — arrived in wealth
+  const outflowCandidates = new Map<string, Leg[]>(); // path B — left checking, tagged
+  const wealthInflowIds = new Set<string>();
 
   for (const t of txns.results ?? []) {
-    const entry = out.get(t.user_id);
-    if (!entry || entry.status === "detected") continue;
-    if (!checkingByUser.get(t.user_id)?.has(t.account_id)) continue;
-    const target = targetCentsByUser.get(t.user_id) ?? 0;
-    if (Math.abs(t.amount_cents - target) <= target * TRANSFER_TOLERANCE) {
-      entry.status = "detected";
-      entry.detectedDate = t.date;
-      entry.detectedAmountCents = t.amount_cents;
+    if (t.amount_cents < 0 && wealthByUser.get(t.user_id)?.has(t.account_id)) {
+      const list = inflows.get(t.user_id) ?? [];
+      list.push({ id: t.id, cents: -t.amount_cents, date: t.date });
+      inflows.set(t.user_id, list);
+      wealthInflowIds.add(t.id);
+    } else if (
+      t.amount_cents > 0 &&
+      checkingByUser.get(t.user_id)?.has(t.account_id) &&
+      t.category_id && ewbCatIds.has(t.category_id)
+    ) {
+      const list = outflowCandidates.get(t.user_id) ?? [];
+      list.push({ id: t.id, cents: t.amount_cents, date: t.date });
+      outflowCandidates.set(t.user_id, list);
     }
+  }
+
+  // Dedup via CONFIRMED transfer_pairs, not an amount+date heuristic. A fuzzy
+  // "same amount within ±3 days" match collapses two genuinely DIFFERENT
+  // transfers that happen to look alike — e.g. a $250 payroll split into
+  // savings on the 12th and a $250 contribution to an unconnected brokerage on
+  // the 14th, which is exactly the real household's biweekly pattern. That
+  // would have halved their number.
+  //
+  // Pairing coverage is complete here in a way it isn't for the savings-rate
+  // window: this detector only ever runs on the CURRENT month (or the previous
+  // one for an early-month score), and pairing has been live since 2026-05-26 —
+  // so there are no unpaired legacy rows to fall back for.
+  const candidateIds = [...outflowCandidates.values()].flat().map((l) => l.id);
+  const pairedToWealth = new Set<string>();
+  if (candidateIds.length > 0) {
+    const cph = candidateIds.map(() => "?").join(",");
+    const pairs = await ledgerForUser(trackable[0]!, env)
+      .prepare(
+        `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
+         WHERE status = 'confirmed' AND outflow_txn_id IN (${cph})`,
+      )
+      .bind(...candidateIds)
+      .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>();
+    for (const p of pairs.results ?? []) {
+      // Skip the outflow ONLY when its counterpart is an inflow we already
+      // counted — otherwise the money left checking for somewhere untracked
+      // and the outflow is the only evidence it happened.
+      if (p.outflow_txn_id && p.inflow_txn_id && wealthInflowIds.has(p.inflow_txn_id)) {
+        pairedToWealth.add(p.outflow_txn_id);
+      }
+    }
+  }
+
+  for (const uid of trackable) {
+    const target = targetCentsByUser.get(uid) ?? 0;
+    const events: Leg[] = (inflows.get(uid) ?? []).map((l) => ({ ...l }));
+    for (const cand of outflowCandidates.get(uid) ?? []) {
+      if (pairedToWealth.has(cand.id)) continue; // already counted as an inflow
+      events.push({ ...cand });
+    }
+
+    events.sort((a, b) => a.date.localeCompare(b.date));
+    const threshold = target * (1 - TRANSFER_TOLERANCE);
+    let running = 0;
+    let hitDate: string | null = null;
+    for (const e of events) {
+      running += e.cents;
+      if (hitDate === null && running >= threshold) hitDate = e.date;
+    }
+
+    const status: SavingsTransferStatus =
+      running >= threshold ? "detected" : running > 0 ? "partial" : "not_detected";
+    out.set(uid, {
+      status,
+      detectedDate:        status === "detected" ? hitDate : null,
+      detectedAmountCents: status === "detected" ? running : null,
+      savedCents:          running,
+    });
   }
   return out;
 }

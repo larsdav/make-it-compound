@@ -21,6 +21,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { WEALTH_BUILDING_ROLES } from "@/lib/categories/flow-role";
 import { sumEarmarkedContributions } from "@/lib/savings/earmarked";
+import type { PretaxComponents } from "@/lib/savings/pretax";
 import { CacheService } from "@/lib/db/cache-service";
 
 // 1h KV backstop. The window is calendar-month anchored (it only shifts at the
@@ -140,6 +141,51 @@ export async function getWealthBuildingTotals(
   const totals: WealthBuildingTotals = { savingCents, investingCents, totalCents: savingCents + investingCents };
   await env.KV_CACHE.put(cacheKey, JSON.stringify(totals), { expirationTtl: CACHE_TTL_SECONDS }).catch(() => undefined);
   return totals;
+}
+
+/**
+ * The pre-tax half of "toward your future" — 401(k)/HSA money that is saved
+ * BEFORE the paycheck lands and therefore never appears as a transaction
+ * ([[lib/savings/pretax]]). The transfer sums above can't see it, so a diligent
+ * 401(k) saver with no observable transfers used to read as $0 on the card.
+ *
+ * PRORATED onto the card's window, and that is the whole point: the declared
+ * buckets are MONTHLY figures while `getWealthBuildingTotals` is month-TO-DATE,
+ * so adding them raw would overstate the total for all but the last day of the
+ * month — the same numerator/denominator basis mismatch the savings rate is
+ * careful about ([[lib/savings-rate]].savingsRateBasis). Same convention as the
+ * weekly health score's `prorateMonthlyCents` (never /4-weekly), so the
+ * dashboard and the score agree about the same household.
+ *
+ * The current day counts as elapsed (day 1 → 1/31, not 0/31): a pre-tax-only
+ * saver should never see the card blink out of existence on the 1st.
+ *
+ * `matchCents` is kept SEPARATE from `ownCents` deliberately — the employer's
+ * contribution belongs in the total (it is real money going to the user's
+ * future, and the savings rate counts it) but must never be folded into a
+ * figure the user reads as their own discipline.
+ */
+export interface WealthPretaxContribution {
+  /** Employee 401(k)/403(b) deferral + HSA, prorated onto the window. */
+  ownCents:   number;
+  /** Employer match / contribution, prorated. Labeled as free money in the UI. */
+  matchCents: number;
+  /** ownCents + matchCents. */
+  totalCents: number;
+}
+
+export function proratePretaxForWindow(
+  pretax:     PretaxComponents,
+  monthsBack: number,
+  now:        Date = new Date(),
+): WealthPretaxContribution {
+  const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  // Whole months in the window, plus the elapsed fraction of the current one.
+  const months = Math.max(0, monthsBack - 1) + now.getUTCDate() / daysInMonth;
+
+  const ownCents   = Math.round((pretax.four01kCents + pretax.hsaCents) * months);
+  const matchCents = Math.round(pretax.matchCents * months);
+  return { ownCents, matchCents, totalCents: ownCents + matchCents };
 }
 
 /**

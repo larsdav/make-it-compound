@@ -23,8 +23,11 @@ import {
   computePayYourselfFirstActivityForUsers,
   mergePayYourselfFirstActivity,
   detectSavingsTransferForUsers,
+  PYF_TRANSFER_TOLERANCE,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { trackEvent } from "@/lib/analytics/events";
+import { loadHouseholdPretax } from "@/lib/savings/pretax";
+import { proratePretaxForWindow } from "@/lib/wealth-building";
 import type { PayYourselfFirstSummaryResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.pay-yourself-first.summary" });
@@ -82,19 +85,43 @@ export async function GET() {
     const memberTransfers = scope.userIds
       .map((uid) => transferMap.get(uid))
       .filter((t): t is NonNullable<typeof t> => !!t);
-    const detectedTransfers = memberTransfers.filter((t) => t.status === "detected");
-    const transfer = detectedTransfers.length > 0
-      ? {
-          status: "detected" as const,
-          detectedDate: detectedTransfers
-            .map((t) => t.detectedDate)
-            .filter((d): d is string => !!d)
-            .sort()[0] ?? null,
-          detectedAmountCents: detectedTransfers.reduce((s, t) => s + (t.detectedAmountCents ?? 0), 0),
-        }
-      : memberTransfers.some((t) => t.status === "not_detected")
-        ? { status: "not_detected" as const, detectedDate: null, detectedAmountCents: null }
-        : { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
+    // SUM across members, then compare to the shared household target ONCE —
+    // a couple who each move half the target did hit it, and merging per-member
+    // statuses would report two 'partial's. Mirrors householdSavingsTransfer
+    // (lib/budget-methods/pay-yourself-first/setup); kept inline here because
+    // this route already resolved the scope + detection map.
+    const trackableTransfers = memberTransfers.filter((t) => t.status !== "untrackable");
+    const observedCents = trackableTransfers.reduce((s, t) => s + t.savedCents, 0);
+
+    // GROSS basis only: the employee's own 401(k)/HSA already met part of the
+    // target before the paycheck landed, so it counts toward attainment.
+    // PRORATED onto the month-to-date window because `observedCents` is
+    // month-to-date actuals — the declared buckets are monthly, and mixing a
+    // full-month figure with actuals-so-far would overstate progress all month
+    // (same discipline as the dashboard wealth card). On the take-home basis
+    // this is 0 by construction: crediting pre-tax against a take-home target
+    // is the basis mismatch the whole design avoids.
+    const pretaxCreditCents =
+      md.savings_target_basis === "gross"
+        ? proratePretaxForWindow(await loadHouseholdPretax(budgetOwnerId, env), 1).ownCents
+        : 0;
+    const savedCents = observedCents + pretaxCreditCents;
+    const transferThreshold = md.savings_target_cents * (1 - PYF_TRANSFER_TOLERANCE);
+    const transfer = trackableTransfers.length === 0 && pretaxCreditCents === 0
+      ? { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null, savedCents: 0 }
+      : savedCents >= transferThreshold
+        ? {
+            status: "detected" as const,
+            detectedDate: trackableTransfers
+              .map((t) => t.detectedDate)
+              .filter((d): d is string => !!d)
+              .sort()[0] ?? null,
+            detectedAmountCents: savedCents,
+            savedCents,
+          }
+        : savedCents > 0
+          ? { status: "partial" as const, detectedDate: null, detectedAmountCents: null, savedCents }
+          : { status: "not_detected" as const, detectedDate: null, detectedAmountCents: null, savedCents: 0 };
 
     // Month-deduped analytics (KV markers; fire-and-forget — a KV failure
     // never blocks the payload).
@@ -140,6 +167,11 @@ export async function GET() {
       transferStatus:              transfer.status,
       transferDetectedDate:        transfer.detectedDate,
       transferDetectedAmountCents: transfer.detectedAmountCents,
+      transferSavedCents:          transfer.savedCents,
+      savingsTargetBasis:          md.savings_target_basis,
+      // Present only on the gross basis; lets the UI split "you moved $X" from
+      // "$Y came out pre-tax" instead of showing one unexplained larger number.
+      transferPretaxCents:         pretaxCreditCents > 0 ? pretaxCreditCents : undefined,
       transactions: activity.transactions.slice(0, MAX_TRANSACTIONS).map((t) => ({
         id:          t.id,
         merchant:    t.merchant,

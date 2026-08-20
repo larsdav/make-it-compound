@@ -60,6 +60,27 @@ be confused.
   earmarked total from surplus before crediting. A `kind='transfer'` category on
   such an INFLOW is a data defect — it removes the money from income AND fails
   the `amount_cents > 0` earmarked filter, so the dollars vanish from both sides.
+- **Pre-tax savings are added to the dashboard card PRORATED (2026-08-20).**
+  401(k)/employer-match/HSA are declared MONTHLY on the profile
+  ([lib/savings/pretax.ts](../lib/savings/pretax.ts)) and never appear as
+  transactions, so `getWealthBuildingTotals` structurally cannot see them — a
+  household saving purely through payroll deferral read as $0 on the
+  "Toward Your Future" card. They are folded in via
+  `proratePretaxForWindow` ([lib/wealth-building.ts](../lib/wealth-building.ts)),
+  which scales the monthly figures onto the card's month-to-date window before
+  adding. **Never add them raw**: the transfer sums are month-to-date, so a raw
+  add overstates the total every day but the last of the month — the same
+  numerator/denominator basis mismatch `savingsRateBasis` exists to prevent.
+  Same convention as the weekly health score's `prorateMonthlyCents` (never
+  /4-weekly), so the card and the score agree about one household. The current
+  day counts as elapsed (day 1 → 1/31, not 0/31) so a pre-tax-only saver's card
+  doesn't vanish at the month roll. **Employer match is a separate field**
+  (`matchCents` vs `ownCents`) and a separate UI row — it counts toward the
+  future and toward the savings rate, but must never be merged into a figure the
+  user reads as their own saving. On REST, `totalCents` stays TRANSFERS-ONLY
+  (an older mobile build reads it as the headline and auto-hides on `<= 0`);
+  `pretaxOwnCents`/`pretaxMatchCents`/`combinedCents` are optional additions.
+  Guard: `__tests__/lib/wealth-building-pretax.test.ts`.
 - **A rejected transfer pair must stay rejected.** The heuristic pairing pass
   (`findHeuristicPairs`, run every Plaid sync + daily cron via `runPairingForUser`)
   excludes legs already in a `confirmed`/`suggested` pair, but a `rejected` pair's

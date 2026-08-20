@@ -11,7 +11,7 @@ import RealtimeMount from "@/components/portal/RealtimeMount";
 import { computeWeeklyRoundup } from "@/lib/roundup";
 import RoundupCard from "@/components/app/RoundupCard";
 import WealthBuildingCard from "@/components/app/WealthBuildingCard";
-import type { WealthBuildingTotals } from "@/lib/wealth-building";
+import type { WealthBuildingTotals, WealthPretaxContribution } from "@/lib/wealth-building";
 import BudgetAlertsCard from "@/components/app/BudgetAlertsCard";
 import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
 import CoachHubCard from "@/components/app/CoachHubCard";
@@ -75,6 +75,9 @@ interface BelowFoldProps {
   channelAggP: Promise<{ results?: { payment_channel: string | null; amount: number }[] }>;
   roundupWindowTxnsP: Promise<{ results?: { amount_cents: number; date: string }[] }>;
   wealthBuildingP: Promise<WealthBuildingTotals | null>;
+  /** Declared 401(k)/match/HSA, already prorated onto the card's window. Null
+   *  when the household declared none — the card then renders transfers only. */
+  wealthPretaxP: Promise<WealthPretaxContribution | null>;
   coachConnectionRowP: Promise<{ id: string } | null>;
   coachNudgeDismissedP: Promise<string | null>;
   hasCategoryRuleRowP: Promise<{ x: number } | null>;
@@ -98,7 +101,7 @@ export default async function DashboardBelowFold({
   userId, env, monthStart, monthLabel,
   categories, currentMonthRows, budgetRows, goals, snapshots, accountsCount,
   upcomingRecurring, netWorthMilestone, netWorthMilestoneInitiallyDismissed,
-  recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
+  recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP, wealthPretaxP,
   coachConnectionRowP, coachNudgeDismissedP,
   hasCategoryRuleRowP, getStartedRowP, dismissedHintsP, isPlusP,
 }: BelowFoldProps) {
@@ -109,13 +112,13 @@ export default async function DashboardBelowFold({
   const homeworkPromise           = listAssignmentsForClient(userId).catch(() => []);
 
   const [
-    recentTxnsRaw, cashFlowAgg, prevAggRaw, channelAgg, roundupWindowTxns, wealthBuilding,
+    recentTxnsRaw, cashFlowAgg, prevAggRaw, channelAgg, roundupWindowTxns, wealthBuilding, wealthPretax,
     coachConnectionRow, coachNudgeDismissed,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
     coachActionItems, coachGoalProposals, homework,
     isPlus,
   ] = await Promise.all([
-    recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP,
+    recentTxnsP, cashFlowAggP, prevAggRawP, channelAggP, roundupWindowTxnsP, wealthBuildingP, wealthPretaxP,
     coachConnectionRowP, coachNudgeDismissedP,
     hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
     coachActionItemsPromise, coachGoalProposalsPromise, homeworkPromise,
@@ -367,8 +370,17 @@ export default async function DashboardBelowFold({
   // coach" heading at all). Mirrors the "hasContent" decision each section's
   // components already make internally.
   const hasCoachContent = coachGoalProposals.length > 0 || coachActionItems.length > 0 || homework.length > 0;
+
+  // The wealth card shows when EITHER source is non-zero — pre-tax alone is
+  // enough, since a household saving purely through payroll deferral has no
+  // transfers to observe. Computed here (not just `!!wealthBuilding`, which is
+  // non-null even for an all-zero result) so the section heading and the card
+  // agree about whether there is anything to show.
+  const wealthTotals = wealthBuilding ?? { savingCents: 0, investingCents: 0, totalCents: 0 };
+  const showWealthCard = wealthTotals.totalCents + (wealthPretax?.totalCents ?? 0) > 0;
+
   const hasThisMonthContent =
-    shownAttention.length > 0 || !!wealthBuilding || topCats.length > 0 || displayGoals.length > 0 || upcomingRecurring.length > 0;
+    shownAttention.length > 0 || showWealthCard || topCats.length > 0 || displayGoals.length > 0 || upcomingRecurring.length > 0;
   const netWorthMilestoneShowing = !!netWorthMilestone && !netWorthMilestoneInitiallyDismissed;
   const hasTrends =
     netWorthHistory.length > 1 || cashFlow.some((m) => m.income !== 0 || m.expense !== 0) || netWorthMilestoneShowing;
@@ -429,7 +441,9 @@ export default async function DashboardBelowFold({
           </h2>
           <div className="space-y-6">
             {/* ── Wealth-building rollup (saving + investing this month) ── */}
-            {wealthBuilding && <WealthBuildingCard totals={wealthBuilding} monthsBack={1} />}
+            {showWealthCard && (
+              <WealthBuildingCard totals={wealthTotals} monthsBack={1} pretax={wealthPretax} />
+            )}
 
             {/* ── Needs attention (top 2 by severity; see above) ── */}
             {shownAttention}

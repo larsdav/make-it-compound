@@ -299,12 +299,28 @@ export function PayYourselfFirstSection({ canEdit = false }: { canEdit?: boolean
           ) : (
             <Text className="mt-0.5 font-sans text-sm font-bold text-foreground">
               {formatCurrency(data.savingsTargetCents, { compact: true })} target
+              {data.savingsTargetBasis === "gross" ? (
+                <Text className="font-sans text-xs font-normal text-muted-foreground"> of gross pay</Text>
+              ) : null}
             </Text>
           )}
+          {/* Mirrors the web card: name the pre-tax share so the larger saved
+              figure is never an unexplained jump. */}
+          {data.savingsTargetBasis === "gross" && (data.transferPretaxCents ?? 0) > 0 ? (
+            <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+              Includes {formatCurrency(data.transferPretaxCents ?? 0, { compact: true })} from your
+              401(k)/HSA · {formatCurrency(Math.max(0, data.savingsTargetCents - (data.transferPretaxCents ?? 0)), { compact: true })} to move from checking
+            </Text>
+          ) : null}
           {data.transferStatus === "detected" ? (
             <Text className="mt-0.5 font-sans text-xs" style={{ color: colors.success }}>
               ✓ Transfer recorded
               {data.transferDetectedDate ? ` — ${data.transferDetectedDate}` : ""}
+            </Text>
+          ) : data.transferStatus === "partial" ? (
+            <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+              {formatCurrency(data.transferSavedCents ?? 0, { compact: true })} of{" "}
+              {formatCurrency(data.savingsTargetCents, { compact: true })} saved so far
             </Text>
           ) : data.transferStatus === "not_detected" ? (
             <Text className="mt-0.5 font-sans text-xs text-muted-foreground">

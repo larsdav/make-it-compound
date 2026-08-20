@@ -429,7 +429,12 @@
       "Bash(bash /tmp/claude-1000/-run-media-merlinsstaff-F-make-it-compound/2d28a768-c0d1-4e46-8c5a-5965fd336940/scratchpad/measure-admin.sh)",
       "Bash(echo \"SCRIPT_EXIT=$?\")",
       "Bash(echo \"---TSC EXIT: $?\")",
-      "Bash(echo \"TSC:$?\")"
+      "Bash(echo \"TSC:$?\")",
+      "Bash(node -e 'let s=\"\";process.stdin.on\\(\"data\",d=>s+=d\\).on\\(\"end\",\\(\\)=>{const a=JSON.parse\\(s\\);const v=a.vulnerabilities||{};const hi=Object.values\\(v\\).filter\\(x=>x.severity===\"high\"\\).map\\(x=>`${x.name}  <-  ${\\(x.via||[]\\).map\\(y=>typeof y===\"string\"?y:y.title\\).slice\\(0,1\\)}`\\);console.log\\(hi.join\\(\"\\\\n\"\\)\\)}\\)')",
+      "Bash(node -e 'const p=require\\(\"path\"\\);const u=require\\(\"url\"\\);')",
+      "Bash(echo \"LINT:$?\")",
+      "Bash(echo \"MTSC:$?\")",
+      "Bash(grep -n \"Guard:\\\\s*$\\\\|rate-earmarked-outflow\" CLAUDE.md)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude",

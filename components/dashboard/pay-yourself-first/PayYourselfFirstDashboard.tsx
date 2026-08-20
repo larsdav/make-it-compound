@@ -193,6 +193,12 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
   }
 
   const { availableToSpendCents: available, spentCents, remainingCents } = data;
+  // Gross basis: part of the target is already met by payroll deferrals, so the
+  // rest is what still has to move out of checking. `savingsTargetBasis` is
+  // absent on an older server payload, which correctly reads as take-home.
+  const onGross = data.savingsTargetBasis === "gross";
+  const pretaxCents = onGross ? (data.transferPretaxCents ?? 0) : 0;
+  const mustMoveCents = Math.max(0, data.savingsTargetCents - pretaxCents);
   const pct = available > 0 ? Math.min(100, Math.round((spentCents / available) * 100)) : 0;
   // Collapsed feed keeps flagged rows visible — flagging is the feed's one
   // action and the transactions page has no flag affordance.
@@ -315,11 +321,35 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
         )}
         <p className="text-sm font-bold text-brand-black dark:text-ink-50 tabular-nums mb-1">
           {fmtCentsRound(data.savingsTargetCents)} target
+          {data.savingsTargetBasis === "gross" && (
+            <span className="ml-1.5 font-normal text-xs text-gray-500 dark:text-ink-50/65">
+              of gross pay
+            </span>
+          )}
         </p>
+        {/* Gross basis: name the pre-tax contribution explicitly so the larger
+            saved figure is never an unexplained jump, and so the amount that
+            still has to leave checking is stated rather than inferred. */}
+        {onGross && pretaxCents > 0 && (
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 tabular-nums mb-1">
+            Includes {fmtCentsRound(pretaxCents)} from your 401(k)/HSA this month
+            {mustMoveCents > 0 && <> · {fmtCentsRound(mustMoveCents)} to move from checking</>}
+          </p>
+        )}
         {data.transferStatus === "detected" && (
           <p className="text-sm text-emerald-700 dark:text-emerald-400">
             ✓ Transfer recorded — {data.transferDetectedAmountCents !== null ? fmtCentsRound(data.transferDetectedAmountCents) : fmtCentsRound(data.savingsTargetCents)}
             {data.transferDetectedDate ? ` on ${fmtFeedDate(data.transferDetectedDate)}` : ""}
+          </p>
+        )}
+        {data.transferStatus === "partial" && (
+          <p className="text-sm text-gray-700 dark:text-ink-50/85 tabular-nums">
+            {fmtCentsRound(data.transferSavedCents ?? 0)} of {fmtCentsRound(data.savingsTargetCents)} saved so far
+            <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
+              {onGross
+                ? "Counts transfers and paycheck splits into your savings and investment accounts, plus your own 401(k)/HSA. Employer match isn't counted."
+                : "Counts transfers and paycheck splits into your savings and investment accounts. Pre-tax 401(k)/HSA isn't included here — your target is a share of take-home pay."}
+            </span>
           </p>
         )}
         {data.transferStatus === "not_detected" && (

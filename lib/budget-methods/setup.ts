@@ -119,7 +119,7 @@ function payYourselfFirstView(obj: Record<string, unknown>): PayYourselfFirstMet
   const result = payYourselfFirstMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
-    : { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 };
+    : { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0, savings_target_basis: "take_home" };
 }
 
 /** Tolerant parse of the stored method_data JSON — bad/missing data reads as

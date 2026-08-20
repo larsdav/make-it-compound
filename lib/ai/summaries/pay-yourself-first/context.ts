@@ -11,6 +11,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { fmtUsd } from "@/lib/ai/summaries/shared/prompt-helpers";
 import { dbGetBudgetSetup, type BudgetSetupRow } from "@/lib/budget-methods/setup";
 import {
   householdPayYourselfFirstActivity,
@@ -51,6 +52,11 @@ export function transferLine(transfer: SavingsTransferDetection, targetUsd: stri
   switch (transfer.status) {
     case "detected":
       return `Savings transfer of ${targetUsd} CONFIRMED${transfer.detectedDate ? ` on ${transfer.detectedDate}` : ""}`;
+    case "partial":
+      // FACT ONLY — the model must not editorialise a partial month as falling
+      // short. Detection is best-effort, the month may not be over, and they
+      // may save somewhere we cannot see.
+      return `Savings so far this month: ${fmtUsd(transfer.savedCents)} of the ${targetUsd} target (partial — month may be in progress and detection is best-effort; state the figures, never frame as behind or missing)`;
     case "not_detected":
       return `Savings transfer not recorded yet this month (best-effort detection — they may save to an unconnected account; never frame as confirmed missing)`;
     case "untrackable":

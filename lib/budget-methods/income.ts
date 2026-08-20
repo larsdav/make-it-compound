@@ -20,6 +20,7 @@
 
 import type { D1Queryable } from "@/lib/db/server-session";
 import { payYourselfFirstTargetCents } from "@/lib/budget-methods/types";
+import { availableToSpendCents, type SavingsBasisContext } from "@/lib/budget-methods/savings-basis";
 import type { BudgetSetupRow } from "@/lib/budget-methods/setup";
 
 interface ProfileIncomeRow {
@@ -91,14 +92,27 @@ export async function resolveProfileTakeHomeForUsers(
 export function applyProfileTakeHome(
   setup: BudgetSetupRow,
   profileTakeHomeCents: number | null,
+  /** Gross + pre-tax context, required only when the PYF target sits on the
+   *  GROSS basis (`savings_target_basis === 'gross'`). Omitted → the target
+   *  resolves on take-home exactly as it always has. Callers that can't cheaply
+   *  resolve it (onboarding steps before a basis is chosen) may skip it. */
+  basisCtx?: Pick<SavingsBasisContext, "basisIncomeCents" | "pretaxOwnCents"> | null,
 ): BudgetSetupRow {
   if (profileTakeHomeCents === null) {
     return { ...setup, incomeSource: setup.monthlyIncomeCents !== null ? "setup" : null };
   }
   const income = profileTakeHomeCents;
   const pyf = setup.payYourselfFirstData;
+
+  // A percentage target is a share of the BASIS income (gross when the user
+  // chose it), but available-to-spend is always measured against TAKE-HOME —
+  // gross money can't be spent. On the gross basis the deferrals already cover
+  // part of the target, so only the remainder leaves checking.
+  const onGross = pyf.savings_target_basis === "gross" && !!basisCtx;
+  const targetIncome = onGross ? basisCtx.basisIncomeCents : income;
+  const pretaxOwn = onGross ? basisCtx.pretaxOwnCents : 0;
   const pyfTarget =
-    payYourselfFirstTargetCents(income, pyf.savings_target_type, pyf.savings_target_value)
+    payYourselfFirstTargetCents(targetIncome, pyf.savings_target_type, pyf.savings_target_value)
       ?? pyf.savings_target_cents;
   return {
     ...setup,
@@ -107,7 +121,7 @@ export function applyProfileTakeHome(
     payYourselfFirstData: {
       ...pyf,
       savings_target_cents:     pyfTarget,
-      available_to_spend_cents: income - pyfTarget,
+      available_to_spend_cents: availableToSpendCents(income, pyfTarget, pretaxOwn),
     },
     envelopeData: {
       ...setup.envelopeData,

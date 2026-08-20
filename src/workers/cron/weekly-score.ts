@@ -222,7 +222,11 @@ export async function scoreOneUser(
   // legacy inputs.
   let methodWindowBudgetCents: number | null = null;
   let methodSlug: string | null = null;
-  let pyfInput: { transferStatus: "detected" | "not_detected" | "untrackable" } | undefined;
+  let pyfInput: {
+    transferStatus: "detected" | "partial" | "not_detected" | "untrackable";
+    savedCents?:  number;
+    targetCents?: number;
+  } | undefined;
   try {
     const methodCtx = await getMethodPageContext(cfEnv, userId);
     const method = framedMethod(methodCtx);
@@ -243,7 +247,13 @@ export async function scoreOneUser(
             new Map([[methodCtx.budgetOwnerId, methodCtx.setup.payYourselfFirstData.savings_target_cents]]),
           )
         ).get(methodCtx.budgetOwnerId);
-        pyfInput = { transferStatus: detection?.status ?? "untrackable" };
+        // Pass the running total + target so a 'partial' month scores
+        // proportionally rather than at the flat neutral floor.
+        pyfInput = {
+          transferStatus: detection?.status ?? "untrackable",
+          savedCents:     detection?.savedCents,
+          targetCents:    methodCtx.setup.payYourselfFirstData.savings_target_cents,
+        };
       }
     }
   } catch (err) {

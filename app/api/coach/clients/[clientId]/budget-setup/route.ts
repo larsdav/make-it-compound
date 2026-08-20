@@ -199,6 +199,7 @@ export async function GET(
         spentThisMonthCents:   activity.spentCents,
         transferStatus:        transfer.status,
         transferDetectedDate:  transfer.detectedDate,
+        transferSavedCents:    transfer.savedCents,
         flaggedTransactions: flagged.map((f) => ({
           transactionId: f.transactionId,
           merchant:      f.merchant,

@@ -1076,15 +1076,73 @@ One sentence: move your savings first, spend the rest however you like.
   $1 (`payYourselfFirstTargetCents`); a fixed target ≥ income is rejected
   (400 `target_exceeds_income`); a target against null income is rejected
   (409 `income_missing` — the client redirects back to the income screen).
+- **Savings-target basis: `take_home` (default) or `gross` (2026-08-20).**
+  `method_data.savings_target_basis` decides which income a PERCENTAGE target is
+  a share of. On `take_home` (every pre-2026-08-20 setup) pre-tax 401(k)/HSA is
+  excluded from the target AND its progress — that money isn't in take-home, so
+  counting it is a basis mismatch that also silently raises the spending
+  allowance. On `gross` the percentage applies to declared gross pay, the
+  employee's own deferrals count toward attainment (prorated onto the
+  month-to-date window, matching how progress is measured), and
+  available-to-spend subtracts only the remainder that must leave checking:
+  `take_home − max(0, target − pretaxOwn)`.
+  - **Employer match is excluded from both sides** — the ratio measures the
+    user's own saving against their own pay, and declared gross pay doesn't
+    include the match either. (The Real Savings Rate card deliberately differs:
+    it counts the match against a "gross pay + match" denominator.)
+  - `gross` with no declared gross falls back to take-home and reports
+    `grossMissing`; the write path returns 409 `gross_income_missing`. A target
+    of "25% of nothing" must never resolve to $0 and hand over the whole income.
+  - A `fixed_amount` target is basis-free and always stores `take_home`.
+  - **Only PYF may use `gross`.** Spending-partition methods (50/30/20,
+    zero-based, envelope, plan-ahead) MUST stay on take-home: 50/30/20's
+    percentages sum to exactly 100 of one income figure, and on gross the
+    needs+wants share alone can exceed take-home; zero-based and envelope can't
+    allocate money that never arrives. They credit pre-tax to savings PROGRESS
+    reporting instead. Helpers: [lib/budget-methods/savings-basis.ts](../lib/budget-methods/savings-basis.ts).
 - **Savings-transfer detection is best-effort and its copy never accuses.**
-  Detector (`detectSavingsTransferForUsers`): an outbound transaction from any
-  connected CHECKING account matching the target ±5% in the first 5 days of
-  the month; all checking accounts are scanned (multiple savings destinations
-  are fine). Three states: `detected` / `not_detected` ("not recorded yet" —
-  never "not done") / `untrackable` (no non-checking depository account
-  connected → "status unknown — connect a savings account to track this").
-  Never present a non-detected transfer as confirmed missing; the client may
-  save to an unconnected account. The AI generators carry the same framing.
+  Detector (`detectSavingsTransferForUsers`): the TOTAL moved toward savings
+  across the WHOLE month vs the target ±5%. **Four states:** `detected` /
+  `partial` / `not_detected` ("not recorded yet" — never "not done") /
+  `untrackable` (nothing observable → "status unknown — connect a savings
+  account to track this"). `savedCents` is present in EVERY state so surfaces
+  render "$1,083 of $1,531" rather than a bare boolean. Never present a
+  non-detected transfer as confirmed missing; the client may save to an
+  unconnected account. The AI generators carry the same framing, and `partial`
+  is FACTS-ONLY (state the figures; never "behind" or "short" — the month may
+  still be in progress).
+  - **What counts (2026-08-18 rewrite).** Two paths: **(A)** inflows into a
+    wealth account (`isWealthAccount`, [lib/savings/earmarked.ts](../lib/savings/earmarked.ts))
+    — destination-based and CATEGORY-FREE, which matters because PYF assigns no
+    categories; catches paycheck direct-deposit splits. **(B)** outflows from
+    checking carrying a saving/investing `flow_role`, whose destination is NOT
+    a connected account — catches contributions to an unconnected brokerage,
+    which have no inflow leg to observe. Withdrawals OUT of a wealth account
+    are never counted (same direction rule as the savings rate).
+  - **Dedup uses CONFIRMED `transfer_pairs`, never an amount+date heuristic.**
+    A fuzzy "same amount within ±3 days" match collapses two genuinely
+    different transfers that look alike — e.g. a $250 payroll split into
+    savings on the 12th and a $250 brokerage contribution on the 14th, which is
+    a real biweekly pattern and would have been halved. Pairing coverage is
+    complete here because this detector only ever runs on the CURRENT month (or
+    the previous one for an early-month score) and pairing has been live since
+    2026-05-26 — unlike the 6-month savings-rate window, there are no unpaired
+    legacy rows to fall back for.
+  - **Pre-tax 401k/HSA is deliberately EXCLUDED.** The target is a % of
+    take-home; adding pre-tax to the numerator against a take-home denominator
+    inflates the ratio — the basis mismatch `savingsRateBasis` exists to
+    prevent. To count pre-tax, move the target BASIS to gross; do not widen the
+    numerator. Pre-tax already blends correctly into the savings RATE.
+  - **The pre-2026-08-18 detector matched ONE checking outflow against the FULL
+    target inside the first 5 days.** That shape assumes a monthly lump sum and
+    silently reported `not_detected` for biweekly savers, split savers, and
+    direct-deposit savers alike. Do not reintroduce a single-transaction or
+    first-N-days match. Guard:
+    `__tests__/lib/budget-methods/pyf-transfer-detection.test.ts`.
+  - **Household merge SUMS members, then compares to the shared target ONCE**
+    (`householdSavingsTransfer`, and the same logic inline in the summary
+    route). Merging per-member statuses would report two `partial`s for a
+    couple who each moved half the target.
 - **Flag-for-coach-review is PYF's one per-transaction action.**
   `pyf_flagged_transactions` (compound-core, migration 0093; unique
   user_id+transaction_id; same cross-DB shape as the 50/30/20 mappings).

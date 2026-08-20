@@ -453,8 +453,23 @@ export const categoryRulesResponseSchema = z.object({
 export const wealthBuildingSchema = z.object({
   savingCents:    z.number(),
   investingCents: z.number(),
+  /** OBSERVED transfers only. Deliberately unchanged: an older mobile build
+   *  reads this as the headline and auto-hides on <= 0, so folding pre-tax in
+   *  here would silently restate that build's number. New clients add the
+   *  optional pre-tax fields below. */
   totalCents:     z.number(),
   monthsBack:     z.number(),
+  /** Employee 401(k)/403(b) + HSA, prorated onto the same window as the sums
+   *  above (see lib/wealth-building.proratePretaxForWindow — the declared
+   *  buckets are monthly, the transfer sums are month-to-date). Absent when the
+   *  household has declared no pre-tax buckets. */
+  pretaxOwnCents:   z.number().optional(),
+  /** Employer match, prorated. Separate from `pretaxOwnCents` on purpose — it
+   *  counts toward the future but is not the user's own saving. */
+  pretaxMatchCents: z.number().optional(),
+  /** totalCents + pretaxOwnCents + pretaxMatchCents — what the web card shows
+   *  as its headline. */
+  combinedCents:    z.number().optional(),
 });
 
 // ── Merchant auto-categorization overrides ──────────────────────────────────
@@ -1295,7 +1310,16 @@ export const clientFiftyThirtyTwentySummarySchema = z.object({
 });
 
 export const pyfTargetTypeSchema = z.enum(["fixed_amount", "percentage"]);
-export const pyfTransferStatusSchema = z.enum(["detected", "not_detected", "untrackable"]);
+/** 'partial' added 2026-08-18. Mobile re-exports these as TYPES only (no
+ *  runtime parse), so an older build hits its final `else` branch and shows the
+ *  "status unknown" copy rather than crashing — a graceful degrade, not a break. */
+export const pyfTransferStatusSchema = z.enum(["detected", "partial", "not_detected", "untrackable"]);
+
+/** Which income a savings target is a share of. `take_home` is the default and
+ *  the only meaning any pre-2026-08-20 setup has; `gross` additionally counts
+ *  the employee's own pre-tax deferrals toward the target. Mirrors
+ *  SAVINGS_BASES (lib/budget-methods/savings-basis) — keep the two in step. */
+export const savingsBasisSchema = z.enum(["take_home", "gross"]);
 
 /** PYF roster rollup — present only when method === 'pay_yourself_first'.
  *  savingsTargetPct is computed (target ÷ income); null when income unknown. */
@@ -1452,6 +1476,8 @@ export const clientBudgetSetupResponseSchema = z.object({
     spentThisMonthCents:   z.number(),
     transferStatus:        pyfTransferStatusSchema,
     transferDetectedDate:  z.string().nullable(),
+    /** Running total toward the target this month. Optional (additive). */
+    transferSavedCents:    z.number().optional(),
     flaggedTransactions: z.array(z.object({
       transactionId: z.string(),
       merchant:      z.string(),
@@ -2100,6 +2126,18 @@ export const payYourselfFirstSummaryResponseSchema = z.object({
   transferStatus:              pyfTransferStatusSchema,
   transferDetectedDate:        z.string().nullable(),
   transferDetectedAmountCents: z.number().nullable(),
+  /** Running total moved toward savings this month, present in EVERY state so
+   *  the UI can render "$1,083 of $1,531" instead of a bare not-detected.
+   *  Optional — an older mobile build ignores it (CLAUDE.md additive rule). */
+  transferSavedCents:          z.number().optional(),
+  /** Which income the target is a share of. Absent on older servers = take_home.
+   *  On 'gross' the target counts the employee's own 401(k)/HSA, so
+   *  `transferSavedCents` includes `transferPretaxCents` — a client rendering a
+   *  "you moved" figure must subtract it rather than relabel the total. */
+  savingsTargetBasis:          savingsBasisSchema.optional(),
+  /** Prorated employee 401(k)+HSA counted toward the target this month. Present
+   *  only on the gross basis. Never includes the employer match. */
+  transferPretaxCents:         z.number().optional(),
   transactions: z.array(z.object({
     id:          z.string(),
     merchant:    z.string(),

@@ -39,7 +39,7 @@ interface Explanation {
   topCategories:  Array<{ name: string; spentCents: number; budgetedCents: number }>;
   topTransactions: Array<{ date: string; label: string; amountCents: number; categoryName: string | null }>;
   method:         string | null;
-  pyfTransferStatus?: "detected" | "not_detected" | "untrackable";
+  pyfTransferStatus?: "detected" | "partial" | "not_detected" | "untrackable";
   loggedIn:       boolean;
   manualAction:   boolean;
 }

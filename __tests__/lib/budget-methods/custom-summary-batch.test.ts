@@ -61,7 +61,7 @@ function customSetupRow(userId: string): BudgetSetupRow {
     zeroBasedData: { category_count: 0, income_assigned_cents: 0 },
     fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },
     customData: { template_id: TEMPLATE_ID, bucket_count: 2 },
-    payYourselfFirstData: { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 },
+    payYourselfFirstData: { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 , savings_target_basis: "take_home" as const},
     envelopeData: { envelope_count: 0, funded_total_cents: 0, unfunded_income_cents: 0 },
     completedAt: "2026-06-01T00:00:00.000Z",
     createdAt: "2026-06-01T00:00:00.000Z",

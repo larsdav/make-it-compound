@@ -10,7 +10,15 @@
 
 import { z } from "zod";
 
-export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first", "envelope"] as const;
+/** Which income a savings target is a share of. Declared HERE, in the leaf
+ *  vocabulary module, rather than alongside the resolver in
+ *  [[lib/budget-methods/savings-basis]] — that module reads profiles and would
+ *  otherwise close an import cycle back into this one. The behaviour lives
+ *  there; only the vocabulary lives here. */
+export const SAVINGS_BASES = ["take_home", "gross"] as const;
+export type SavingsBasis = (typeof SAVINGS_BASES)[number];
+
+export const BUDGET_METHODS =["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first", "envelope"] as const;
 export type BudgetMethod = (typeof BUDGET_METHODS)[number];
 
 /** Methods a user can actually be onboarded onto today. All six are
@@ -162,6 +170,14 @@ export interface PayYourselfFirstMethodData {
   savings_target_value: number;
   savings_target_cents: number;
   available_to_spend_cents: number;
+  /** Which income the percentage is a share of. `take_home` (the default, and
+   *  what every pre-2026-08-20 setup means) keeps pre-tax 401(k)/HSA OUT of
+   *  both the target and its progress — that money isn't in take-home, so
+   *  counting it would mix bases. `gross` puts the target on declared gross pay
+   *  and lets the employee's own deferrals count toward it; available-to-spend
+   *  then subtracts only the remainder that must leave checking. Employer match
+   *  is excluded from both sides. See [[lib/budget-methods/savings-basis]]. */
+  savings_target_basis: SavingsBasis;
 }
 
 export const payYourselfFirstMethodDataSchema = z.object({
@@ -169,6 +185,9 @@ export const payYourselfFirstMethodDataSchema = z.object({
   savings_target_value:     z.number().int().nonnegative().default(0),
   savings_target_cents:     z.number().int().nonnegative().default(0),
   available_to_spend_cents: z.number().int().default(0),
+  // Defaulting to take_home is load-bearing: an existing row has no basis key,
+  // and any other default would silently restate every current user's target.
+  savings_target_basis:     z.enum(SAVINGS_BASES).default("take_home"),
 });
 
 /** Savings target in cents from income + target. A percentage target on a
